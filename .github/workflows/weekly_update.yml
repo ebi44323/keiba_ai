@@ -72,6 +72,16 @@ jobs:
         timeout-minutes: 40
         run: python fetch_payouts.py --max 1500
 
+      # ★2026-12-19: JRA公式の「競走中の出来事等」（斜行の被害馬・出遅れ…）を jra_events.csv にためて、
+      #   展開負けと合わせて race_flags.csv（馬ごとの前走フラグ・朝刊の表示専用）を作り直す。
+      #   JRA に弾かれても展開のフラグだけで作るので止めない。
+      - name: 前走の不利・展開フラグを更新
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          python fetch_jra_events.py || true
+          python build_race_flags.py
+
       - name: 更新データをコミット＆プッシュ
         run: |
           git config user.name  "github-actions[bot]"
@@ -81,7 +91,7 @@ jobs:
           # 先にコミットしてツリーをクリーンにしてから rebase pull する。
           # （旧: 汚れたツリーで git pull --rebase → "cannot pull with rebase: unstaged changes" で失敗し
           #   originが分岐した7/25以降、毎週データ取得しても push できず捨てていた。2026-08-16修正）
-          git add learning_data_perfect_tier.zip pedigree_master_all.csv payouts.csv || true
+          git add learning_data_perfect_tier.zip pedigree_master_all.csv payouts.csv jra_events.csv race_flags.csv || true
           git diff --staged --quiet || git commit -m "データ更新 $(date '+%Y-%m-%d')"
           # 念のため --autostash も付け、追跡外の想定外変更が残っても rebase を止めないようにする
           git pull --rebase --autostash origin main

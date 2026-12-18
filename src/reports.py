@@ -123,9 +123,11 @@ main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .card.open .hrow.extra{display:grid}
 .mk{font-size:16px;font-weight:800;text-align:center;line-height:1}
 .hmid{min-width:0}
-.hname{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.hname{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px}
 .tag{flex:0 0 auto;font-size:10px;font-weight:700;padding:1px 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent)}
 .tag.d{background:var(--warn-bg);color:var(--warn)}
+.tag.n{background:var(--line2);color:var(--muted)}
+.pmline{font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.35}
 .sub{display:flex;align-items:center;gap:7px;margin-top:3px}
 .style{font-size:11px;color:var(--muted);font-weight:600;flex:0 0 auto}
 .barwrap{position:relative;height:7px;background:var(--bar);border-radius:4px;flex:1 1 auto;min-width:44px;max-width:150px;overflow:hidden}
@@ -261,14 +263,16 @@ function build(){
     const rows=rc.horses.map(function(h,i){
       const place=h.p, barW=Math.max(4,Math.min(100,h.w/mw*100));
       const evHot=h.ev>=1.5, danger=isDanger(rc,h);
-      const tags=(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.ana?'<span class="tag">🎯D</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'');
+      const tags=(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.ana?'<span class="tag">🎯D</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'')
+        +(h.pf||[]).map(function(t){return '<span class="tag'+(t[1]=='w'?' d':(t[1]=='n'?' n':''))+'">'+t[0]+'</span>';}).join('');
       return '<div class="hrow '+(i>=5?'extra':'')+'">'
         +'<div class="mk">'+(h.mk||'<span style="visibility:hidden">•</span>')+'</div>'
         +'<div class="hmid"><div class="hname">'+h.nm+' '+tags+'</div>'
         +'<div class="sub"><span class="style">'+(h.st||'')+'・'+h.no+'番</span>'
         +'<span class="barwrap"><span class="bar" style="width:'+barW+'%"></span></span>'
         +'<span class="wr num">'+fmtPct(h.w)+'</span></div>'
-        +'<div class="fukline num">複勝率 '+fmtPct(place)+(danger?' <span class="dchip">⚠️人気だがAI低評価</span>':'')+'</div></div>'
+        +'<div class="fukline num">複勝率 '+fmtPct(place)+(danger?' <span class="dchip">⚠️人気だがAI低評価</span>':'')+'</div>'
+        +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+'</div>'
         +'<div class="hend"><div class="odds num">'+(h.o||0).toFixed(1)+'<small>倍</small></div>'
         +'<span class="evchip num '+(evHot?'hot':'')+'">EV '+(h.ev||0).toFixed(2)+'</span></div></div>';
     }).join("");
@@ -370,6 +374,14 @@ def _race_reason(topics: list) -> str:
     return ''
 
 
+def _prev_tags(flag_str):
+    try:
+        from src.race_flags import tags_of
+        return tags_of(flag_str)
+    except Exception:
+        return []
+
+
 def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
     """
     朝刊予想をスマホ最適・オフライン自己完結HTML（bytes）で返す。
@@ -408,6 +420,9 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                     'ana': 1 if (has_ana and str(row.get('穴馬マーク', '')) == '🎯') else 0,
                     'bomb': 1 if str(row.get('穴馬', '') or '') == '💣' else 0,
                     'memo': 1 if has_memo else 0,
+                    # 前走で何があったか（表示専用・src/race_flags.py）
+                    'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
+                    'pm': str(row.get('前走メモ', '') or ''),
                 })
                 if has_memo:
                     latest = sorted(all_memos[name], key=lambda x: x.get('日付', ''), reverse=True)[0]

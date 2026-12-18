@@ -891,6 +891,12 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         from src.config import ana_mask, ana_order
         _ana_m = ana_mask(df_test)
         df_test['穴馬'] = np.where(_ana_m, '💣', '')
+        # 前走で何があったか（展開負け・不利・出遅れ…）。表示専用で勝率・◎には使わない（2026-12-19）
+        try:
+            from src.race_flags import attach_prev_flags
+            df_test = attach_prev_flags(df_test)
+        except Exception as _rfe:
+            logger.warning(f'前走フラグの付与をスキップ: {_rfe}')
         ana_horse_nums = []; topics_list = []
         for _, row in ana_order(df_test, _ana_m).iterrows():
             topics_list.append(f"📌 {row['馬名']}（人気薄だがAI上位・{row.get('脚質カテゴリ', '')}）")

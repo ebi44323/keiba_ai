@@ -1,0 +1,115 @@
+"""馬ごとの「前走で何があったか」を race_flags.csv にまとめる（表示専用・予想には使わない）。
+
+2つの材料を1つの表にする:
+  1. 展開（学習データの通過順・前半ペースから）
+     - 展開負け: 1角で前から25%以内・前半が同じコース(場×芝ダ×距離)の平均より1σ以上速い・着順が後ろ半分
+       → 4年分で次走の複勝回収 約89%（全体74%）。毎年上回った。確定オッズに足しても情報が残る。
+       強（1角15%以内・2σに近い1.5σ以上）は 112〜117% だが上位5本を除くと 68〜87%。100超えは未確定。
+     - 楽逃げ好走: 1角15%以内・前半が1.5σ以上遅い・着順が上位30%
+       → 次走の複勝回収 67〜71%。毎年人気しすぎ。
+  2. JRA公式の「競走中の出来事等」（jra_events.csv・fetch_jra_events.py が作る）
+     被害（斜行の被害馬）/ 出遅れ（発進不良）/ ゲート（枠内駐立不良）/ 疾病（鼻出血など）
+  詳細: docs/fuzai_2026-12-19.md
+
+出力 race_flags.csv: 馬ID, 日付, レースID, フラグ, 内容（フラグのある走だけ・直近400日）
+使い方: python build_race_flags.py   （weekly_update.yml がデータ更新の後に実行）
+"""
+import os
+import re
+import sys
+import zipfile
+
+import numpy as np
+import pandas as pd
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+ZIP = os.path.join(ROOT, 'learning_data_perfect_tier.zip')
+JRA = os.path.join(ROOT, 'jra_events.csv')
+OUT = os.path.join(ROOT, 'race_flags.csv')
+KEEP_DAYS = 400
+USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
+       '着順パーセント', '通過', '前半ペース値']
+
+
+def load_races() -> pd.DataFrame:
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=USE, dtype=str, encoding='utf-8-sig')
+    df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    df['レースID'] = df['レースID'].str.replace(r'\.0$', '', regex=True)
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    for c in ['距離', '馬番', '着順', '出走頭数', '着順パーセント', '前半ペース値']:
+        df[c] = pd.to_numeric(df[c], errors='coerce')
+    return df
+
+
+def pace_flags(df: pd.DataFrame) -> pd.DataFrame:
+    pos = df['通過'].astype(str).str.extract(r'(\d+)')[0].astype(float)
+    df['ten'] = pos / df['出走頭数']
+    g = df.groupby(['競馬場', '芝/ダート', '距離'])['前半ペース値']
+    # 前半ペース値は秒数（大きいほど遅い）。z が負＝速い流れ
+    df['pz'] = (df['前半ペース値'] - g.transform('mean')) / g.transform('std')
+    ten, pz, pc = df['ten'], df['pz'], df['着順パーセント']
+    lose = (ten <= 0.25) & (pz <= -1) & (pc >= 0.5)
+    strong = lose & (ten <= 0.15) & (pz <= -1.5)
+    easy = (ten <= 0.15) & (pz >= 1.5) & (pc < 0.3)
+    df['flag_pace'] = np.select([strong, lose, easy], ['展開負け強', '展開負け', '楽逃げ好走'], '')
+
+    def note(r):
+        if not r['flag_pace']:
+            return ''
+        ch = int(r['着順']) if pd.notna(r['着順']) else '?'
+        if r['flag_pace'] == '楽逃げ好走':
+            return f'遅い流れを先行して{ch}着（実力以上に見えやすい）'
+        return f'速い流れを先行して{ch}着（展開負け）'
+    df['note_pace'] = df.apply(note, axis=1)
+    return df
+
+
+def _jra_note(flags: str, note: str) -> str:
+    """JRAの文面を朝刊向けに短くする。斜行は被害馬のときだけ「どこで受けたか」を残す。"""
+    out = []
+    for t in [x for x in note.split(' / ') if x]:
+        if '斜行' in t:
+            if '被害' in flags.split('|') and not any('斜行' in o for o in out):
+                m = re.search(r'[,、]?([^,、]*?)で(?:内|外)側に斜行', t)
+                loc = (m.group(1) if m else 'レース中').replace('最後の直線コース', '直線')
+                out.append(f"{loc}で他馬の斜行を受けた（JRA）")
+            continue  # 加害側の文面は出さない
+        out.append(t.replace(',', '、').rstrip('。'))
+    return ' / '.join(out)
+
+
+def main():
+    df = load_races()
+    df = pace_flags(df)  # ペースの平均・σは全期間で取る（直近だけだとコースごとの件数が足りない）
+    df = df[df['日付'] >= df['日付'].max() - pd.Timedelta(days=KEEP_DAYS)].copy()
+    df['flag_jra'], df['note_jra'] = '', ''
+    if os.path.exists(JRA):
+        ev = pd.read_csv(JRA, dtype=str).fillna('')
+        ev = ev[ev['馬番'] != '0']
+        ev['馬番'] = ev['馬番'].astype(int)
+        ev = ev.drop_duplicates(['レースID', '馬番']).set_index(['レースID', '馬番'])
+        key = list(zip(df['レースID'], df['馬番'].fillna(0).astype(int)))
+        df['flag_jra'] = [ev['フラグ'].get(k, '') for k in key]
+        df['note_jra'] = [ev['内容'].get(k, '') for k in key]
+        print(f'JRA記録: {ev.index.get_level_values(0).nunique()}R を結合')
+    else:
+        print('jra_events.csv が無い → 展開のフラグだけ作る')
+
+    def join(a, b, sep):
+        return [sep.join([x for x in (p, q) if x]) for p, q in zip(a, b)]
+    df['フラグ'] = join(df['flag_pace'], df['flag_jra'], '|')
+    df['note_jra'] = [_jra_note(f, n) for f, n in zip(df['flag_jra'], df['note_jra'])]
+    df['内容'] = join(df['note_pace'], df['note_jra'], ' / ')
+    out = df.loc[df['フラグ'] != '', ['馬ID', '日付', 'レースID', 'フラグ', '内容']].copy()
+    out['日付'] = out['日付'].dt.strftime('%Y-%m-%d')
+    out.sort_values(['日付', 'レースID']).to_csv(OUT, index=False)
+    print(f'race_flags.csv: {len(out)}行（{df["日付"].min():%Y-%m-%d}〜{df["日付"].max():%Y-%m-%d}）')
+    print(out['フラグ'].str.split('|').explode().value_counts().to_string())
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

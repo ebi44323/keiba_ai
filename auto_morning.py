@@ -403,7 +403,7 @@ def export_for_artifact(html: str, date_str8: str, races: int):
         json.dump(meta, f, ensure_ascii=False)
 
 
-def run(date_str: str = None, budget_min: float = 0, force: bool = False):
+def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_post: bool = False):
     started = datetime.datetime.now(JST)
     now = started
     target_dt = datetime.datetime.strptime(date_str, "%Y%m%d").replace(tzinfo=JST) if date_str else now
@@ -538,6 +538,12 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False):
         f"-# keiba-ebye 自動予想 / 馬券は自己責任でお願いします"
     )
 
+    if no_post:
+        # 朝刊を作り直してアーティファクト用のHTMLだけ置き直す（Discord には投稿しない・投稿済みの目印も触らない）
+        if full_html:
+            export_for_artifact(full_html, date_str8, ok_count)
+        logger.info(f"--no-post: Discord へは投稿せず HTML だけ作成 ({ok_count}レース分)")
+        return
     ok = post_files_to_discord(DISCORD_WEBHOOK_URL, summary, full_txt, full_html, date_label)
     if full_html:
         export_for_artifact(full_html, date_str8, ok_count)
@@ -558,9 +564,11 @@ if __name__ == "__main__":
                         help="推論の時間予算（分）。超過したらそこまでの結果で投稿する。0=無制限")
     parser.add_argument("--force", action="store_true",
                         help="投稿済みでも実行する（日付を指定した手動実行用）")
+    parser.add_argument("--no-post", action="store_true",
+                        help="Discord に投稿せず朝刊HTMLだけ作り直す（morning-report ブランチ用）")
     args = parser.parse_args()
     try:
-        run(args.date, args.budget_min, args.force)
+        run(args.date, args.budget_min, args.force, args.no_post)
     except Exception as e:
         # モデルロード/依存関係などでの異常終了も検知して通知（通知後 exit 1 でActionsは🔴）。
         logger.exception("朝刊実行が異常終了しました")

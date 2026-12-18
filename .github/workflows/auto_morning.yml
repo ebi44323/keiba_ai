@@ -38,6 +38,9 @@ on:
       date:
         description: '対象日 YYYYMMDD（省略時は実行日の翌日 JST）'
         default: ''
+      no_post:
+        description: 'Discord に投稿せず朝刊HTMLだけ作り直す（true で有効）'
+        default: 'false'
 
 permissions:
   contents: write   # morning-report ブランチへの push に必要
@@ -81,8 +84,10 @@ jobs:
           # workflow_dispatch 時は inputs.date を使う（空なら auto_morning.py 側で当日扱い）
           # --budget-min: ジョブの timeout(75分) より手前で推論を打ち切り、必ず投稿する
           DATE_ARG="${{ github.event.inputs.date }}"
+          NO_POST=""
+          if [ "${{ github.event.inputs.no_post }}" = "true" ]; then NO_POST="--no-post"; fi
           if [ -n "$DATE_ARG" ]; then
-            python auto_morning.py --date "$DATE_ARG" --budget-min 60 --force
+            python auto_morning.py --date "$DATE_ARG" --budget-min 60 --force $NO_POST
           else
             # UTC+9h（=JSTの当日）をYYYYMMDD形式で渡す
             NEXT_DAY=$(date -u -d "+9 hours" +%Y%m%d)

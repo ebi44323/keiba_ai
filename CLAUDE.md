@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-19a`
+- 現在: `v2026-12-19b`
 
 ---
 
@@ -29,6 +29,8 @@ auto_review.py             当日振り返りスクリプト（土日 18:00 JST�
 health_check.py            週末ヘルスチェック（日曜21:00・成績CSV未蓄積を検知しDiscord警告）
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
+fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -43,6 +45,7 @@ src/
   reports.py               PDF/テキストレポート生成
   utils.py                 resolve_name/classify_race_class（定数はconfig.pyから再エクスポート）
   odds_log.py              朝刊・直前予想の時点の単勝オッズを HF Hub odds_snap/ に記録（予想には影響しない）
+  race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
 
 .github/workflows/
   sync.yml                 push → HF Space 自動デプロイ（CLAUDE.md等は除外）
@@ -359,7 +362,22 @@ git push origin main
 
 ---
 
-## 現在の状況（2026-12-18 時点）★最新
+## 現在の状況（2026-12-19 時点）★最新
+
+### ★前走フラグを朝刊に表示（v2026-12-19b・表示専用）
+- 朝刊HTMLの各馬の行に 💣 と同じ小さいタグ＋「前走: …」の1行を出す。**勝率・◎・EV には一切使わない**。
+  - 🌀展開負け / 🌀展開負け強: 前走で1角が前から25%以内・前半が同コース平均より1σ以上速い・着順が後ろ半分。
+    4年分で次走の複勝回収 約89%（全体74%）・毎年上回り、確定オッズに足しても情報が残る（条件付きロジットで重み +0.17〜0.18）。
+    強（1角15%以内・1.5σ）は 112〜117% だが上位5本を除くと 68〜87% で **100超えは未確定**。
+  - 🐌前走楽逃げ: 遅い流れを先行して上位30% → 次走 複回 67〜71% で毎年人気しすぎ（過大評価の注意）。
+  - 🚧前走不利（JRA公式の斜行の被害馬）/ 🐢前走出遅れ（発進不良）/ 🚪ゲート難 / 🩸前走疾病: **効き目は検証中**。
+    JRA は審議になった斜行と大きな出遅れしか載せない（軽い出遅れ・前壁は記録に無い）。
+- 材料: `jra_events.csv`（`fetch_jra_events.py`・www.jra.go.jp の成績ページ）と学習zip → `build_race_flags.py` → `race_flags.csv`。
+  毎週 `weekly_update.yml` が作り直す。JRA に弾かれても展開のフラグだけで作る。
+  付けるのは「本当の前走（馬柱で上書きした 最新_日付）」とフラグの走の日付が一致した馬だけ。
+- `auto_morning.py --no-post`（ワークフロー入力 `no_post=true`）: Discord に投稿せず朝刊HTMLだけ作り直して morning-report に置く。
+
+## 現在の状況（2026-12-18 時点）
 
 ### ★学習データが9か月壊れていた・5週止まっていた（2026-12-18 発覚・修正）
 netkeiba 側の変更3つに、取得コードが黙って負けていた。どれもジョブは緑のまま。

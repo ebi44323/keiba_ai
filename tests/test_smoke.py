@@ -441,6 +441,38 @@ def test_odds_snapshot():
             os.environ['HF_TOKEN'] = old
 
 
+def test_prev_flags():
+    """前走フラグ: 本当の前走（最新_日付）とフラグの走が一致したときだけ付く。JRAの文面を読める。"""
+    import tempfile
+    import pandas as pd
+    import src.race_flags as rf
+    from fetch_jra_events import flags_from_events
+    fl = flags_from_events({'アアア': 3, 'イイイ': 10, 'ウウウ': 13},
+                           ['アアア号の騎手某は，３コーナーで内側に斜行したことについて戒告。（被害馬：１０番・１３番）',
+                            'ウウウ号は，発進不良〔出遅れ〕。'])
+    assert fl[3][0] == {'加害'} and fl[10][0] == {'被害'} and fl[13][0] == {'被害', '出遅れ'}, fl
+    with tempfile.NamedTemporaryFile('w', suffix='.csv', delete=False, encoding='utf-8') as f:
+        f.write('馬ID,日付,レースID,フラグ,内容\n'
+                '0000000001,2026-12-06,202606050101,展開負け強|被害,速い流れを先行して12着\n'
+                '0000000002,2026-11-01,202605040101,楽逃げ好走,遅い流れを先行して1着\n')
+    old = rf._PATH
+    try:
+        rf._PATH = f.name
+        rf._CACHE.clear()
+        df = pd.DataFrame({'馬ID': ['1', '0000000002', '0000000003'],
+                           '最新_日付': ['2026/12/06', '2026/12/13', '2026/12/06']})
+        out = rf.attach_prev_flags(df)
+        assert out.loc[0, '前走フラグ'] == '展開負け強|被害', out
+        assert out.loc[1, '前走フラグ'] == '', '前走がフラグの走より新しいなら付けない'
+        assert out.loc[2, '前走フラグ'] == ''
+        assert [t[0] for t in rf.tags_of(out.loc[0, '前走フラグ'])] == ['🌀展開負け強', '🚧前走不利']
+        assert len(out) == 3 and list(out.index) == list(df.index)
+    finally:
+        rf._PATH = old
+        rf._CACHE.clear()
+        os.unlink(f.name)
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0
