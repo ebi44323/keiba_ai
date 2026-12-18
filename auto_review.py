@@ -61,7 +61,7 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
     from src.scraper import get_todays_races, get_all_payouts
     from src.inference import run_real_prediction
     from src.utils import classify_race_class
-from src.config import pending_review_dates, REVIEW_CUTOFF_HOUR
+from src.config import pending_review_dates, REVIEW_CUTOFF_HOUR, ana_mask
 
 JST = pytz.timezone("Asia/Tokyo")
 
@@ -135,7 +135,7 @@ def _send_review_direct(stats: dict, rates: dict, date_label: str) -> bool:
         f"複勝  {_emoji(choko_fuku)} {choko_fuku:6.1f}%   的中 {stats.get('choko_fuku_hits',0)}/{int(stats.get('choko_invest',0)//100)}頭",
         "```",
         "",
-        "**【穴馬(AI6位以下 EV1.5+) ベタ買い】**",
+        "**【穴馬(6番人気以下×AI上位5頭) ベタ買い】**",
         "```",
         f"単勝  {_emoji(ana_tan)} {ana_tan:6.1f}%   的中 {stats.get('ana_tan_hits',0)}/{int(stats.get('ana_invest',0)//100)}頭",
         f"複勝  {_emoji(ana_fuku)} {ana_fuku:6.1f}%   的中 {stats.get('ana_fuku_hits',0)}/{int(stats.get('ana_invest',0)//100)}頭",
@@ -305,7 +305,7 @@ def run(date_str: str = None):
         # 超狙い馬: AI上位5頭(index<5) かつ EV>=1.5
         "choko_invest": 0, "choko_tan_hits": 0, "choko_tan_return": 0,
         "choko_fuku_hits": 0, "choko_fuku_return": 0,
-        # 穴馬: AI6位以下(index>=5) かつ EV>=1.5
+        # 穴馬: 6番人気以下 かつ AI上位5頭（追込・連闘〜中1週を除く）= src/config.py: ana_mask
         "ana_invest": 0, "ana_tan_hits": 0, "ana_tan_return": 0,
         "ana_fuku_hits": 0, "ana_fuku_return": 0,
         # 穴馬ワイド流し
@@ -485,8 +485,9 @@ def run(date_str: str = None):
                         stats["sanrenpuku_hits"] += 1
                         stats["sanrenpuku_return"] += payouts["sanrenpuku"][key3]
 
-        # 穴馬ワイド流し: ◎ → AI6位以下(index>=5) かつ EV>=1.5
-        ana_list = res_df[(res_df.index >= 5) & (res_df["期待値"] >= 1.5)]["馬番"].tolist()
+        # 穴馬ワイド流し: ◎ → 穴馬（◎自身が穴馬なら相手から外す）
+        _ana_m = ana_mask(res_df)
+        ana_list = res_df[_ana_m & (res_df.index != 0)]["馬番"].tolist()
         if ana_list:
             stats["wide_ana_races"] += 1
             stats["wide_ana_invest"] += len(ana_list) * 100
@@ -507,8 +508,8 @@ def run(date_str: str = None):
                 stats["choko_fuku_hits"] += 1
                 stats["choko_fuku_return"] += payouts["fukusho"][uban]
 
-        # 穴馬ベタ買い: AI6位以下(index>=5) かつ EV>=1.5
-        for _, row in res_df[(res_df.index >= 5) & (res_df["期待値"] >= 1.5)].iterrows():
+        # 穴馬ベタ買い: 6番人気以下 かつ AI上位5頭（追込・連闘〜中1週を除く）
+        for _, row in res_df[_ana_m].iterrows():
             uban = row["馬番"]
             stats["ana_invest"] += 100
             if uban in payouts["tansho"]:
@@ -558,7 +559,7 @@ def run(date_str: str = None):
                 "競馬場": venue, "R": r.get("num", ""), "レースID": r["id"],
                 "頭数": _fs, "AI順位": _pos + 1,
                 "馬番": _uban, "馬名": _hr.get("馬名", ""),
-                "印": _hr.get("印", ""), "穴馬マーク": _hr.get("穴馬マーク", ""),
+                "印": _hr.get("印", ""), "穴馬マーク": _hr.get("穴馬マーク", ""), "穴馬": _hr.get("穴馬", ""),
                 "脚質": _hr.get("脚質カテゴリ", ""), "枠番": _g_int(_hr, "枠番"),
                 "単勝オッズ": round(float(_hr.get("単勝オッズ", 0) or 0), 1), "人気": _ninki,
                 "AI勝率": round(float(_hr.get("勝率(AI予測)", 0) or 0), 4),

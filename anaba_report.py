@@ -167,8 +167,11 @@ def main():
     choko = h[(h["AI順位"] <= 5) & (h["EV"] >= 1.5) & (h["人気"] >= 5)]  # 超狙い馬のうち5番人気以下
     markD = h[h["穴馬マーク"].astype(str).str.contains("🎯", na=False)]   # モデルDの🎯
     pop6 = h[h["人気"] >= 6]                                               # 6番人気以下すべて
+    # 2026-12-18 からのアプリの穴馬（src/config.py: ana_mask）。休養日数は履歴に無いので追込除外まで
+    ana_new = h[(h["人気"] >= 6) & (h["AI順位"] <= 5) & (h["脚質"].astype(str) != "追込")]
 
-    section(ana_app, "アプリの穴馬（AI6位以下 かつ EV1.5以上）")
+    section(ana_new, "新しい穴馬（6番人気以下 かつ AI上位5頭・追込除く）※2026-12-18〜のアプリの定義")
+    section(ana_app, "旧・アプリの穴馬（AI6位以下 かつ EV1.5以上）※2026-12-18 まで")
     section(choko, "超狙い馬のうち5番人気以下（AI上位5頭 かつ EV1.5以上）")
     section(markD, "モデルDの🎯穴馬マーク")
     section(pop6, "6番人気以下の全馬（AIの印に関係なく。穴が来る条件の基準線）")

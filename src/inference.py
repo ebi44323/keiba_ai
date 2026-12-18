@@ -886,12 +886,17 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             ('新馬' in race_text) or ('未出走' in race_text) or
             (df_test['新馬フラグ'].sum() > 0)
         )
+        # 穴馬（2026-12-18 改定）: 6番人気以下 かつ AI上位5頭。追込・連闘は外し、逃げ・先行を先に並べる。
+        #   定義は src/config.py: ana_mask()。旧定義（AI6位以下×EV1.5+）は本番で複勝回収63%だった。
+        from src.config import ana_mask, ana_order
+        _ana_m = ana_mask(df_test)
+        df_test['穴馬'] = np.where(_ana_m, '💣', '')
         ana_horse_nums = []; topics_list = []
-        for rank, row in df_test.iterrows():
-            if rank>=4 and row['期待値']>=1.5:
-                topics_list.append(f"📌 {row['馬名']} (期待値特大の穴馬！)")
-                if f"{row['馬番']}番" not in ana_horse_nums: ana_horse_nums.append(f"{row['馬番']}番")
-        ana_str = "・".join(str(n) for n in ana_horse_nums[:3]) if ana_horse_nums else ""
+        for _, row in ana_order(df_test, _ana_m).iterrows():
+            topics_list.append(f"📌 {row['馬名']}（人気薄だがAI上位・{row.get('脚質カテゴリ', '')}）")
+            if row.name != 0:   # ◎自身が穴馬のときは「◎から穴馬へ」の相手に入れない
+                ana_horse_nums.append(str(row['馬番']))
+        ana_str = "・".join(ana_horse_nums[:3]) if ana_horse_nums else ""
 
         # ── 勝負/回避レース判定（#5・EV考慮に拡張 2026-07-25）──────────────
         # 🔥勝負: (A) 本命が抜けている＝高勝率×勝率差  __または__

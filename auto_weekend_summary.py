@@ -178,7 +178,7 @@ def build_message(rows, sat_label, sun_label, found) -> str:
         f"複勝  {_e(choko_f)} {choko_f:6.1f}%   的中 {choko_fh}/{choko_n}頭",
         "```",
         "",
-        "**【穴馬(AI6位以下 EV1.5+) ベタ買い】**",
+        "**【穴馬(6番人気以下×AI上位5頭) ベタ買い】**",
         "```",
         f"単勝  {_e(ana_t)} {ana_t:6.1f}%   的中 {ana_th}/{ana_n}頭",
         f"複勝  {_e(ana_f)} {ana_f:6.1f}%   的中 {ana_fh}/{ana_n}頭",

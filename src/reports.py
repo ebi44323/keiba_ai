@@ -261,7 +261,7 @@ function build(){
     const rows=rc.horses.map(function(h,i){
       const place=h.p, barW=Math.max(4,Math.min(100,h.w/mw*100));
       const evHot=h.ev>=1.5, danger=isDanger(rc,h);
-      const tags=(h.ana?'<span class="tag d">🎯穴</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'');
+      const tags=(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.ana?'<span class="tag">🎯D</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'');
       return '<div class="hrow '+(i>=5?'extra':'')+'">'
         +'<div class="mk">'+(h.mk||'<span style="visibility:hidden">•</span>')+'</div>'
         +'<div class="hmid"><div class="hname">'+h.nm+' '+tags+'</div>'
@@ -406,6 +406,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                     'ev': round(float(row.get('期待値', 0) or 0), 2),
                     'fev': round(float(row.get('複勝期待値', 0) or 0), 2),
                     'ana': 1 if (has_ana and str(row.get('穴馬マーク', '')) == '🎯') else 0,
+                    'bomb': 1 if str(row.get('穴馬', '') or '') == '💣' else 0,
                     'memo': 1 if has_memo else 0,
                 })
                 if has_memo:
@@ -515,7 +516,7 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
             out.append("")
 
         # 予想表（固定幅テキスト）
-        has_ana = '穴馬マーク' in r["df"].columns
+        has_ana = ('穴馬マーク' in r["df"].columns) or ('穴馬' in r["df"].columns)
         if has_ana:
             out.append(f"{'印':<3} {'穴':<2} {'馬番':>3} {'馬名':<12} {'脚質':<5} {'オッズ':>7} {'勝率':>6} {'複勝率':>7} {'EV':>5} {'複EV':>5}")
             out.append("-" * 67)
@@ -537,7 +538,8 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                 fev_str = f"{fev:4.2f}"
                 mark = " ★" if ev >= ev_threshold else ""
                 if has_ana:
-                    ana = str(row.get("穴馬マーク", "") or "")
+                    ana = (str(row.get("穴馬", "") or "").replace("nan", "")
+                           + str(row.get("穴馬マーク", "") or "").replace("nan", ""))
                     out.append(f"{imp:<3} {ana:<2} {num_:>3} {name:<12} {stle:<5} {odds:>6.1f}倍 {wp:>5.1f}% {fp:>6.1f}% {ev_str} {fev_str}{mark}")
                 else:
                     out.append(f"{imp:<3} {num_:>3} {name:<12} {stle:<5} {odds:>6.1f}倍 {wp:>5.1f}% {fp:>6.1f}% {ev_str} {fev_str}{mark}")
@@ -549,7 +551,7 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                 logger.debug(f'generate_txt_report行処理スキップ: {_e}')
         sep = "-" * (60 if has_ana else 56)
         out.append(sep)
-        out.append("★ = 期待値" + str(ev_threshold) + "以上の注目馬" + ("  🎯 = 穴馬マーク" if has_ana else ""))
+        out.append("★ = 期待値" + str(ev_threshold) + "以上の注目馬" + ("  💣 = 穴馬(6番人気以下×AI上位5頭)  🎯 = モデルD" if has_ana else ""))
         out.append("")
 
         # AIアナリスト（Gemini）コメント

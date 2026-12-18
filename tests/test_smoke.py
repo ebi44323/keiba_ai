@@ -397,6 +397,28 @@ def test_apply_horse_tables():
     assert apply_horse_tables(bundle, dict(tables, data_last_date='2026-08-01')) is bundle
 
 
+def test_ana_mask():
+    """穴馬: 6番人気以下×AI上位5頭。追込・連闘〜中1週・オッズ未取得は外す。逃げ・先行が先。"""
+    import pandas as pd
+    from src.config import ana_mask, ana_order
+    # 行の並び＝AI順。オッズから人気: 1.5→1 2.0→2 3.0→3 4.0→4 5.0→5 / 20以上→6番人気以下
+    df = pd.DataFrame({
+        '馬番':       [1,    2,    3,    4,    5,    6,    7,    8,    9,    10],
+        '単勝オッズ': [30.0, 1.5,  25.0, 40.0, 50.0, 2.0,  3.0,  4.0,  5.0,  60.0],
+        '脚質カテゴリ': ['差し', '逃げ', '先行', '追込', '逃げ', '先行', '差し', '差し', '差し', '逃げ'],
+        '休養日数':   [28,   28,   None, 35,   7,    28,   28,   28,   28,   28],
+        'オッズ取得': [True] * 10,
+    })
+    m = ana_mask(df)
+    # 1番(AI1位・30倍・差し)=○ / 3番(先行・休養不明は外さない)=○ / 4番(追込)=× / 5番(中0週)=× / 10番(AI10位)=×
+    assert m.tolist() == [True, False, True, False, False, False, False, False, False, False], m.tolist()
+    assert ana_order(df, m)['馬番'].tolist() == [3, 1], '逃げ・先行を先に並べる'
+    df2 = df.copy(); df2.loc[2, 'オッズ取得'] = False
+    assert not ana_mask(df2).iloc[2], 'オッズ未取得は穴馬にしない'
+    assert not ana_mask(df.drop(columns=['単勝オッズ'])).any()
+    assert len(ana_order(df.iloc[0:0])) == 0
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

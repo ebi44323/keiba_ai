@@ -202,3 +202,50 @@ def pending_review_dates(now, have, has_races,
         if len(found) >= cap:
             break
     return sorted(found)
+
+
+# ── 穴馬の定義（2026-12-18 改定） ─────────────────────────────────────────
+# 旧: AI6位以下 かつ EV1.5以上 → 本番984Rで複勝回収63%（人気薄を無差別に買う66%より悪い）。
+#     選ばれた馬の45%が単勝100倍超（AI勝率1.5%でも100倍なら EV1.5 を超えるため）。
+# 新: 6番人気以下 かつ AI上位5頭。過去分に当てはめると複勝回収 約92%（AI9位以下の人気薄は56%）。
+#     追込（複勝回収46〜58%）と連闘〜中1週（同47〜50%）は外し、逃げ・先行を先に並べる。
+#     根拠は anaba_report.py（Actions「穴馬の的中傾向レポート」）。
+ANA_MIN_NINKI = 6      # この人気以下（数字が大きい＝人気薄）
+ANA_AI_TOP = 5         # AI順位がこの頭数以内
+ANA_MIN_REST_DAYS = 14 # 休養日数がこれ未満（連闘〜中1週・13日以内）は外す
+
+
+def ana_mask(res_df):
+    """res_df（AI順＝行の並びが勝率順）から新定義の穴馬を True にした bool Series を返す。
+
+    人気は単勝オッズの順位。オッズが取れていない馬（`オッズ取得` が False）は穴馬にしない。
+    脚質・休養日数が不明な馬は外さない（判定材料が無いだけなので）。
+    """
+    import numpy as np
+    import pandas as pd
+    n = len(res_df)
+    if n == 0 or '単勝オッズ' not in res_df.columns:
+        return pd.Series(False, index=res_df.index)
+    odds = pd.to_numeric(res_df['単勝オッズ'], errors='coerce')
+    ninki = odds.rank(method='min')
+    m = (ninki >= ANA_MIN_NINKI) & pd.Series(np.arange(n) < ANA_AI_TOP, index=res_df.index)
+    if 'オッズ取得' in res_df.columns:
+        m &= res_df['オッズ取得'].fillna(False).astype(bool)
+    if '脚質カテゴリ' in res_df.columns:
+        m &= res_df['脚質カテゴリ'].astype(str) != '追込'
+    if '休養日数' in res_df.columns:
+        rest = pd.to_numeric(res_df['休養日数'], errors='coerce')
+        m &= ~(rest < ANA_MIN_REST_DAYS)
+    return m.fillna(False)
+
+
+def ana_order(res_df, mask=None):
+    """穴馬を「逃げ・先行 → それ以外」、同じ中では AI順 に並べた res_df の部分集合を返す。"""
+    if mask is None:
+        mask = ana_mask(res_df)
+    sub = res_df[mask]
+    if sub.empty or '脚質カテゴリ' not in sub.columns:
+        return sub
+    front = sub['脚質カテゴリ'].astype(str).isin(['逃げ', '先行'])
+    import pandas as pd
+    return pd.concat([sub[front], sub[~front]])

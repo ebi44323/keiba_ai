@@ -29,7 +29,7 @@ logger = logging.getLogger('keiba_ebye')
 st.set_page_config(page_title="keiba-ebye 予測ダッシュボード", page_icon="🐴", layout="wide")
 st.title("🐴 keiba-ebye 予測ダッシュボード")
 st.markdown("えーびーあい (ebi × AI × Eye) が、極限まで高められた精度でお宝馬を暴き出すかも。。。。")
-st.caption("v2026-12-18b")
+st.caption("v2026-12-18c")
 
 from src.features_engine import NUM_FEATURES, CAT_FEATURES, TE_COLS, classify_style
 from src.utils import VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class, resolve_name, get_headers
@@ -417,9 +417,9 @@ def display_result(df_res, topics, reco, pace_text, confidence_text, show_change
             bets.append(f"¥{bet:,}" if bet > 0 else "見送り")
             if bet > 0: total_bet += bet
 
-        _base_cols = ['印','枠番','馬番','馬名','調教評価','脚質カテゴリ','単勝オッズ','勝率(AI予測)','複勝率(AI予測)','期待値','複勝期待値']
+        _base_cols = ['印','穴馬','枠番','馬番','馬名','調教評価','脚質カテゴリ','単勝オッズ','勝率(AI予測)','複勝率(AI予測)','期待値','複勝期待値']
         if '穴馬マーク' in df_res.columns:
-            _base_cols = ['印','穴馬マーク','枠番','馬番','馬名','調教評価','脚質カテゴリ','単勝オッズ','勝率(AI予測)','複勝率(AI予測)','期待値','複勝期待値']
+            _base_cols = ['印','穴馬','穴馬マーク','枠番','馬番','馬名','調教評価','脚質カテゴリ','単勝オッズ','勝率(AI予測)','複勝率(AI予測)','期待値','複勝期待値']
         show_df = df_res[[c for c in _base_cols if c in df_res.columns]].copy()
         show_df = show_df.rename(columns={'勝率(AI予測)':'勝率','複勝率(AI予測)':'複勝率','単勝オッズ':'オッズ','脚質カテゴリ':'脚質'})
         show_df['💰推奨'] = bets
@@ -1472,7 +1472,9 @@ elif action == "📝 1日の振り返り (答え合わせ)":
                                         stats['sanrenpuku_return'] += payouts['sanrenpuku'][_k3]
 
                         # 穴馬ワイド流し
-                        ana_list = res_df[(res_df.index >= 5) & (res_df['期待値'] >= 1.5)]['馬番'].tolist()
+                        from src.config import ana_mask
+                        _ana_m = ana_mask(res_df)
+                        ana_list = res_df[_ana_m & (res_df.index != 0)]['馬番'].tolist()
                         if ana_list:
                             stats['wide_ana_races'] += 1
                             stats['wide_ana_invest'] += len(ana_list) * 100
@@ -1494,7 +1496,7 @@ elif action == "📝 1日の振り返り (答え合わせ)":
                                 stats['choko_fuku_return'] += payouts['fukusho'][uban]
 
                         # 穴馬ベタ買い
-                        for _, row in res_df[(res_df.index >= 5) & (res_df['期待値'] >= 1.5)].iterrows():
+                        for _, row in res_df[_ana_m].iterrows():
                             uban = row['馬番']
                             stats['ana_invest'] += 100
                             if uban in payouts['tansho']:
@@ -1700,7 +1702,7 @@ elif action == "📝 1日の振り返り (答え合わせ)":
             st.info("🔗 【馬券シミュレーション】")
             st.write(f"- **馬連流し (◎ → 2〜5番手へ4点)**")
             st.write(f"  投資: ¥{_stats['umaren_invest']:,} / 回収率: **{uma_rate:.1f}%** (的中 {_stats['umaren_hits']}R)")
-            st.write(f"- **穴馬ワイド (◎ → 期待値特大の穴馬へ)**")
+            st.write(f"- **穴馬ワイド (◎ → 穴馬へ)**")
             st.write(f"  該当: {_stats['wide_ana_races']}R / 回収率: **{wide_rate:.1f}%** (的中 {_stats['wide_ana_hits']}回)")
             st.write(f"- **三連複 (◎→2〜5位ながし 6点)**")
             st.write(f"  投資: ¥{_stats['sanrenpuku_invest']:,} / 回収率: **{san_rate:.1f}%** (的中 {_stats['sanrenpuku_hits']}R)")
@@ -1710,7 +1712,7 @@ elif action == "📝 1日の振り返り (答え合わせ)":
             st.write(f"- **単勝 回収率**: **{choko_tan_rate:.1f}%** (的中 {_stats['choko_tan_hits']}頭)")
             st.write(f"- **複勝 回収率**: **{choko_fuku_rate:.1f}%** (的中 {_stats['choko_fuku_hits']}頭)")
             st.markdown("---")
-            st.info("💣 【穴馬 (AI6位以下 EV1.5+) ベタ買い】")
+            st.info("💣 【穴馬 (6番人気以下×AI上位5頭) ベタ買い】")
             st.write(f"- 該当数: {int(_stats['ana_invest']/100)} 頭")
             st.write(f"- **単勝 回収率**: **{ana_tan_rate:.1f}%** (的中 {_stats['ana_tan_hits']}頭)")
             st.write(f"- **複勝 回収率**: **{ana_fuku_rate:.1f}%** (的中 {_stats['ana_fuku_hits']}頭)")
