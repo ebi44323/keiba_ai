@@ -52,6 +52,7 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
     from src.scraper import get_todays_races
     from src.inference import run_real_prediction
     from src.discord_utils import posted_races_get, posted_races_mark
+    from src.odds_log import snapshot_rows, save_snapshot
 
 JST = pytz.timezone("Asia/Tokyo")
 
@@ -225,6 +226,11 @@ def run(window_min: int = 8, window_max: int = 28):
             sent_ok += 1
             # 投稿できたレースだけ記録する（失敗したら次のポーリングで再挑戦される）
             posted_races_mark(race_id, date_str)
+            try:
+                save_snapshot(snapshot_rows(res_df, race_id, "pre", datetime.datetime.now(JST)),
+                              date_str, "pre")
+            except Exception as _se:
+                logger.warning(f"オッズ記録に失敗（投稿には影響なし）: {_se}")
             logger.info(f"Discord 送信成功: {race['place']} {race['num']}R")
         else:
             logger.warning(f"Discord 送信失敗: {race_id}")

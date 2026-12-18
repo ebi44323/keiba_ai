@@ -419,6 +419,28 @@ def test_ana_mask():
     assert len(ana_order(df.iloc[0:0])) == 0
 
 
+def test_odds_snapshot():
+    """予想時点のオッズ記録: AI順の行から人気・順位を作る。トークンが無ければ保存せず False（例外を出さない）。"""
+    import datetime, os
+    import pandas as pd
+    from src.odds_log import snapshot_rows, save_snapshot, COLUMNS
+    df = pd.DataFrame({'馬番': [3, 1, 2], '馬名': ['A', 'B', 'C'], '単勝オッズ': [5.0, 2.0, 30.0],
+                       'オッズ取得': [True, True, False], '勝率(AI予測)': [0.4, 0.35, 0.25],
+                       '勝率(補正前)': [0.38, 0.34, 0.28], '印': ['◎', '〇', '▲'], '穴馬': ['', '', '💣']})
+    rows = snapshot_rows(df, '202606010101', 'morning', datetime.datetime(2026, 6, 1, 7, 50))
+    assert [r['AI順位'] for r in rows] == [1, 2, 3]
+    assert [r['人気'] for r in rows] == [2, 1, 3]
+    assert rows[2]['オッズ取得'] is False and rows[0]['記録時刻'] == '2026-06-01 07:50'
+    assert set(rows[0]) == set(COLUMNS)
+    assert snapshot_rows(None, 'x', 'pre', datetime.datetime.now()) == []
+    old = os.environ.pop('HF_TOKEN', None)
+    try:
+        assert save_snapshot(rows, '2026-06-01', 'morning') is False
+    finally:
+        if old is not None:
+            os.environ['HF_TOKEN'] = old
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

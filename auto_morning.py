@@ -53,6 +53,7 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
     from src.inference import run_real_prediction
     from src.reports import generate_pdf_report, generate_txt_report
     from src.discord_utils import posted_races_get, posted_races_mark
+    from src.odds_log import snapshot_rows, save_snapshot
     if GEMINI_API_KEY:
         from src.gemini_utils import generate_two_analysts
 
@@ -446,6 +447,7 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False):
     ok_count = 0
     venues = sorted(set(r["place"] for r in races))
     skipped_budget = 0
+    _snap_rows = []  # 朝刊時点のオッズ記録（src/odds_log.py）
 
     for _ri, r in enumerate(races):
         # ── 時間予算チェック（Actionsのtimeoutで「無投稿」になるのを防ぐ）──────
@@ -505,6 +507,10 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False):
             ritem["gemini_model"]  = gemini_data.get("model", "")
         results_list.append(ritem)
         ok_count += 1
+        try:
+            _snap_rows.extend(snapshot_rows(res_df, r["id"], "morning", datetime.datetime.now(JST)))
+        except Exception as _se:
+            logger.warning(f"  オッズ記録用の行作成に失敗: {_se}")
 
     if ok_count == 0:
         logger.error("全レースで推論失敗。投稿スキップ。")
@@ -538,6 +544,7 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False):
     if ok:
         logger.info(f"Discord投稿完了 ({ok_count}レース分)")
         posted_races_mark(MORNING_MARK, date_hf)
+        save_snapshot(_snap_rows, date_hf, "morning")
     else:
         # ファイル投稿失敗時はテキストのみ送信
         logger.warning("ファイル投稿失敗。テキストのみ送信します。")

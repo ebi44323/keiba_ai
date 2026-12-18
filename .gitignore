@@ -16,3 +16,4 @@ validation_run*.log
 *.log
 horse_tables.pkl
 morning_out/
+wf_out/
