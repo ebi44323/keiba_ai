@@ -26,7 +26,10 @@ jobs:
           cache: 'pip'
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        # streamlit は requirements.txt に無い（HF Space が自動注入するため）。
+        # train_and_push.py は streamlit をモックするのに import 自体は必要なので別途入れる。
+        # 2026-08-16 に requirements から外して以来、このワークフローは import で落ちていた。
+        run: pip install -r requirements.txt streamlit==1.60.0
 
       - name: Run retrain & push to HF Hub
         env:
