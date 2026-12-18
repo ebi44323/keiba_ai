@@ -604,8 +604,11 @@ def main():
     from_date  = None   # --from YYYYMMDD で指定
     refetch_from = refetch_to = None   # --refetch で指定
     repair = False                     # --repair で指定
+    repair_list = None                 # --repair <ファイル>: 追加で取り直す「レースID 日付(YYYYMMDD)」の一覧
     if len(sys.argv) > 1:
         if sys.argv[1] == '--repair':
+            if len(sys.argv) > 2:
+                repair_list = sys.argv[2]
             # --repair: コース（芝ダ・距離）が読めていない既存レースだけを取り直す
             #   旧実装は「芝右 外1800m」（外回り）や障害を読めず、2022〜2026/02 に約1,800R
             #   芝ダ・距離が空欄のレースがあった（2026-12-18 発覚）。
@@ -717,6 +720,17 @@ def main():
         _rr = df_existing.loc[_bad, ['レースID', '日付']].drop_duplicates('レースID')
         repair_jobs = [(rid, pd.to_datetime(dt).strftime('%Y%m%d')) for rid, dt in _rr.values]
         target_dates = []
+    if repair and repair_list:
+        # 抜けていたレース（netkeiba の一覧にあるのに学習データに無い）や、日単位の取り直しを足す
+        _seen = {r for r, _ in repair_jobs}
+        with open(repair_list, encoding='utf-8') as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] not in _seen:
+                    repair_jobs.append((parts[0], parts[1]))
+                    _seen.add(parts[0])
+        target_dates = []
+    if repair:
         print(f"🔧 修復対象: {len(repair_jobs)}R")
 
     if not target_dates and not repair_jobs:
