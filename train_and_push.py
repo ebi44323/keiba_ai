@@ -52,3 +52,4 @@ if bundle is not None:
     print("  → HuggingFace Spaceを再起動すると正常に動作するはずです。")
 else:
     print(f"[{datetime.datetime.now():%H:%M:%S}] ❌ 学習失敗。ログを確認してください。")
+    sys.exit(1)  # 失敗を緑で終わらせない（Actions で赤にする）
