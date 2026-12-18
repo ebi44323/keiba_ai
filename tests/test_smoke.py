@@ -344,6 +344,34 @@ def test_result_page_parsers():
     # レース名の「ダ」をダートと読まない（旧: ダービー卿CT がダート扱い）
     assert U._course('11R ダービー卿CT(GIII) 芝右 外1600m / 天候 : 晴') == ('芝', 1600)
     assert U._course('障芝 ダート3570m') == ('障害', 3570)
+    assert U._course('障芝 外-内2890m / 天候 : 晴') == ('障害', 2890)
+    assert U._course('第60回ステイヤーズS(GII) 芝右 内2周3600m / 天候 : 晴') == ('芝', 3600)
+    assert U._course('芝直線1000m / 天候 : 晴') == ('芝', 1000)
+    assert U._course('読めない文字列') == (None, None)   # 黙って既定値を返さない
+
+
+def test_check_learning_data():
+    """点検スクリプトが「中身の壊れたデータ」を失敗として返すこと（2026-12-18 の再発防止）。"""
+    import pandas as pd
+    import check_learning_data as C
+    rows = []
+    for i in range(60):
+        rid = f'2026050101{i % 12 + 1:02d}' if i < 12 else f'20260501{i // 12 + 1:02d}{i % 12 + 1:02d}'
+        good = dict(日付=f'2026/05/{i // 12 + 2:02d}', レースID=rid, 馬ID='0000000001', 競馬場='東京',
+                    距離='1600', 着順='1', 単勝='3.4', 上り='34.5', 前半ペース値='12.3', 父='X',
+                    **{'芝/ダート': '芝'}, 馬場=['良', '稍重'][i % 2], 天候=['晴', '曇'][i % 2],
+                    レース名=['3歳未勝利', '1勝クラス', '府中S(3勝クラス)'][i % 3])
+        rows.append(good)
+    ok = pd.DataFrame(rows)
+    e, _, _ = C.check(ok, months=0)
+    assert e == [], e
+    broken = ok.assign(馬場='良', 天候='晴', レース名=None, 上り=None)
+    e, _, _ = C.check(broken, months=0)
+    msg = ' '.join(e)
+    assert '馬場' in msg and 'レース名' in msg and '上り' in msg, e
+    jump = ok.copy(); jump.loc[:11, '芝/ダート'] = '障害'
+    e, _, _ = C.check(jump, months=0)
+    assert any('障害なのに' in x for x in e), e
 
 
 def test_apply_horse_tables():

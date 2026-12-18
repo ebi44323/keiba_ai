@@ -31,6 +31,10 @@ jobs:
         # 2026-08-16 に requirements から外して以来、このワークフローは import で落ちていた。
         run: pip install -r requirements.txt streamlit==1.60.0
 
+      # 壊れたデータで学習しない（全期間を点検。異常があれば学習せず赤で止まる）
+      - name: 学習データの点検
+        run: python check_learning_data.py --months 0
+
       - name: Run retrain & push to HF Hub
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

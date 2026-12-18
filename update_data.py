@@ -221,9 +221,12 @@ NAME_MAPS = {'jockey': {}, 'trainer': {}, 'trainer_names': []}
 def _course(text):
     """'ダ右1200m' '芝右 外1600m' '障芝 ダート3570m' から (芝/ダート/障害, 距離)。
     旧実装は `(芝|ダ|障).*?(\\d+)m` で、レース名の「ダービー卿CT」の『ダ』を拾ってダート扱いにしていた。"""
-    m = re.search(r'(芝|ダ|障)[右左直外内\sダート芝・]*?(\d{3,4})m', text)
+    # '障芝 外-内2890m'（障害の外-内）'芝右 内2周3600m'（ステイヤーズS）'芝直線1000m' も読む
+    m = re.search(r'(芝|ダ|障)(?:[右左直線外内\-\sダート芝・]|\d周)*?(\d{3,4})m', text)
     if not m:
-        return '障害', 1600
+        # 旧実装は読めないと黙って「障害1600m」を返していた。読めないものは空欄にして
+        # データ点検（check_learning_data.py）で検知する。
+        return None, None
     t = {'芝': '芝', 'ダ': 'ダート', '障': '障害'}[m.group(1)]
     return t, int(m.group(2))
 
@@ -600,8 +603,15 @@ def main():
     fetch_all  = False
     from_date  = None   # --from YYYYMMDD で指定
     refetch_from = refetch_to = None   # --refetch で指定
+    repair = False                     # --repair で指定
     if len(sys.argv) > 1:
-        if sys.argv[1] == '--all':
+        if sys.argv[1] == '--repair':
+            # --repair: コース（芝ダ・距離）が読めていない既存レースだけを取り直す
+            #   旧実装は「芝右 外1800m」（外回り）や障害を読めず、2022〜2026/02 に約1,800R
+            #   芝ダ・距離が空欄のレースがあった（2026-12-18 発覚）。
+            repair = True
+            print("🔧 修復モード: コース情報が欠けた既存レースを取り直す")
+        elif sys.argv[1] == '--all':
             fetch_all = True
             print("🔍 全未取得日付モード（ギャップ検出）")
         elif sys.argv[1] == '--refetch' and len(sys.argv) > 3:
@@ -699,7 +709,17 @@ def main():
         start_d = today - datetime.timedelta(weeks=weeks_back)
         target_dates = [d.date() for d in pd.date_range(start=start_d, end=today)]
 
-    if not target_dates:
+    repair_jobs = []
+    if repair and df_existing is not None:
+        _t = df_existing['芝/ダート'].astype(str).str.strip()
+        _d = pd.to_numeric(df_existing['距離'], errors='coerce')
+        _bad = (~_t.isin(['芝', 'ダート', '障害'])) | _d.isna() | ((_t == '障害') & (_d < 2500))
+        _rr = df_existing.loc[_bad, ['レースID', '日付']].drop_duplicates('レースID')
+        repair_jobs = [(rid, pd.to_datetime(dt).strftime('%Y%m%d')) for rid, dt in _rr.values]
+        target_dates = []
+        print(f"🔧 修復対象: {len(repair_jobs)}R")
+
+    if not target_dates and not repair_jobs:
         print("✅ 取得対象日なし（データは最新です）")
     else:
         print(f"\n📅 取得対象: {[d.strftime('%Y/%m/%d') for d in target_dates]}")
@@ -710,6 +730,15 @@ def main():
     n_unscraped = 0        # 未取得（＝今回スクレイプすべき）レース数
     n_scrape_ok = 0        # 実際に行を取れたレース数
     weekend_targets = [d for d in target_dates if d.weekday() in (5, 6)]
+    for i, (rid, date_str) in enumerate(repair_jobs):
+        n_found_ids += 1
+        n_unscraped += 1
+        print(f"  修復 {i+1}/{len(repair_jobs)}: {rid}")
+        rows = scrape_one_race(rid, date_str)
+        if rows:
+            all_new_rows.extend(rows)
+            n_scrape_ok += 1
+        safe_sleep(2.0 * _SLEEP_SCALE, 1.5 * _SLEEP_SCALE)
     for d in target_dates:
         date_str = d.strftime('%Y%m%d')
         print(f"\n--- {d.strftime('%Y/%m/%d')} ---")

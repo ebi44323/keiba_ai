@@ -58,6 +58,13 @@ jobs:
             python update_data.py ${WEEKS:-2}
           fi
 
+      # ★2026-12-18: 取得したデータの「中身」を点検する。壊れていればコミットせず赤で止め、Discord に通知。
+      #   （馬場=良・天候=晴 100%、レース名・上り 100% 空 が9か月気づかれなかった反省）
+      - name: 学習データの点検
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python check_learning_data.py --months 3 --fresh 14 --alert
+
       - name: 更新データをコミット＆プッシュ
         run: |
           git config user.name  "github-actions[bot]"
