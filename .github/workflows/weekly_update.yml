@@ -65,6 +65,13 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python check_learning_data.py --months 3 --fresh 14 --alert
 
+      # ★2026-12-18: 単勝・複勝の払戻を payouts.csv にためる（学習データには単勝オッズしか無いため）。
+      #   条件・レース選びの複勝回収率の検証に使う。取れなかった分は次回また取りに行くので止めない。
+      - name: 払戻を取得
+        continue-on-error: true
+        timeout-minutes: 40
+        run: python fetch_payouts.py --max 1500
+
       - name: 更新データをコミット＆プッシュ
         run: |
           git config user.name  "github-actions[bot]"
@@ -74,7 +81,7 @@ jobs:
           # 先にコミットしてツリーをクリーンにしてから rebase pull する。
           # （旧: 汚れたツリーで git pull --rebase → "cannot pull with rebase: unstaged changes" で失敗し
           #   originが分岐した7/25以降、毎週データ取得しても push できず捨てていた。2026-08-16修正）
-          git add learning_data_perfect_tier.zip pedigree_master_all.csv || true
+          git add learning_data_perfect_tier.zip pedigree_master_all.csv payouts.csv || true
           git diff --staged --quiet || git commit -m "データ更新 $(date '+%Y-%m-%d')"
           # 念のため --autostash も付け、追跡外の想定外変更が残っても rebase を止めないようにする
           git pull --rebase --autostash origin main

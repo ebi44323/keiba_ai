@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-18c`
+- 現在: `v2026-12-18d`
 
 ---
 
@@ -28,6 +28,7 @@ auto_morning.py            朝刊 全レース予想→Discord投稿スクリプ
 auto_review.py             当日振り返りスクリプト（土日 18:00 JST）
 health_check.py            週末ヘルスチェック（日曜21:00・成績CSV未蓄積を検知しDiscord警告）
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
+fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -58,6 +59,7 @@ src/
   learning_data_perfect_tier.zip   34MB（git管理・GitHub Actions retrain.yml が使用）
   learning_data_perfect_tier.csv   140MB・197,877行・82カラム（gitignore対象）
   pedigree_master_all.csv          血統マスター
+  payouts.csv                      単勝・複勝の払戻（2022〜・レースID/券種/馬番/払戻）。学習データには単勝オッズしか無いため
   ped_cache.db                     血統取得sqliteキャッシュ（update_data.py使用）
 ```
 
@@ -399,6 +401,11 @@ netkeiba 側の変更3つに、取得コードが黙って負けていた。ど�
 - 後半3F（未使用列）は 2026/02 以前が「最初の2F」の値。特徴量には使っていないので放置。
 - **穴馬の定義を改定（v2026-12-18c）**: 上の「馬カテゴリ定義」参照。`res_df['穴馬']='💣'`・朝刊/アプリ表/明細CSV（`穴馬`列）に表示。
   根拠は `anaba_report.py`（6番人気以下でAI1〜5位は複勝回収90〜98%・AI9位以下は56%・追込と連闘〜中1週は約50%）。
+- **複勝回収率100%超の条件探し（v2026-12-18d）**: オッズ・人気を使わない37条件の組み合わせ4,936通りを
+  2022-24で探し2025-26で検証 → **安定して100%を超えるものは0**（好走率は上がるが市場が織り込み済みで86〜90%止まり）。
+  詳細 `docs/fukusho_conditions_2026-12-18.md`。このため 4年分の複勝払戻を取り直し `payouts.csv` に置いた。
+  **次はレース選び（どの型のレースで市場が外すか）を突き詰める（ユーザー方針）**。
+  `ai_race_history.csv` に `調教評価` 列を追加（調教加点の効き目を測るため）。
 - 欠点と改善点のまとめ: `docs/model_review_2026-12-18.md`（当日バイアスの検証・オッズ記録・品質ゲートなど）。
 
 ## 現在の状況（2026-11-08 時点）

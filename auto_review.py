@@ -560,6 +560,8 @@ def run(date_str: str = None):
                 "頭数": _fs, "AI順位": _pos + 1,
                 "馬番": _uban, "馬名": _hr.get("馬名", ""),
                 "印": _hr.get("印", ""), "穴馬マーク": _hr.get("穴馬マーク", ""), "穴馬": _hr.get("穴馬", ""),
+                # 2026-12-18: netkeiba の調教評価（S/A/B/C/D）。AIへの加点が効いているか後で測るため
+                "調教評価": str(_hr.get("調教評価", "") or ""),
                 "脚質": _hr.get("脚質カテゴリ", ""), "枠番": _g_int(_hr, "枠番"),
                 "単勝オッズ": round(float(_hr.get("単勝オッズ", 0) or 0), 1), "人気": _ninki,
                 "AI勝率": round(float(_hr.get("勝率(AI予測)", 0) or 0), 4),
