@@ -45,19 +45,43 @@ PED_CSV   = 'pedigree_master_all.csv'
 # ================================================================
 # 血統取得 (fix2.py の正解実装を採用)
 # ================================================================
+def _decode(r):
+    """netkeiba は 2026年に EUC-JP → UTF-8 に移行した。どちらでも読めるようにする。
+    （旧: r.encoding='euc-jp' 決め打ち → UTF-8 のページで日本語の見出しが化けて列が取れなかった）"""
+    b = r.content
+    try:
+        return b.decode('utf-8')
+    except UnicodeDecodeError:
+        return b.decode('euc-jp', errors='replace')
+
+
+# db.netkeiba.com は GitHub Actions の接続元を 403 で弾く（2026-11-18〜 実測）。
+# 1回 403 を受けたらその実行中は db を叩かない（1件ごとにリトライ待ちで時間を浪費しないため）。
+_DB_BLOCKED = False
+
+# 取得間隔の倍率（既定1.0）。過去分をまとめて取り直すときだけ NETKEIBA_SLEEP_SCALE=0.5 などで縮める。
+_SLEEP_SCALE = float(os.environ.get('NETKEIBA_SLEEP_SCALE', '1.0'))
+
+
 def get_pedigree(horse_id, retry=3):
+    global _DB_BLOCKED
     empty = {'馬ID':horse_id,'父':'不明','父系':'不明','母':'不明','母系':'不明','母父':'不明','母父系':'不明'}
+    if _DB_BLOCKED:
+        return empty
     for attempt in range(retry):
         try:
             # ★修正: /horse/ped/{id}/ が正解 (hokan.pyは /horse/{id} で間違っていた)
             r = requests.get(f"https://db.netkeiba.com/horse/ped/{horse_id}/",
                              headers=get_headers(), timeout=12)
-            r.encoding = 'euc-jp'
-            if r.status_code in (403, 503):
+            if r.status_code == 403:
+                print("    ⚠️ 血統: db.netkeiba が 403（接続元ブロック）。この実行では血統取得を打ち切ります")
+                _DB_BLOCKED = True
+                return empty
+            if r.status_code == 503:
                 print(f"    ⚠️ HTTP {r.status_code} (attempt {attempt+1}/{retry}) 待機中...")
                 time.sleep(12 * (attempt + 1))
                 continue
-            soup = BeautifulSoup(r.text, 'html.parser')
+            soup = BeautifulSoup(_decode(r), 'html.parser')
             table = soup.find('table', class_='blood_table')
             if not table:
                 return empty  # 未登録馬
@@ -115,6 +139,8 @@ def _get_pedigree_cached(horse_id, retry=3):
         return {'馬ID': horse_id, '父': row[0], '父系': row[1], '母': row[2],
                 '母系': row[3], '母父': row[4], '母父系': row[5]}
     result = get_pedigree(horse_id, retry)
+    if result.get('父', '不明') == '不明':
+        return result   # 失敗（不明）はキャッシュしない。次回また取りにいく
     conn = sqlite3.connect(_PED_CACHE_DB)
     conn.execute(
         'INSERT OR REPLACE INTO pedigree VALUES (?,?,?,?,?,?,?,?)',
@@ -180,151 +206,242 @@ def _fail_summary():
     return ' / '.join(f"{k} ×{v}" for k, v in sorted(SCRAPE_FAILS.items(), key=lambda x: -x[1]))
 
 
+# netkeiba のレース格アイコン番号 → 格（src/scraper.py の _GRADE_ICON と同じ対応表。
+# scraper.py は streamlit を import するので update_data からは読めない）
+_GRADE_ICON = {1: 'G1', 2: 'G2', 3: 'G3', 5: 'OP', 15: 'L',
+               16: '3勝クラス', 17: '2勝クラス', 18: '1勝クラス'}
+_ROMAN_GRADE = [('GIII', 'G3'), ('GII', 'G2'), ('GI', 'G1'), ('JpnIII', 'G3'), ('JpnII', 'G2'), ('JpnI', 'G1')]
+_BABA_FULL = {'良': '良', '稍': '稍重', '稍重': '稍重', '重': '重', '不': '不良', '不良': '不良'}
+_CLASS_RE = re.compile(r'(新馬|未勝利|[1１]勝クラス|[2２]勝クラス|[3３]勝クラス|オープン|\d+万下)')
+
+# 結果ページ(race.netkeiba)の短縮名を正式名に戻すための表（main で既存データから作る）
+NAME_MAPS = {'jockey': {}, 'trainer': {}, 'trainer_names': []}
+
+
+def _course(text):
+    """'ダ右1200m' '芝右 外1600m' '障芝 ダート3570m' から (芝/ダート/障害, 距離)。
+    旧実装は `(芝|ダ|障).*?(\\d+)m` で、レース名の「ダービー卿CT」の『ダ』を拾ってダート扱いにしていた。"""
+    m = re.search(r'(芝|ダ|障)[右左直外内\sダート芝・]*?(\d{3,4})m', text)
+    if not m:
+        return '障害', 1600
+    t = {'芝': '芝', 'ダ': 'ダート', '障': '障害'}[m.group(1)]
+    return t, int(m.group(2))
+
+
+def _race_meta(soup, rid, ttype_hint=None):
+    """レース条件（芝ダ・距離・馬場・天候・レース名）を db / race 両形式から読む。
+
+    db.netkeiba (2026年〜): 'ダ右1200m / 天候 : 曇 / ダート : 稍重 / 発走 : 15:20'
+    db.netkeiba (〜2026/02): '馬場:稍重' '天候:曇'（旧形式。互換のため残す）
+    race.netkeiba 結果ページ: RaceData01 に天候アイコン(title) と馬場の略記（'稍'）
+    ★旧実装は旧形式の正規表現しか持たず、2026/03 以降の全レースが「良・晴」になっていた。
+    """
+    intro = (soup.find('div', class_='data_intro') or soup.find('dl', class_='racedata'))
+    rd01 = soup.find('div', class_='RaceData01')
+    box = intro or rd01
+    rt = re.sub(r'\s+', ' ', box.get_text(' ')) if box else ''
+    ttype, dist = _course(rt)
+
+    tenki = baba = None
+    m = re.search(r'天候\s*[:：]\s*(小雨|小雪|晴|曇|雨|雪)', rt)
+    if m:
+        tenki = m.group(1)
+    elif rd01 is not None:
+        ic = rd01.find('span', class_=re.compile(r'Icon_Weather'))
+        if ic is not None and ic.get('title'):
+            tenki = ic['title'].strip()
+    # 馬場: そのレースの芝/ダートのものを優先（障害は芝）
+    key = 'ダート' if ttype == 'ダート' else '芝'
+    for pat in (rf'{key}\s*[:：]\s*(良|稍重|重|不良)', r'(?:芝|ダート|馬場)\s*[:：]\s*(良|稍重|重|不良)'):
+        m = re.search(pat, rt)
+        if m:
+            baba = m.group(1)
+            break
+    if baba is None and rd01 is not None:
+        it = rd01.find('span', class_='Item04')
+        if it is not None:
+            baba = _BABA_FULL.get(it.get_text(strip=True).replace('馬場:', ''))
+
+    # レース名: 中身のある h1（db は先頭に空の h1 がある）
+    h1 = None
+    for cand in ([intro.find('h1')] if intro else []) + soup.find_all('h1', class_='RaceName') + soup.find_all('h1'):
+        if cand is not None and cand.get_text(strip=True):
+            h1 = cand
+            break
+    name = re.sub(r'\s+', '', h1.get_text()) if h1 is not None else ''
+    for a, b in _ROMAN_GRADE:
+        name = name.replace(f'({a})', f'({b})')
+    tag = ''
+    if h1 is not None:
+        for sp in h1.find_all('span', class_=re.compile(r'Icon_GradeType\d+')):
+            for c in sp.get('class', []):
+                mm = re.fullmatch(r'Icon_GradeType(\d+)', c)
+                if mm and int(mm.group(1)) in _GRADE_ICON:
+                    tag = tag or _GRADE_ICON[int(mm.group(1))]
+    has_class = re.search(r'\((G[123]|L|OP)\)', name) or _CLASS_RE.search(name) or re.search(r'\d勝', name)
+    if has_class and tag in ('1勝クラス', '2勝クラス', '3勝クラス'):
+        tag = ''
+    if not has_class and not tag:
+        rd02 = soup.find('div', class_='RaceData02')
+        ctext = (intro.get_text(' ') if intro else '') + ' ' + (rd02.get_text(' ') if rd02 else '')
+        mc = _CLASS_RE.search(ctext.translate(str.maketrans('１２３', '123')))
+        if mc:
+            tag = 'OP' if mc.group(1) == 'オープン' else mc.group(1)
+    if tag and tag not in name:
+        name = f"{name}({tag})"
+    if not name:
+        name = f"{PLACE_DICT.get(str(rid)[4:6], '不明')}{int(rid[10:12])}R"
+    return ttype, dist, baba or '良', tenki or '晴', name
+
+
+def _laps(soup):
+    """1F(200m)ごとのラップ。db・race とも summary='ラップタイム' の表がある。
+    ラップの行は全要素が 1F のタイム（端数距離の先頭だけ 100m 分の 6〜8秒）。累計行は除外される。"""
+    for tbl in soup.find_all('table', summary=re.compile('ラップ')):
+        for tr in tbl.find_all('tr'):
+            nums = [float(x) for x in re.findall(r'(?<![\d:])\d{1,2}\.\d', tr.get_text(' '))]
+            if len(nums) >= 4 and all(9.0 <= x <= 16.0 for x in nums[1:]) and 5.5 <= nums[0] <= 16.0:
+                return nums
+    # 旧形式: ハイフン区切りの連続するラップ
+    txt = soup.get_text(' ')
+    m = re.search(r'(\d{1,2}\.\d)(?:\s*[-－]\s*\d{1,2}\.\d){3,}', txt)
+    if m:
+        laps = [float(x) for x in re.findall(r'\d{1,2}\.\d', m.group(0))]
+        if all(5.5 <= x <= 16.0 for x in laps):
+            return laps
+    return []
+
+
+def _fetch_result_soup(rid):
+    """結果ページを取る。db.netkeiba（正式名・上り・通過が揃う）→ だめなら race.netkeiba の結果ページ。
+    戻り値: (soup, 'db'|'race') または (None, None)"""
+    global _DB_BLOCKED
+    if not _DB_BLOCKED:
+        try:
+            r = http_get(f"https://db.netkeiba.com/race/{rid}/", headers=get_headers(), timeout=15, retries=1)
+            if r.status_code == 200:
+                s = BeautifulSoup(_decode(r), 'html.parser')
+                if s.find('table', class_='race_table_01'):
+                    return s, 'db'
+                _note_fail("db: 結果テーブルなし")
+            elif r.status_code == 403:
+                print("    ⚠️ db.netkeiba が 403（接続元ブロック）→ 以降は race.netkeiba の結果ページを使います")
+                _DB_BLOCKED = True
+                _note_fail("db: HTTP403")
+            else:
+                _note_fail(f"db: HTTP{r.status_code}")
+        except Exception as e:
+            _note_fail(f"db: 例外 {type(e).__name__}")
+    try:
+        r = http_get(f"https://race.netkeiba.com/race/result.html?race_id={rid}",
+                     headers=get_headers(), timeout=15, retries=2)
+        if r.status_code != 200:
+            _note_fail(f"race: HTTP{r.status_code}")
+            return None, None
+        s = BeautifulSoup(_decode(r), 'html.parser')
+        if s.select_one('#All_Result_Table'):
+            return s, 'race'
+        _note_fail("race: 結果テーブルなし（未確定/構造変更）")
+    except Exception as e:
+        _note_fail(f"race: 例外 {type(e).__name__}")
+    return None, None
+
+
 def scrape_one_race(rid, date_str):
     rows = []
     try:
-        r = http_get(f"https://db.netkeiba.com/race/{rid}/", headers=get_headers(), timeout=15, retries=2)
-        r.encoding = 'euc-jp'
-        if r.status_code != 200:
-            _note_fail(f"HTTP{r.status_code}")
+        soup, src = _fetch_result_soup(rid)
+        if soup is None:
             return []
-        soup = BeautifulSoup(r.text, 'html.parser')
+        table = (soup.find('table', class_='race_table_01') or soup.select_one('#All_Result_Table'))
+        ttype, dist, baba, tenki, race_name = _race_meta(soup, rid)
+        place = PLACE_DICT.get(str(rid)[4:6], '不明')
 
-        table = (soup.find('table', class_='race_table_01') or
-                 soup.select_one('#All_Result_Table') or
-                 soup.select_one('.RaceTable01'))
-        if not table:
-            _note_fail("結果テーブルなし（構造変更/ブロック/未確定）")
-            return []
-
-        data_box = (soup.find('div',class_='data_intro') or
-                    soup.find('div',class_='RaceData01') or
-                    soup.find('dl',class_='racedata'))
-        rt = data_box.text.replace('\n','') if data_box else ''
-
-        tdm    = re.search(r'(芝|ダ|障|障害).*?(\d+)m', rt)
-        ttype  = '芝' if tdm and tdm.group(1)=='芝' else 'ダート' if tdm and 'ダ' in tdm.group(1) else '障害'
-        dist   = int(tdm.group(2)) if tdm else 1600
-        baba   = (re.search(r'馬場:([良稍重不良]+)',rt) or type('',(),{'group':lambda s,i:''})()).group(1) or '良'
-        tenki  = (re.search(r'天候:([晴曇雨雪小雨小雪]+)',rt) or type('',(),{'group':lambda s,i:''})()).group(1) or '晴'
-        place  = PLACE_DICT.get(str(rid)[4:6],'不明')
-
-        rname_tag = soup.find('h1',class_='RaceName') or soup.find('div',class_='RaceName') or soup.find('h1')
-        race_name = re.sub(r'\s+','',rname_tag.text) if rname_tag else f"{place}{int(rid[10:12])}R"
-
-        # ── ペース・ラップタイム取得 ────────────────────────────────
-        # 前半3F/前半ペース値 = 前半最初の1F(200m)ラップタイム
-        # 後半3F              = 後半ラスト2F(400m)合計
-        # 後半ペース値        = 後半600mの合計タイム
-        # ※ netkeibaの summary='ペース' は現在のページでは存在しない場合が多い
+        # ── ペース・ラップ（前半3F = 最初の1F / 後半3F = ラスト2F 合計 / 後半ペース値 = 後半最初の3F 合計）
         zenhan = kohan = zenhan_pace = kohan_pace_val = np.nan
+        laps = _laps(soup)
+        if len(laps) >= 4:
+            half = len(laps) // 2
+            zenhan = zenhan_pace = laps[0]
+            kohan_pace_val = sum(laps[half:half + 3])
+            kohan = sum(laps[-2:])
 
-        def extract_laps(s):
-            """
-            ラップタイムをページから取得する。
-            複数セレクタを試みてラップ列を見つける。
-            返値: list of float (1F=200mごとのタイム) または []
-            """
-            # 方法1: summary='ペース' テーブル（旧形式）
-            ptbl = s.find('table', summary='ペース')
-            if ptbl:
-                full_text = ptbl.get_text()
-                nums = re.findall(r'\d{1,2}\.\d', full_text)
-                if len(nums) >= 4:
-                    return [float(x) for x in nums]
+        ths = [re.sub(r'\s+', '', th.get_text()) for th in table.find_all('th')]
 
-            # 方法2: class に 'lap' 'pace' 'corner' を含むテーブル
-            for tbl in s.find_all('table'):
-                cls = ' '.join(tbl.get('class', [])).lower()
-                if any(k in cls for k in ['lap', 'pace', 'corner', 'time']):
-                    nums = re.findall(r'\d{1,2}\.\d', tbl.get_text())
-                    if len(nums) >= 4:
-                        # タイム列との区別: ラップは10-15秒程度
-                        laps = [float(n) for n in nums if 9.0 <= float(n) <= 16.0]
-                        if len(laps) >= 4:
-                            return laps
-
-            # 方法3: ページ全体からラップタイム列パターンを抽出
-            # 形式: "12.3 - 11.8 - 12.0 - 11.9 - 11.5 - 11.7" 等
-            page_text = s.get_text()
-            # ハイフン区切りの連続するラップタイム
-            for pattern in [
-                r'(\d{1,2}\.\d)(?:\s*[-－]\s*\d{1,2}\.\d){3,}',
-                r'(\d{1,2}\.\d)(?:\s+\d{1,2}\.\d){3,}',
-            ]:
-                m = re.search(pattern, page_text)
-                if m:
-                    laps = [float(x) for x in re.findall(r'\d{1,2}\.\d', m.group(0))]
-                    if len(laps) >= 4 and all(9.0 <= x <= 16.0 for x in laps):
-                        return laps
-
-            return []
-
-        try:
-            laps = extract_laps(soup)
-            if laps and len(laps) >= 4:
-                half = len(laps) // 2
-                zenhan        = laps[0]                    # 前半最初の1Fタイム
-                zenhan_pace   = laps[0]                    # 前半ペース値 = 同じ
-                kohan_total   = sum(laps[half:half+3])     # 後半最初の3F合計 = 後半ペース値
-                kohan         = sum(laps[-2:])             # 後半ラスト2F = 後半3F
-                kohan_pace_val = kohan_total
-            # ラップ取得失敗時は上り(上がり3F)から推算する（行レベルで後で適用）
-        except:
-            pass
-
-        ths = [th.text.strip().replace('\n','') for th in table.find_all('th')]
-        def gi(kws):
-            for i,h in enumerate(ths):
-                if any(k in h for k in kws): return i
+        def gi(kws, exclude=('指数', 'コメント')):
+            # 完全一致を優先（db には「上がり指数」「厩舎コメント」など紛らわしい列がある）
+            for k in kws:
+                if k in ths:
+                    return ths.index(k)
+            for i, h in enumerate(ths):
+                if any(k in h for k in kws) and not any(x in h for x in exclude):
+                    return i
             return -1
 
-        rank_i=gi(['着順']); waku_i=gi(['枠']); uma_i=gi(['馬番']); name_i=gi(['馬名'])
-        sex_i=gi(['性齢']); kin_i=gi(['斤量']); jock_i=gi(['騎手'])
-        time_i=gi(['タイム','走破']); diff_i=gi(['着差']); odds_i=gi(['単勝','オッズ'])
-        pop_i=gi(['人気']); wgt_i=gi(['馬体重']); trnr_i=gi(['調教師'])
-        tsuka_i=gi(['通過','コーナー']); agari_i=gi(['上り','上がり','3F'])
+        rank_i = gi(['着順']); waku_i = gi(['枠番', '枠']); uma_i = gi(['馬番']); name_i = gi(['馬名'])
+        sex_i = gi(['性齢']); kin_i = gi(['斤量']); jock_i = gi(['騎手'])
+        time_i = gi(['タイム']); diff_i = gi(['着差']); odds_i = gi(['単勝', '単勝オッズ'])
+        pop_i = gi(['人気']); wgt_i = gi(['馬体重', '馬体重(増減)']); trnr_i = gi(['調教師', '厩舎'])
+        tsuka_i = gi(['通過', 'コーナー通過順']); agari_i = gi(['上り', '後3F', '上がり'])
 
-        for tr in table.find_all('tr')[1:]:
+        for tr in table.find_all('tr'):
             tds = tr.find_all('td')
-            if len(tds) < 5: continue
+            if len(tds) < 5:
+                continue
             try:
-                def g(i): return tds[i].text.strip() if i!=-1 and i<len(tds) else ''
+                def g(i): return re.sub(r'\s+', ' ', tds[i].get_text(' ')).strip() if i != -1 and i < len(tds) else ''
                 chaku_s = g(rank_i)
-                if not re.match(r'^\d+$', chaku_s): continue
-
-                horse_a = tds[name_i].find('a', href=re.compile(r'/horse/\d+')) if name_i!=-1 and name_i<len(tds) else None
-                jock_a  = tds[jock_i].find('a') if jock_i!=-1 and jock_i<len(tds) else None
-                trnr_a  = tds[trnr_i].find('a') if trnr_i!=-1 and trnr_i<len(tds) else None
-                if not horse_a: continue
-
-                horse_id  = re.search(r'\d+', horse_a['href']).group(0).zfill(10)
-                jock_id   = re.search(r'\d+', jock_a['href']).group(0) if jock_a else '0'
-                kin_m     = re.search(r'\d+(\.\d+)?', g(kin_i))
-                wgt_text  = g(wgt_i)
-                wgt_m     = re.search(r'(\d{3})\(([+\-]?\d+)\)', wgt_text)
-
+                if not re.match(r'^\d+$', chaku_s):
+                    continue
+                horse_a = tds[name_i].find('a', href=re.compile(r'/horse/\d+')) if name_i != -1 else None
+                if not horse_a:
+                    continue
+                jock_a = tds[jock_i].find('a', href=re.compile(r'/jockey/')) if jock_i != -1 else None
+                trnr_a = tds[trnr_i].find('a', href=re.compile(r'/trainer/')) if trnr_i != -1 else None
+                horse_id = re.search(r'/horse/(\d+)', horse_a['href']).group(1).zfill(10)
+                jm = re.search(r'/jockey/(?:result/recent/)?(\d+)', jock_a['href']) if jock_a else None
+                tm = re.search(r'/trainer/(?:result/recent/)?(\d+)', trnr_a['href']) if trnr_a else None
+                jock_id = jm.group(1) if jm else '0'
+                trnr_id = tm.group(1) if tm else ''
+                jock_nm = re.sub(r'\s+', '', jock_a.get_text()) if jock_a else g(jock_i)
+                trnr_nm = re.sub(r'\s+', '', trnr_a.get_text()) if trnr_a else g(trnr_i)
+                if src == 'race':
+                    # 結果ページは短縮名（「古川吉」「小林」）。ID から既存データの正式名に戻す
+                    jock_nm = NAME_MAPS['jockey'].get(jock_id, jock_nm)
+                    full = NAME_MAPS['trainer'].get(trnr_id)
+                    if full is None and NAME_MAPS['trainer_names']:
+                        from src.utils import resolve_name
+                        full = resolve_name(trnr_nm, NAME_MAPS['trainer_names'])
+                    trnr_nm = full or trnr_nm
+                kin_m = re.search(r'\d+(\.\d+)?', g(kin_i))
+                wgt_text = g(wgt_i).replace(' ', '')
+                wgt_m = re.search(r'(\d{3})\(([+\-]?\d+)\)', wgt_text)
+                tsuka = g(tsuka_i).replace(' ', '')
+                agari = g(agari_i)
                 rows.append({
-                    '着順':g(rank_i), '枠番':g(waku_i), '馬番':g(uma_i),
-                    '馬名':horse_a.text.strip(), '性齢':g(sex_i),
-                    '斤量':float(kin_m.group(0)) if kin_m else 55.0,
-                    '騎手':jock_a.text.strip() if jock_a else g(jock_i),
-                    'タイム':g(time_i), '着差':g(diff_i), '単勝':g(odds_i), '人気':g(pop_i),
-                    '馬体重':wgt_text,
+                    '着順': chaku_s, '枠番': g(waku_i), '馬番': g(uma_i),
+                    '馬名': re.sub(r'\s+', '', horse_a.get_text()), '性齢': g(sex_i),
+                    '斤量': float(kin_m.group(0)) if kin_m else 55.0,
+                    '騎手': jock_nm,
+                    'タイム': g(time_i), '着差': g(diff_i), '単勝': g(odds_i), '人気': g(pop_i),
+                    '馬体重': wgt_text,
                     '当日馬体重': int(wgt_m.group(1)) if wgt_m else 0,
                     '馬体重増減': int(wgt_m.group(2)) if wgt_m else 0,
-                    '調教師': trnr_a.text.strip() if trnr_a else g(trnr_i),
-                    '馬ID':horse_id, '騎手ID':jock_id, 'レースID':str(rid),
-                    '日付':f"{date_str[:4]}/{int(date_str[4:6]):02d}/{int(date_str[6:8]):02d}",
-                    '競馬場':place, '芝/ダート':ttype, '距離':dist,
-                    '天候':tenki, '馬場':baba, 'レース名':race_name,
-                    '通過':g(tsuka_i), '上り':g(agari_i),
-                    '前半3F':zenhan, '後半3F':kohan,
-                    '前半ペース値':zenhan_pace, '後半ペース値':kohan_pace_val,
-                    '回り':VENUE_MAWARI.get(place,'不明'),
-                    'コース地形':VENUE_CHIKEI.get(place,'不明'),
+                    '調教師': trnr_nm, '調教師ID': trnr_id,
+                    '馬ID': horse_id, '騎手ID': jock_id, 'レースID': str(rid),
+                    '日付': f"{date_str[:4]}/{int(date_str[4:6]):02d}/{int(date_str[6:8]):02d}",
+                    '競馬場': place, '芝/ダート': ttype, '距離': dist,
+                    '天候': tenki, '馬場': baba, 'レース名': race_name,
+                    '通過': tsuka, '上り': agari if re.match(r'^\d{2}\.\d$', agari) else '',
+                    '前半3F': zenhan, '後半3F': kohan,
+                    '前半ペース値': zenhan_pace, '後半ペース値': kohan_pace_val,
+                    '回り': VENUE_MAWARI.get(place, '不明'),
+                    'コース地形': VENUE_CHIKEI.get(place, '不明'),
                 })
-            except: continue
+            except Exception:
+                continue
+        if not rows:
+            _note_fail(f"{src}: 行が0件（表の列が読めない）")
     except Exception as e:
         _note_fail(f"例外 {type(e).__name__}")
         print(f"  スクレイプエラー {rid}: {e}")
@@ -482,10 +599,17 @@ def main():
     weeks_back = 2   # 1週の取りこぼしを次回に自動で拾う（既存IDはスキップされる）
     fetch_all  = False
     from_date  = None   # --from YYYYMMDD で指定
+    refetch_from = refetch_to = None   # --refetch で指定
     if len(sys.argv) > 1:
         if sys.argv[1] == '--all':
             fetch_all = True
             print("🔍 全未取得日付モード（ギャップ検出）")
+        elif sys.argv[1] == '--refetch' and len(sys.argv) > 3:
+            # --refetch YYYYMMDD YYYYMMDD: 期間内の既存レースも取り直して置き換える
+            #   （2026/03〜 の馬場・天候・レース名・上りが壊れていたのを直すため 2026-12-18 追加）
+            refetch_from = datetime.datetime.strptime(sys.argv[2], '%Y%m%d').date()
+            refetch_to = datetime.datetime.strptime(sys.argv[3], '%Y%m%d').date()
+            from_date = refetch_from
         elif sys.argv[1] == '--from' and len(sys.argv) > 2:
             try:
                 from_date = datetime.datetime.strptime(sys.argv[2], '%Y%m%d').date()
@@ -514,6 +638,16 @@ def main():
                 return len(s)==12 and s[4:6].isdigit() and 1<=int(s[4:6])<=10
             df_existing = df_existing[df_existing['レースID'].apply(is_jra)].copy()
             existing_ids = set(df_existing['レースID'].tolist())
+            # 結果ページ(race.netkeiba)の短縮名を正式名に戻す表: 騎手ID/調教師ID → 直近の正式名
+            _recent = df_existing.sort_values('日付')
+            NAME_MAPS['jockey'] = (_recent.dropna(subset=['騎手ID', '騎手'])
+                                   .drop_duplicates('騎手ID', keep='last').set_index('騎手ID')['騎手'].to_dict())
+            if '調教師ID' in _recent.columns:
+                _t = _recent.dropna(subset=['調教師ID', '調教師'])
+                _t = _t[_t['調教師ID'].astype(str).str.len() > 0]
+                NAME_MAPS['trainer'] = _t.drop_duplicates('調教師ID', keep='last').set_index('調教師ID')['調教師'].to_dict()
+            NAME_MAPS['trainer_names'] = (_recent['調教師'].dropna()
+                                          .loc[lambda x: x.str.len() >= 3].unique().tolist())
             print(f"  → {len(df_existing):,}行 / {len(existing_ids):,}レース")
             break
 
@@ -583,7 +717,7 @@ def main():
         print(f"  レース数: {len(race_ids)}")
         n_found_ids += len(race_ids)
         for rid in race_ids:
-            if rid in existing_ids:
+            if rid in existing_ids and not (refetch_from and refetch_from <= d <= refetch_to):
                 print(f"  スキップ（既存）: {rid}")
                 continue
             n_unscraped += 1
@@ -593,7 +727,7 @@ def main():
                 all_new_rows.extend(rows)
                 n_scrape_ok += 1
                 print(f"    → {len(rows)}頭")
-            safe_sleep(2.0, 1.5)
+            safe_sleep(2.0 * _SLEEP_SCALE, 1.5 * _SLEEP_SCALE)
 
     print(f"\n新規データ: {len(all_new_rows)}行"
           f"（発見 {n_found_ids}R / 未取得 {n_unscraped}R / 取得成功 {n_scrape_ok}R）")
@@ -634,14 +768,16 @@ def main():
 
     # 血統付与
     print("\n🧬 血統データを照合中...")
-    unique_hids = [h for h in df_new_raw['馬ID'].unique() if h not in ped_dict and h != '0000000000']
+    # 血統が「不明」のままの馬も取り直す（旧: 一度失敗すると不明のまま固定されていた）
+    unique_hids = [h for h in df_new_raw['馬ID'].unique()
+                   if ped_dict.get(h, {}).get('父', '不明') in ('不明', '', None) and h != '0000000000']
     new_peds = []
     for i, hid in enumerate(unique_hids):
         print(f"  血統取得 {i+1}/{len(unique_hids)}: {hid}")
         ped = _get_pedigree_cached(hid)
         ped_dict[hid] = ped
         new_peds.append(ped)
-        safe_sleep(1.5, 0.5)
+        safe_sleep(1.5 * _SLEEP_SCALE, 0.5 * _SLEEP_SCALE)
 
     for col in ['父','父系','母','母系','母父','母父系']:
         df_new_raw[col] = df_new_raw['馬ID'].map(lambda hid: ped_dict.get(hid, {}).get(col, '不明'))

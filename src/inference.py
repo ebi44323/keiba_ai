@@ -9,7 +9,7 @@ import logging
 import traceback
 from src.config import http_get, smooth_isotonic_predict
 from src.utils import get_headers, resolve_name, VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class
-from src.scraper import fetch_horse_last_race, fetch_oikiri_data
+from src.scraper import fetch_horse_last_race, fetch_oikiri_data, fetch_past_races
 from src.gemini_utils import score_oikiri_comments, check_gemini_available
 from src.features_engine import classify_style, TE_COLS
 
@@ -421,9 +421,14 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 前走日付 >= race_date の場合もスキップ（バックテスト日より未来の情報は使えない）
         df_test['海外帰りフラグ'] = 0.0  # 案1: 海外帰りフラグ初期化
         if not skip_live_scrape:
+            # ★2026-12-18: 馬ごとの db.netkeiba 馬ページは成績表が HTML から消え、Actions からは 403。
+            #   どこから叩いても空のまま、Actions では 1頭3秒のリトライ待ちだけしていた。
+            #   馬柱ページ（race.netkeiba・1レース1リクエスト）から全頭分を取る。
+            _past = fetch_past_races(str(race_id))
+            logger.info(f'馬柱から前走取得: {sum(1 for v in _past.values() if v)}/{len(df_test)}頭 race_id={race_id}')
             for idx, row in df_test.iterrows():
-                hid = str(row['馬ID'])
-                prev = fetch_horse_last_race(hid)
+                hid = str(row['馬ID']).zfill(10)
+                prev = _past.get(hid, {})
                 if not prev:
                     continue
 
@@ -446,6 +451,10 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 if '前走芝ダート' in prev: df_test.at[idx, '最新_芝ダート'] = prev['前走芝ダート']
                 if '前走騎手'   in prev: df_test.at[idx, '最新_騎手']     = prev['前走騎手']
                 if '前走着順'   in prev: df_test.at[idx, '最新_着順']     = prev['前走着順']
+                # 前走のクラス。過去走テーブルの '前走_レースクラスコード' は「最新走の1つ前」
+                # ＝今回から見て2走前のクラスなので、格上挑戦フラグが2走前と比べていた（2026-12-18 修正）
+                if '前走クラス名' in prev:
+                    df_test.at[idx, '前走_レースクラスコード'] = float(classify_race_class(prev['前走クラス名']))
 
         # 休養日数: スクレイプ済みの最新_日付から計算
         if '最新_日付' in df_test.columns:

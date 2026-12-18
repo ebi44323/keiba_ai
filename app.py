@@ -29,7 +29,7 @@ logger = logging.getLogger('keiba_ebye')
 st.set_page_config(page_title="keiba-ebye 予測ダッシュボード", page_icon="🐴", layout="wide")
 st.title("🐴 keiba-ebye 予測ダッシュボード")
 st.markdown("えーびーあい (ebi × AI × Eye) が、極限まで高められた精度でお宝馬を暴き出すかも。。。。")
-st.caption("v2026-11-08a")
+st.caption("v2026-12-18a")
 
 from src.features_engine import NUM_FEATURES, CAT_FEATURES, TE_COLS, classify_style
 from src.utils import VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class, resolve_name, get_headers
@@ -42,7 +42,7 @@ from src.gemini_utils import generate_two_analysts, check_gemini_available, gene
 
 @st.cache_data(ttl=3600*12, show_spinner=False)
 def get_morning_prediction(race_id, race_date_str, _bundle, ev_first=False, ev_threshold=1.0, min_win_prob=0.10, baba_shiba=None, baba_dirt=None, baba_override=None):
-    # 朝版（直前版と同じくfetch_horse_last_race()を呼んで前走情報を最新化）
+    # 朝版（直前版と同じく馬柱ページ fetch_past_races() で前走情報を最新化）
     if baba_override:
         _baba_ov = baba_override  # 競馬場別 or 全会場共通、どちらの形式も受け付ける
     else:

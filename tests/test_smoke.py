@@ -307,6 +307,45 @@ def test_pending_review_dates():
     assert many == [sat, sun]
 
 
+def test_result_page_parsers():
+    """結果ページの読み取り（2026-12-18）。2026/03〜 db.netkeiba の書式変更で
+    馬場=良・天候=晴の固定値、レース名・上りが空になっていた回帰を防ぐ。HTML は実ページの抜粋。"""
+    from bs4 import BeautifulSoup
+    import update_data as U
+
+    # db.netkeiba（2026年の書式）: 先頭に空の h1、'天候 : 曇 / ダート : 稍重'、グレードはローマ数字
+    db = BeautifulSoup(
+        '<h1></h1><div class="data_intro"><dl class="racedata"><dd><h1>第19回カペラS(GIII)</h1>'
+        '<p><diary_snap_cut><span>ダ右1200m / 天候 : 曇 / ダート : 稍重 / 発走 : 15:20</span>'
+        '</diary_snap_cut></p></dd></dl><p class="smalltxt">2026年12月13日 5回中山4日目 3歳以上オープン</p></div>'
+        '<table summary="ラップタイム"><tr><th>ラップ</th><td>11.7 - 10.6 - 10.8 - 11.4 - 11.9 - 12.5</td></tr>'
+        '<tr><th>ペース</th><td>11.7 - 22.3 - 33.1 - 44.5 - 56.4 - 68.9 (33.1-35.8)</td></tr></table>',
+        'html.parser')
+    assert U._race_meta(db, '202606050411') == ('ダート', 1200, '稍重', '曇', '第19回カペラS(G3)')
+    assert U._laps(db) == [11.7, 10.6, 10.8, 11.4, 11.9, 12.5]
+
+    # db.netkeiba の特別戦: レース名にクラスが無いので条件欄から補う
+    sp = BeautifulSoup(
+        '<div class="data_intro"><h1>大濠特別</h1><span>芝右1800m / 天候 : 晴 / 芝 : 良</span>'
+        '<p>3歳以上2勝クラス</p></div>', 'html.parser')
+    assert U._race_meta(sp, '202610020509')[2:] == ('良', '晴', '大濠特別(2勝クラス)')
+
+    # race.netkeiba の結果ページ: 天候はアイコンの title、馬場は略記
+    rc = BeautifulSoup(
+        '<h1 class="RaceName">カペラS <span class="Icon_GradeType Icon_GradeType3"></span></h1>'
+        '<div class="RaceData01">15:20発走 /<span> ダ1200m</span> 右 / '
+        '<span class="Icon_Weather02 Icon_W02" title="曇"></span><span class="Item04"> 稍</span></div>'
+        '<table summary="ラップタイム"><tr><th>200m</th><th>400m</th><th>600m</th><th>800m</th></tr>'
+        '<tr><td>12.3</td><td>23.5</td><td>35.4</td><td>47.0</td></tr>'
+        '<tr><td>12.3</td><td>11.2</td><td>11.9</td><td>11.6</td></tr></table>', 'html.parser')
+    assert U._race_meta(rc, '202606050411') == ('ダート', 1200, '稍重', '曇', 'カペラS(G3)')
+    assert U._laps(rc) == [12.3, 11.2, 11.9, 11.6], '累計の行をラップと取り違えている'
+
+    # レース名の「ダ」をダートと読まない（旧: ダービー卿CT がダート扱い）
+    assert U._course('11R ダービー卿CT(GIII) 芝右 外1600m / 天候 : 晴') == ('芝', 1600)
+    assert U._course('障芝 ダート3570m') == ('障害', 3570)
+
+
 def test_apply_horse_tables():
     """週次の馬テーブル差し替え: 新しい時だけ差し替え・列と型は元の表にそろう・他は不変。"""
     import pandas as pd

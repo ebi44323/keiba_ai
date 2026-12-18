@@ -427,6 +427,104 @@ _JOCKEY_NORMALIZE_EXTRA = {
 # 国内競馬場名（海外レース判定用）
 _JAPAN_VENUES = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
 
+_ROMAN_GRADE = (('GIII', 'G3'), ('GII', 'G2'), ('GI', 'G1'))
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_past_races(race_id: str) -> dict:
+    """出馬表の「馬柱」ページ（race.netkeiba.com/race/shutuba_past.html）から全頭の前走を取る。
+
+    ★2026-12-18 追加。fetch_horse_last_race が読んでいた db.netkeiba の馬ページは
+      成績表を JavaScript で後から読み込む形に変わり、HTML に表が無くなっていた（どこから叩いても空）。
+      さらに db.netkeiba は GitHub Actions の接続元を 403 で弾く。馬柱は race.netkeiba にあり、
+      1レース1リクエストで全頭の近5走が取れる。
+    戻り値: {馬ID(10桁): fetch_horse_last_race と同じキー ＋ '前走クラス名'(例 'アイルラン(G2)')}
+      取得失敗時は {}。
+    """
+    out = {}
+    try:
+        r = http_get(f"https://race.netkeiba.com/race/shutuba_past.html?race_id={race_id}",
+                     headers=get_headers(), timeout=10, retries=1)
+        if r.status_code != 200:
+            logger.warning(f'fetch_past_races HTTP{r.status_code} race_id={race_id}')
+            return out
+        try:
+            html = r.content.decode('utf-8')
+        except UnicodeDecodeError:
+            html = r.content.decode('euc-jp', errors='replace')
+        soup = BeautifulSoup(html, 'html.parser')
+        table = soup.select_one('table.Shutuba_Past5_Table')
+        if table is None:
+            logger.warning(f'fetch_past_races: 馬柱の表なし race_id={race_id}')
+            return out
+
+        def _parse(td):
+            d = {}
+            d01 = td.find(class_='Data01')
+            if d01 is None:
+                return None
+            spans = d01.find_all('span')
+            head = spans[0].get_text(' ', strip=True) if spans else ''
+            m = re.match(r'(\d{4})\.(\d{1,2})\.(\d{1,2})\s*(\S*)', head)
+            if not m:
+                return None
+            d['前走日付'] = f"{m.group(1)}/{int(m.group(2)):02d}/{int(m.group(3)):02d}"
+            d['_venue'] = m.group(4)
+            num = d01.find(class_='Num')
+            if num is not None and re.fullmatch(r'\d+', num.get_text(strip=True)):
+                d['前走着順'] = int(num.get_text(strip=True))
+            d05 = td.find(class_='Data05')
+            ctext = d05.get_text(' ', strip=True) if d05 else ''
+            mc = re.match(r'(芝|ダ|障)\D*?(\d{3,4})', ctext)
+            if mc:
+                d['前走芝ダート'] = {'芝': '芝', 'ダ': 'ダート', '障': '障害'}[mc.group(1)]
+                d['前走距離'] = float(mc.group(2))
+            d03 = td.find(class_='Data03')
+            toks = d03.get_text(' ', strip=True).split() if d03 else []
+            # '16頭 12番 11人 大野拓弥 55.0'
+            if len(toks) >= 4 and not re.search(r'\d', toks[3]):
+                d['前走騎手'] = toks[3]
+            d02 = td.find(class_='Data02')
+            if d02 is not None:
+                g = d02.find('span', class_=re.compile(r'Icon_GradeType'))
+                grade = g.get_text(strip=True) if g is not None else ''
+                if g is not None:
+                    g.extract()
+                nm = re.sub(r'\s+', '', d02.get_text(' ', strip=True))
+                grade = dict(_ROMAN_GRADE).get(grade, grade)   # GIII→G3 / L / OP はそのまま
+                d['前走クラス名'] = f"{nm}({grade})" if grade else nm
+            return d
+
+        for tr in table.find_all('tr'):
+            info = tr.find('td', class_='Horse_Info')
+            if info is None:
+                continue
+            ha = info.find('a', href=re.compile(r'/horse/\d+'))
+            if ha is None:
+                continue
+            hid = re.search(r'/horse/(\d+)', ha['href']).group(1).zfill(10)
+            races = [x for x in (_parse(td) for td in tr.find_all('td', class_='Past')) if x]
+            if not races:
+                out[hid] = {}
+                continue
+            res = {k: v for k, v in races[0].items() if not k.startswith('_')}
+            overseas = races[0]['_venue'] not in _JAPAN_VENUES
+            res['海外帰りフラグ'] = overseas
+            if overseas:
+                # 従来の fetch_horse_last_race と同じ扱い: 日付は最終走のまま、
+                # 着順・コース・騎手は直近の JRA のレースで上書き
+                for rr in races[1:]:
+                    if rr['_venue'] in _JAPAN_VENUES:
+                        for k in ('前走着順', '前走芝ダート', '前走距離', '前走騎手', '前走クラス名'):
+                            if k in rr:
+                                res[k] = rr[k]
+                        break
+            out[hid] = res
+    except Exception as _e:
+        logger.warning(f'fetch_past_races 失敗 race_id={race_id}: {_e}')
+    return out
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_horse_last_race(horse_id: str) -> dict:
     """
