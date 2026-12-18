@@ -1,0 +1,34 @@
+name: 穴馬の的中傾向レポート
+
+# ================================================================
+# 測定専用。HF Hub の ai_race_history.csv（本番の振り返り明細）を読み、
+# 的中した穴馬の共通点を集計して Actions の Summary に出す。
+# モデル・推論・Discord には一切触れない。
+# anaba_report.py を変えて push したときにも走る（集計ロジックの確認用）。
+# ================================================================
+
+on:
+  push:
+    paths:
+      - 'anaba_report.py'
+      - '.github/workflows/anaba_report.yml'
+  workflow_dispatch:
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存パッケージ
+        run: pip install --quiet pandas numpy huggingface_hub
+      - name: 集計
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: |
+          python anaba_report.py --out anaba_report.txt
+          { echo '```'; cat anaba_report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
