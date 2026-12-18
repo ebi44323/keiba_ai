@@ -61,6 +61,7 @@ src/
   learning_data_perfect_tier.csv   140MB・197,877行・82カラム（gitignore対象）
   pedigree_master_all.csv          血統マスター
   payouts.csv                      単勝・複勝の払戻（2022〜・レースID/券種/馬番/払戻）。学習データには単勝オッズしか無いため
+  oikiri_grades.csv                netkeiba の調教評価（2022〜2026/12・15,886R・レースID/馬番/調教評価）。市場は織り込み済み・AIには有効（docs/race_selection_2026-12-19.md）
   ped_cache.db                     血統取得sqliteキャッシュ（update_data.py使用）
 ```
 
@@ -420,6 +421,8 @@ netkeiba 側の変更3つに、取得コードが黙って負けていた。ど�
   （HF Hub `odds_snap/YYYY-MM-DD_morning.csv` / `_pre.csv`・失敗しても予想と投稿には影響しない）。
   数週間たまったら、朝のオッズ＋AIで同じ検証をする。
 - 検証の作り直しスクリプトは `research/walkforward.py`（学習zipから6foldを約3分）。
+- 調教評価: 市場は織り込み済み（オッズに足しても改善0.0005）。本番の補正 ±0.07 はほぼ適正（当てはめ直すと A+0.12/C−0.08/D−0.17・◎回収+0.5pt で据え置き）。
+  **◎がC評価のレースは◎の複回 72〜74%（B は 84%）**＝前後半とも安定。
 
 ## 現在の状況（2026-11-08 時点）
 
