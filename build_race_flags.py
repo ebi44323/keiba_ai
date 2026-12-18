@@ -67,6 +67,43 @@ def pace_flags(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def bias_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """当日の馬場が差し有利だったのに先行して負けた馬（2026-12-19）。
+
+    前残りの強さ = レース内で「4角位置率 → 着順率」の傾き。コース(場×芝ダ×距離)の平均との差を取り、
+    そのレースのペース（前半ペースのz）で説明できる分を引く（前残りはほぼペースで決まるため）。
+    当日・同じ場・同じ芝ダの **他の** レースの平均を、その日の馬場の偏りとする（本人のレースは入れない）。
+    差し有利（-0.3〜-0.1）・4角で前から30%以内・着順が後ろ60%以内 → 次走 複回 83/84%
+    （同じ形で普通の日は 72/69%。年別でも 2023 の同率を除き毎年上回る）。展開負けとは別に効く。
+    """
+    n = df['出走頭数']
+    last = df['通過'].astype(str).str.findall(r'\d+').map(lambda x: float(x[-1]) if x else np.nan)
+    df['c4'] = last / n
+    df['fin'] = (df['着順'] - 1) / (n - 1).replace(0, 1)
+    v = df.dropna(subset=['c4', 'fin'])
+    g = v.groupby('レースID')
+    mx, my = g['c4'].transform('mean'), g['fin'].transform('mean')
+    cov = ((v['c4'] - mx) * (v['fin'] - my)).groupby(v['レースID']).sum()
+    var = ((v['c4'] - mx) ** 2).groupby(v['レースID']).sum()
+    r = pd.DataFrame({'fa': cov / var.replace(0, np.nan)})
+    r = r.join(v.groupby('レースID').agg(場=('競馬場', 'first'), 芝ダ=('芝/ダート', 'first'),
+                                           距離=('距離', 'first'), 日付=('日付', 'first'), pz=('pz', 'first')))
+    r['res'] = r['fa'] - r.groupby(['場', '芝ダ', '距離'])['fa'].transform('mean')
+    ok = r[['res', 'pz']].notna().all(axis=1)
+    b = np.polyfit(r.loc[ok, 'pz'], r.loc[ok, 'res'], 1)
+    r['res'] = r['res'] - np.polyval(b, r['pz'].fillna(0))
+    gd = r.groupby(['日付', '場', '芝ダ'])['res']
+    cnt = gd.transform('count') - 1
+    r['day'] = (gd.transform('sum') - r['res']) / cnt.replace(0, np.nan)
+    r.loc[cnt < 4, 'day'] = np.nan
+    df['day_fa'] = df['レースID'].map(r['day'])
+    hit = df['day_fa'].between(-0.3, -0.1) & (df['c4'] <= 0.3) & (df['fin'] >= 0.4) & (df['flag_pace'] == '')
+    df['flag_bias'] = np.where(hit, '馬場負け', '')
+    df['note_bias'] = [f'差し有利の馬場で先行して{int(c)}着' if h and pd.notna(c) else ''
+                       for h, c in zip(hit, df['着順'])]
+    return df
+
+
 def _jra_note(flags: str, note: str) -> str:
     """JRAの文面を朝刊向けに短くする。斜行は被害馬のときだけ「どこで受けたか」を残す。"""
     out = []
@@ -84,6 +121,7 @@ def _jra_note(flags: str, note: str) -> str:
 def main():
     df = load_races()
     df = pace_flags(df)  # ペースの平均・σは全期間で取る（直近だけだとコースごとの件数が足りない）
+    df = bias_flags(df)
     df = df[df['日付'] >= df['日付'].max() - pd.Timedelta(days=KEEP_DAYS)].copy()
     df['flag_jra'], df['note_jra'] = '', ''
     if os.path.exists(JRA):
@@ -100,6 +138,8 @@ def main():
 
     def join(a, b, sep):
         return [sep.join([x for x in (p, q) if x]) for p, q in zip(a, b)]
+    df['flag_pace'] = join(df['flag_pace'], df['flag_bias'], '|')
+    df['note_pace'] = join(df['note_pace'], df['note_bias'], ' / ')
     df['フラグ'] = join(df['flag_pace'], df['flag_jra'], '|')
     df['note_jra'] = [_jra_note(f, n) for f, n in zip(df['flag_jra'], df['note_jra'])]
     df['内容'] = join(df['note_pace'], df['note_jra'], ' / ')
