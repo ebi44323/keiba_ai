@@ -1,0 +1,45 @@
+name: JRA 成績ページの一括取得（検証用）
+
+# ================================================================
+# 手動実行のみ。JRA 公式の成績ページから、出来事（斜行の被害馬・出遅れ等）・ハロンタイム・
+# コーナー通過順位を半年ずつ並行で取り、成果物（jra_raw_*.jsonl）としてアップロードする。
+# リポジトリにも HF にも書かない。週ごとの更新は weekly_update.yml の fetch_jra_events.py が行う。
+# ================================================================
+
+on:
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        span:
+          - [20220101, 20220630]
+          - [20220701, 20221231]
+          - [20230101, 20230630]
+          - [20230701, 20231231]
+          - [20240101, 20240630]
+          - [20240701, 20241231]
+          - [20250101, 20250630]
+          - [20250701, 20251231]
+          - [20260101, 20260630]
+          - [20260701, 20261231]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存パッケージ
+        run: pip install --quiet pandas requests beautifulsoup4
+      - name: 取得
+        run: python fetch_jra_events.py --from ${{ matrix.span[0] }} --to ${{ matrix.span[1] }} --raw jra_raw_${{ matrix.span[0] }}.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jra_raw_${{ matrix.span[0] }}
+          path: jra_raw_${{ matrix.span[0] }}.jsonl
+          if-no-files-found: warn

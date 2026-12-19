@@ -15,9 +15,13 @@
 使い方:
   python fetch_jra_events.py                 # 直近21日
   python fetch_jra_events.py --from 20220101 --to 20261231
+  python fetch_jra_events.py --from 20220101 --to 20220630 --raw jra_raw.jsonl
+      # 検証用: 1レース1行の JSON（馬番・出来事・ハロンタイム・コーナー通過順位）を書くだけ。CSV は触らない。
+      # 4年分の取り直しは jra_backfill.yml（手動・半年ごとに並行）で行い、成果物として受け取る。
 """
 import argparse
 import datetime as dt
+import json
 import os
 import random
 import re
@@ -62,6 +66,28 @@ def _parse_race(h: str):
         if hd and '競走中の出来事' in hd.get_text():
             ev = [li.get_text(' ', strip=True).lstrip('・ ').strip() for li in pnl.find_all('li')]
     return umap, ev
+
+
+def _laps_corners(h: str):
+    """ハロンタイム（[12.3, 11.0, ...]）とコーナー通過順位（{'1コーナー': '(*3,5)13,16-...'}）。"""
+    s = BeautifulSoup(h, 'html.parser')
+    laps, cor = [], {}
+    for cap in s.find_all('caption'):
+        ct = cap.get_text(strip=True)
+        t = cap.find_parent('table')
+        if not t:
+            continue
+        if ct == 'タイム':
+            for tr in t.find_all('tr'):
+                th, td = tr.find('th'), tr.find('td')
+                if th and td and 'ハロン' in th.get_text():
+                    laps = [float(x) for x in re.findall(r'\d{1,2}\.\d', td.get_text())]
+        if 'コーナー通過順位' in ct:
+            for tr in t.find_all('tr'):
+                th, td = tr.find('th'), tr.find('td')
+                if th and td:
+                    cor[th.get_text(strip=True)] = td.get_text('', strip=True)
+    return laps, cor
 
 
 def flags_from_events(umap: dict, events: list) -> dict:
@@ -121,6 +147,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--from', dest='dfrom', default=None)
     ap.add_argument('--to', dest='dto', default=None)
+    ap.add_argument('--raw', default=None, help='JSONL に生データを書く（CSV は触らない）')
     a = ap.parse_args()
     today = dt.datetime.utcnow() + dt.timedelta(hours=9)
     d_to = a.dto or today.strftime('%Y%m%d')
@@ -128,6 +155,16 @@ def main():
 
     old = pd.read_csv(OUT, dtype=str) if os.path.exists(OUT) else pd.DataFrame(columns=COLS)
     done = set(old['レースID'])
+    raw = None
+    if a.raw:
+        done = set()
+        if os.path.exists(a.raw):
+            for line in open(a.raw, encoding='utf-8'):
+                try:
+                    done.add(json.loads(line)['rid'])
+                except (ValueError, KeyError):
+                    pass
+        raw = open(a.raw, 'a', encoding='utf-8')
     top = _post('pw01skl00999999/B3')
     obj = dict(re.findall(r'objParam\["(\d{4})"\]="(\w+)"', top))
     if not obj:
@@ -143,12 +180,22 @@ def main():
             dh = _post(dc)
             time.sleep(0.8)
             for rc in sorted(set(re.findall(r'pw01sde10\w+/\w\w', dh))):
-                rid, _ = _nk_id(rc)
+                rid, ymd = _nk_id(rc)
                 if not rid or rid in done:
                     continue
-                um, ev = _parse_race(_post(rc))
+                h = _post(rc)
+                um, ev = _parse_race(h)
                 if not um:
                     continue  # 読めなかったレースは目印を書かず次回取り直す
+                if raw:
+                    laps, cor = _laps_corners(h)
+                    raw.write(json.dumps({'rid': rid, 'date': ymd, 'umap': um, 'events': ev,
+                                          'laps': laps, 'cor': cor}, ensure_ascii=False) + '\n')
+                    raw.flush()
+                    done.add(rid)
+                    n_race += 1
+                    time.sleep(0.8 + random.random() * 0.4)
+                    continue
                 fl = flags_from_events(um, ev)
                 if fl:
                     for n, (fs, ts) in sorted(fl.items()):
@@ -159,7 +206,7 @@ def main():
                 n_race += 1
                 time.sleep(0.8 + random.random() * 0.4)
         print(f'{ym}: 累計 {n_race}R', flush=True)
-        if new:  # 月ごとに書き出す（途中で止まっても進んだ分は残る）
+        if new and not raw:  # 月ごとに書き出す（途中で止まっても進んだ分は残る）
             old = pd.concat([old, pd.DataFrame(new, columns=COLS)], ignore_index=True)
             old.sort_values(['レースID', '馬番'], key=lambda s: s.astype(str).str.zfill(12)).to_csv(OUT, index=False)
             new = []
