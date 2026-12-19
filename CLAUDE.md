@@ -404,6 +404,7 @@ git push origin main
 - `src/odds_log.py: fetch_final_odds / save_final_odds`。`auto_review.py` が振り返りの最後に その日の全レースを HF Hub `odds_final/YYYY-MM-DD.jsonl.gz` に書く
   （券種 1/4/5/7/8・失敗しても振り返りに影響なし・ジョブ timeout 45→75分）。
 - 過去分: `fetch_final_odds.py` + `.github/workflows/odds_backfill.yml`（手動・20分割・券種 1/4/5/7・成果物のみ）。
+- **結果（全17,163R）: 売り場どうしの食い違いは無い**。単勝から見て割安な組を買っても 61〜72%、単勝の情報を足しても改善 0.001 未満、期待値1超の組はほぼ無し。`docs/pool_mispricing_2026-12-19.md`
 
 ### ★勝率の付け方を変えた・ラベルを引き直した（v2026-12-19e・再学習不要）
 - 発端: 12/19 中山8R で上位4頭が 16.8/16.7/16.7/16.7% に並んだ（勝率キャリブレータの曲線の平らな所）。
