@@ -197,9 +197,9 @@ __FORMATION_ASSETS__
     </div>
   </header>
   <section id="summary" class="summary"></section>
-  __WIN5__
   <main id="main"></main>
   <div class="empty" id="empty" style="display:none">該当するレースがありません</div>
+  __WIN5__
 </div>
 <footer>
   複勝率＝キャリブレーション済み（勝率＜複勝率を保証）。AI勝率バーは頭内相対。数値は参考情報で的中を保証しません。<br>

@@ -581,6 +581,17 @@ def test_win5_plan():
     assert w and len(w['plans']) == 3 and w['honmei_band'] == '堅い組'
     assert 'WIN5' in win5_html(w)
     assert build_win5(info, rl[:4]) is None, '5レース揃わなければ出さない'
+    # 2026-12-19l: AI勝率と朝のオッズを半々（幾何平均）。AI が推す人気薄は、AI だけより下がり、オッズだけより上がる
+    from src.win5 import _legs
+    df = pd.DataFrame({'馬番': [1, 2, 3], '馬名': list('abc'), '勝率(AI予測)': [0.2, 0.6, 0.2],
+                       '単勝オッズ': [1.5, 20.0, 5.0], '印': ['', '◎', '']})
+    lg = _legs([df])[0]
+    pb = {r[0]: r[2] for r in lg}
+    pm2 = (1 / 20) / (1 / 1.5 + 1 / 20 + 1 / 5)
+    assert pm2 < pb[2] < 0.6 and abs(sum(pb.values()) - 1) < 1e-9, pb
+    assert {r[0]: r[5] for r in lg}[2] == 0.6, 'AI勝率も持つ'
+    df2 = df.assign(単勝オッズ=[np.nan, np.nan, 5.0])
+    assert [r[2] for r in _legs([df2])[0]] == sorted([0.6, 0.2, 0.2], reverse=True), 'オッズが足りなければ AI だけ'
 
 
 def test_sm_power_win():

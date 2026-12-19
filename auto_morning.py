@@ -535,7 +535,7 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
     full_html  = html_bytes.decode("utf-8") if html_bytes else ""
     full_txt   = generate_txt_report(results_list, ev_threshold=1.5, all_memos=all_memos)
     if win5:
-        full_txt = win5_txt(win5) + "\n" + full_txt
+        full_txt = full_txt + "\n" + win5_txt(win5)
 
     # Discord サマリーメッセージ（ファイルと一緒に投稿）
     gemini_note = "🤖 11R Gemini AIコメント付き" if GEMINI_API_KEY else ""
