@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-19p`
+- 現在: `v2026-12-19q`
 
 ---
 
@@ -30,6 +30,7 @@ health_check.py            週末ヘルスチェック（日曜21:00・成績CSV
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
+auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord。auto_predict.yml の 16:45 の回が呼ぶ）
 build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv を作る（weekly_update.yml・表示専用）
 
 src/
@@ -47,6 +48,7 @@ src/
   odds_log.py              朝刊・直前予想の時点の単勝オッズを HF Hub odds_snap/ に記録（予想には影響しない）
   race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
   grade_notes.py           朝刊の重賞ガイド（G1〜G3 のカードだけ・展開/上位5頭/過去の回/見どころ。表示専用）
+  nankan.py                南関東 10〜12R の出馬表・単勝オッズ（nar.netkeiba.com）と目安勝率（AI 不使用）
   win5.py                  朝刊の WIN5 コーナー（対象5レース・繰越・AI勝率で点数別の買い目。表示専用）
 
 .github/workflows/
@@ -366,6 +368,16 @@ git push origin main
 ---
 
 ## 現在の状況（2026-12-19 時点）★最新
+
+### ★🌙 南関東の夕方投稿（v2026-12-19q・JRA の朝刊とは別）
+- `auto_nankan.py` + `src/nankan.py`。南関東の開催日だけ 10〜12R を1回 Discord に投稿（印・オッズ・目安勝率・タグ・馬単の上位3組）。
+- 起動は `auto_predict.yml` の最後のステップ（外部クロックの 16:45 の回）。16:30 前・21:00 以降は何もしない。投稿済みは `posted_races.json` の `nankan`。
+  保険と手動実行は `auto_nankan.yml`（date / no_post / force）。開催が無い日は静かに終わる。
+- **AI は使わない**（南関東の馬ごとの過去走を持っていない。4年分を集めるのは重いので見送り・ユーザー判断）。
+  目安勝率 = 単勝オッズの勝率 × JRA所属(栗東・美浦) 1.3 × 7歳以上 0.8（条件付きロジット・2,853R・前半/後半 1.15/1.71 と 0.70/0.82）。
+  馬体重+10kg は勝ちには効かない（1.0）ので使わない。トリプル馬単は扱わない。`docs/nankan_2026-12-19.md`
+- 取得元: レース一覧 `nar.netkeiba.com/top/race_list_sub.html?kaisai_date=` / 出馬表 `race/shutuba.html` / 単勝 `api/api_get_nar_odds.html?type=1`
+  （`odds_status` が yoso なら予想オッズ。race_id は 年4・場2・月日4・R2）。
 
 ### ★🏇騎手強化・⚖️軽量注意のタグ（v2026-12-19g・表示専用）
 - 朝刊の各馬の行に、前走フラグと同じ並びで出す（`src/race_flags.py: attach_today_flags`・列は `前走フラグ` を共用）。勝率・◎・EV には使わない。

@@ -651,6 +651,29 @@ def test_sm_power_win():
     assert 'race_label(p1, p2, top_ev, has_unraced)' in src
 
 
+def test_nankan():
+    """南関東の出馬表パースと目安勝率（JRA所属×1.3・7歳以上×0.8）。"""
+    from src.nankan import parse_shutuba, score, umatan
+    row = ('<tr class="HorseList" id="tr_{n}"><td class="Umaban{n}">{n}</td>'
+           '<td class="HorseInfo"><span class="HorseName"><a href="https://db.netkeiba.com/horse/20{n:08d}" title="x">馬{n}</a></span></td>'
+           '<td> <span class="Age">牡{age}</span> </td><td class="Jockey"><span class="Jockey"><a href="#" title="騎手{n}">騎手</a></span></td>'
+           '<td class="Trainer"> <span class="LabelGray">{area}</span> <a href="#">t</a></td>'
+           '<td class="Popular Txt_R"> {odds}</span></td><td class="Popular Txt_C "> <span>{nk}</span></td></tr>')
+    html = ('<div class="RaceName">テスト賞(S2)</div><div class="RaceData01">20:10発走 /<span> ダ1600m</span> (右) / 馬場:重</div>'
+            + row.format(n=1, age=4, area='大井', odds='2.0', nk=1)
+            + row.format(n=2, age=5, area='栗東', odds='4.0', nk=2)
+            + row.format(n=3, age=8, area='川崎', odds='4.0', nk=3))
+    info = parse_shutuba(html)
+    assert info['time'] == '20:10' and info['course'] == 'ダ1600' and info['grade']
+    assert [h['所属'] for h in info['horses']] == ['大井', '栗東', '川崎']
+    hs = score(info['horses'])
+    p = {h['馬番']: h['目安勝率'] for h in hs}
+    assert abs(sum(p.values()) - 1) < 1e-9
+    assert abs(p[2] / p[3] - 1.3 / 0.8) < 1e-9      # 同じオッズでも JRA所属 > 7歳以上
+    assert hs[0]['印'] == '◎' and hs[0]['馬番'] == 1
+    assert umatan(hs)[0][1:] == (1, 2)
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

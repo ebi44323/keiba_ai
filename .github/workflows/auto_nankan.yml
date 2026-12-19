@@ -1,0 +1,53 @@
+name: 南関東 夕方投稿 → Discord
+
+# ================================================================
+# 南関東（浦和・船橋・大井・川崎）の 10〜12R を1日1回 Discord に投稿する（JRA の朝刊とは別）。
+# ふだんは auto_predict.yml の最後の回（16:45 JST・外部クロック）が auto_nankan.py を呼ぶ。
+# このワークフローは手動実行用と、外部クロックが止まったときの保険（cron は数時間遅れることがある。
+# 21:00 JST を過ぎたら投稿しない・投稿済みなら何もしない）。
+# 開催が無い日は静かに終了する。中身は src/nankan.py。
+#
+# 【必要な GitHub Secrets】 HF_TOKEN / HF_REPO_ID（投稿済みの記録）/ DISCORD_WEBHOOK_URL
+# ================================================================
+
+on:
+  schedule:
+    - cron: '20 8 * * *'   # 17:20 JST（保険）
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '対象日 YYYYMMDD（空なら今日）'
+        default: ''
+      no_post:
+        description: 'Discord に投稿せずログに出すだけ（true で有効）'
+        default: 'false'
+      force:
+        description: '時間帯と投稿済みの確認を飛ばす（true で有効）'
+        default: 'false'
+
+concurrency:
+  group: auto-nankan
+  cancel-in-progress: false
+
+jobs:
+  nankan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存パッケージインストール
+        run: pip install --quiet requests==2.32.5 huggingface_hub==1.7.2
+      - name: 南関東 夕方投稿
+        env:
+          HF_TOKEN:            ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          ARGS=""
+          if [ -n "${{ github.event.inputs.date }}" ]; then ARGS="$ARGS --date ${{ github.event.inputs.date }}"; fi
+          if [ "${{ github.event.inputs.no_post }}" = "true" ]; then ARGS="$ARGS --no-post"; fi
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          python auto_nankan.py $ARGS

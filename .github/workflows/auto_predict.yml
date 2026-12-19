@@ -84,3 +84,15 @@ jobs:
           WMIN=${{ github.event.inputs.window_min || '8' }}
           WMAX=${{ github.event.inputs.window_max || '28' }}
           python predict_auto.py --window-min $WMIN --window-max $WMAX
+
+      # 南関東の夕方投稿（2026-12-19〜）。16:30 より前の回は auto_nankan.py がすぐ終わるので、
+      # 実際に投稿するのは外部クロックの最後の回（16:45 JST）だけ。投稿済みなら何もしない。
+      # 直前予想が失敗しても動くように always()、こちらが失敗しても直前予想は赤にしない。
+      - name: 南関東 夕方投稿（16:30以降の回だけ）
+        if: always()
+        continue-on-error: true
+        env:
+          HF_TOKEN:            ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python auto_nankan.py
