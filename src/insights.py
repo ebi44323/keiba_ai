@@ -163,16 +163,45 @@ def race_reasons(df, pace_label: str = '', venue: str = '', track: str = '',
     return out[:max_items]
 
 
-def danger_favorites(df, max_items: int = 2) -> list:
-    """人気（低オッズ）なのにAI評価が低い馬 = 危険な人気馬。"""
+DANGER_AI_RANK = 9                     # この順位以下（AI 9位以下）の 1〜3番人気は来ない
+DANGER_WEST3 = ('京都', '阪神', '中京')  # 美浦の馬がこの3場に遠征すると来ない
+
+
+def danger_reasons(df) -> list:
+    """危険な人気馬（2026-12-19 改定・docs/keshi_2026-12-19.md）。df は AI順（勝率順）に並んでいる前提。
+    1〜3番人気（単勝オッズの順位・オッズ未取得の馬は除く）で、次のどちらか:
+      - AI 9位以下: 3着内率 36%（同じ人気帯 48%）・複回 75%・2024-26 毎年マイナス
+      - 関東馬の西遠征（美浦 × 京都・阪神・中京）: 3着内率 46〜49%（52〜53%）・複回 74〜77%・毎年マイナス
+    旧定義（単勝4倍以下・AI3位以下・AI勝率10%未満）は普通の人気馬と変わらなかった（3着内率 58% vs 60%）。
+    戻り値は df の行ごとの理由の文字列（該当しなければ ''）。"""
+    import pandas as pd
+    if df is None or len(df) == 0 or '単勝オッズ' not in df.columns:
+        return [''] * (0 if df is None else len(df))
+    odds = pd.to_numeric(df['単勝オッズ'], errors='coerce')
+    if 'オッズ取得' in df.columns:
+        odds = odds.where(df['オッズ取得'].fillna(False).astype(bool))
+    ninki = odds.where(odds > 0).rank(method='min')
+    out = []
+    for i, (idx, r) in enumerate(df.iterrows()):
+        nk = ninki.loc[idx]
+        why = []
+        if pd.notna(nk) and nk <= 3:
+            if i + 1 >= DANGER_AI_RANK:
+                why.append(f'AI{i + 1}位')
+            if str(r.get('所属', '')) == '美浦' and str(r.get('競馬場', '')) in DANGER_WEST3:
+                why.append('関東馬の西遠征')
+        out.append('・'.join(why))
+    return out
+
+
+def danger_favorites(df, max_items: int = 3) -> list:
+    """人気なのに来ない型の馬 = 危険な人気馬。[(馬番, 馬名, オッズ, 理由)]"""
     if df is None or len(df) == 0:
         return []
     out = []
-    for i, (_, r) in enumerate(df.iterrows()):
-        odds = _f(r, '単勝オッズ')
-        win = _f(r, '勝率(AI予測)', 0) or 0
-        if odds is not None and 0 < odds <= 4.0 and win < 0.10 and i >= 2:
-            out.append((r.get('馬番'), r.get('馬名', ''), odds, win))
+    for (_, r), why in zip(df.iterrows(), danger_reasons(df)):
+        if why:
+            out.append((r.get('馬番'), r.get('馬名', ''), _f(r, '単勝オッズ') or 0, why))
         if len(out) >= max_items:
             break
     return out

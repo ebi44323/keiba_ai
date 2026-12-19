@@ -212,8 +212,7 @@ let sort="venue", filter="all";
 function topEV(rc){return rc.horses.length?Math.max.apply(null,rc.horses.map(h=>h.ev||0)):0;}
 function maxWin(rc){return rc.horses.length?Math.max(1,Math.max.apply(null,rc.horses.map(h=>h.w||0))):1;}
 function isDanger(rc,h){
-  const top2=rc.horses.map(x=>x.w).sort((a,b)=>b-a).slice(0,2);
-  return h.o<=4.0 && h.w<10 && top2.indexOf(h.w)<0;
+  return !!h.dg;
 }
 function buildVenueChips(){
   const seen=[]; R.forEach(r=>{if(seen.indexOf(r.v)<0)seen.push(r.v);});
@@ -271,7 +270,7 @@ function build(){
         +'<div class="sub"><span class="style">'+(h.st||'')+'・'+h.no+'番</span>'
         +'<span class="barwrap"><span class="bar" style="width:'+barW+'%"></span></span>'
         +'<span class="wr num">'+fmtPct(h.w)+'</span></div>'
-        +'<div class="fukline num">複勝率 '+fmtPct(place)+(danger?' <span class="dchip">⚠️人気だがAI低評価</span>':'')+'</div>'
+        +'<div class="fukline num">複勝率 '+fmtPct(place)+(danger?' <span class="dchip">⚠️危険な人気馬（'+h.dg+'）</span>':'')+'</div>'
         +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+'</div>'
         +'<div class="hend"><div class="odds num">'+(h.o||0).toFixed(1)+'<small>倍</small></div>'
         +'<span class="evchip num '+(evHot?'hot':'')+'">EV '+(h.ev||0).toFixed(2)+'</span></div></div>';
@@ -400,7 +399,12 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                 continue
             has_ana = '穴馬マーク' in df.columns
             horses, memos = [], []
-            for _, row in df.iterrows():
+            try:
+                from src.insights import danger_reasons
+                _dgr = danger_reasons(df)
+            except Exception:
+                _dgr = [''] * len(df)
+            for _hi, (_, row) in enumerate(df.iterrows()):
                 name = str(row.get('馬名', ''))
                 has_memo = name in all_memos
                 try:
@@ -423,6 +427,8 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                     # 前走で何があったか（表示専用・src/race_flags.py）
                     'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
                     'pm': str(row.get('前走メモ', '') or ''),
+                    # 危険な人気馬の理由（src/insights.py: danger_reasons・2026-12-19 改定）
+                    'dg': _dgr[_hi] if _hi < len(_dgr) else '',
                 })
                 if has_memo:
                     latest = sorted(all_memos[name], key=lambda x: x.get('日付', ''), reverse=True)[0]

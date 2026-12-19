@@ -29,7 +29,7 @@ logger = logging.getLogger('keiba_ebye')
 st.set_page_config(page_title="keiba-ebye 予測ダッシュボード", page_icon="🐴", layout="wide")
 st.title("🐴 keiba-ebye 予測ダッシュボード")
 st.markdown("えーびーあい (ebi × AI × Eye) が、極限まで高められた精度でお宝馬を暴き出すかも。。。。")
-st.caption("v2026-12-19i")
+st.caption("v2026-12-19j")
 
 from src.features_engine import NUM_FEATURES, CAT_FEATURES, TE_COLS, classify_style
 from src.utils import VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class, resolve_name, get_headers
@@ -567,7 +567,7 @@ def display_result(df_res, topics, reco, pace_text, confidence_text, show_change
             _dg = danger_favorites(df_res)
             if _dg:
                 st.error("⚠️ **危険な人気馬**：" + " / ".join(
-                    f"{int(n)}番 {nm}（{o:.1f}倍なのにAI勝率{w*100:.1f}%）" for n, nm, o, w in _dg))
+                    f"{int(n)}番 {nm}（{o:.1f}倍・{why}）" for n, nm, o, why in _dg))
         except Exception as _ie:
             st.caption(f"根拠の生成に失敗: {_ie}")
 

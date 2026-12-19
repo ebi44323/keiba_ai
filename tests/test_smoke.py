@@ -534,6 +534,25 @@ def test_today_flags_area_jockey():
         os.unlink(f.name)
 
 
+def test_danger_favorites():
+    """危険な人気馬（2026-12-19 改定）: 1〜3番人気 × (AI9位以下 or 美浦の馬が京都・阪神・中京)。"""
+    import pandas as pd
+    from src.insights import danger_reasons, danger_favorites
+    n = 12
+    odds = [13, 6, 7, 8, 9, 10, 11, 12, 2.0, 3.0, 4.0, 50]  # AI順に並んだ表。AI9位=2.0倍(1人気)
+    df = pd.DataFrame({'馬番': range(1, n + 1), '馬名': [f'H{i}' for i in range(n)], '単勝オッズ': odds,
+                       'オッズ取得': [True] * n, '所属': ['栗東'] * n, '競馬場': ['阪神'] * n})
+    df.loc[0, '所属'] = '美浦'          # AI1位・13倍 → 人気でないので付かない
+    df.loc[10, 'オッズ取得'] = False    # オッズ未取得 → 付かない
+    r = danger_reasons(df)
+    assert r[8] == 'AI9位' and r[9] == 'AI10位', r
+    assert r[0] == '' and r[10] == '' and r[11] == ''
+    df2 = df.copy(); df2.loc[1, ['単勝オッズ', '所属']] = [1.5, '美浦']   # AI2位・1人気・美浦×阪神
+    assert danger_reasons(df2)[1] == '関東馬の西遠征'
+    assert danger_reasons(df2.assign(競馬場='中山'))[1] == ''
+    assert [x[3] for x in danger_favorites(df)] == ['AI9位', 'AI10位']
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np
