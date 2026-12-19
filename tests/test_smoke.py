@@ -609,6 +609,23 @@ def test_grade_notes():
     assert build_grade_notes(df, {'title': '2歳未勝利', 'place': '阪神'}) is None
 
 
+def test_jump_flags():
+    """障害のタグ（表示専用）: 2〜3戦目・初障害・平地2勝以上・休み明け・7歳以上。障害でなければ付けない。"""
+    import pandas as pd
+    from src.race_flags import jump_flags, attach_today_flags
+    df = pd.DataFrame({'馬ID': ['2015100744', '9999999999', '2016100550', '2015102942'], '芝/ダート': '障害',
+                       '年齢': [5, 4, 5, 8], '休養日数': [30, 40, 30, 30],
+                       '最新_日付': ['2020-01-01'] * 4, '最新_芝ダート': ['障害', '芝', '障害', '障害']})
+    f = jump_flags(df)
+    assert f[0] == ['障害2〜3戦目'], f
+    assert f[1] == ['初障害'] and '平地2勝' in f[2] and f[3] == ['障害7歳'], f
+    df2 = df.assign(年齢=[5, 4, 5, 5], 休養日数=[30, 40, 30, 30])
+    assert jump_flags(df2)[3] == ['障害2〜3戦目']
+    assert jump_flags(df.assign(**{'芝/ダート': '芝'})) == [[], [], [], []]
+    out = attach_today_flags(df)
+    assert '障害2〜3戦目' in out['前走フラグ'].iloc[0]
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np

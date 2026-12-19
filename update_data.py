@@ -593,7 +593,41 @@ def _alert_discord(message: str) -> None:
 # ================================================================
 # メイン処理
 # ================================================================
+def _fix_jump_labels(df) -> int:
+    """旧パーサーで「芝」「ダート」と入った障害レースを「障害」に戻す（2026-12-19）。直した行数を返す。"""
+    from src.config import is_jump_race
+    m = [(t != '障害') and is_jump_race(t, n, d) for t, n, d in zip(df['芝/ダート'], df['レース名'], df['距離'])]
+    m = pd.Series(m, index=df.index)
+    if m.any():
+        print(f"🔧 障害の芝ダ表記を修正: {m.sum():,}行 / {df.loc[m, 'レースID'].nunique()}R")
+        df.loc[m, '芝/ダート'] = '障害'
+    return int(m.sum())
+
+
+def fix_jump_only():
+    """--fix-jump: 取得はせず、学習データの障害の表記だけ直して特徴量を計算し直す。"""
+    df = pd.read_csv(ZIP_FILE, dtype=str, compression='zip')
+    df['レースID'] = df['レースID'].astype(str).str.replace(r'\.0$', '', regex=True)
+    df['馬ID'] = df['馬ID'].astype(str).str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    if _fix_jump_labels(df) == 0:
+        print('直すものは無い')
+        return
+    for _num_col in ['着順','単勝','人気','斤量','距離','上り','枠番','馬番',
+                     '当日馬体重','馬体重増減','前半3F','後半3F','前半ペース値','後半ペース値']:
+        if _num_col in df.columns:
+            df[_num_col] = pd.to_numeric(df[_num_col], errors='coerce')
+    df_final = compute_features(df)
+    df_final = df_final.sort_values(['日付','レースID','馬番'], na_position='last').reset_index(drop=True)
+    print(f"💾 保存中: {len(df_final):,}行")
+    df_final.to_csv(CSV_FILE, index=False, encoding='utf-8-sig')
+    with zipfile.ZipFile(ZIP_FILE, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.write(CSV_FILE)
+    print(f"✅ {CSV_FILE} + {ZIP_FILE} 保存完了")
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--fix-jump':
+        return fix_jump_only()
     print("="*60)
     print("keiba-ebye 週次データ更新スクリプト v2.0")
     print("="*60)
@@ -650,6 +684,7 @@ def main():
                 s=str(rid).strip()
                 return len(s)==12 and s[4:6].isdigit() and 1<=int(s[4:6])<=10
             df_existing = df_existing[df_existing['レースID'].apply(is_jra)].copy()
+            _fix_jump_labels(df_existing)
             existing_ids = set(df_existing['レースID'].tolist())
             # 結果ページ(race.netkeiba)の短縮名を正式名に戻す表: 騎手ID/調教師ID → 直近の正式名
             _recent = df_existing.sort_values('日付')

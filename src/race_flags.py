@@ -30,6 +30,12 @@ TAGS = {
     '軽量': ('⚖️軽量注意', 'w'),       # レース平均より2kg以上軽い（毎年 同じ人気帯より −2〜−12pt）
     '腕人気薄': ('🏅腕で人気薄', 'g'),  # 上位10%の騎手が8番人気以下に乗る（同じ人気帯より複回 +4〜+15pt・100未満）
     '西遠征': ('🚚関東馬の西遠征', 'w'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
+    # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
+    '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 下の4つに当たらない2〜3戦目: 複回101%（帯77・上位5本除いて88・毎年0以上）
+    '初障害': ('🔰初障害', 'w'),              # −20
+    '平地2勝': ('🐎平地2勝以上', 'w'),          # −17
+    '障害休み明け': ('🛌休み明け', 'w'),         # 90日以上 −14
+    '障害7歳': ('👴7歳以上', 'w'),            # −8
 }
 _ORDER = list(TAGS)
 
@@ -95,6 +101,61 @@ def _jockey_table() -> dict:
     return _CACHE['jtb']
 
 
+_JUMP_PATH = os.path.join(os.path.dirname(_PATH), 'jump_history.csv')
+
+
+def _jump_table() -> dict:
+    mt = os.path.getmtime(_JUMP_PATH) if os.path.exists(_JUMP_PATH) else None
+    if _CACHE.get('jumpmt') != mt:
+        tb = {}
+        if mt:
+            j = pd.read_csv(_JUMP_PATH, dtype={'馬ID': str})
+            for h, n, w, d in zip(j['馬ID'].str.zfill(10), j['障害数'], j['平地勝数'], j['最終日付']):
+                tb[h] = (int(n), int(w), str(d))
+        _CACHE.update(jumpmt=mt, jumptb=tb)
+    return _CACHE['jumptb']
+
+
+def jump_flags(df: pd.DataFrame, ninki=None) -> list:
+    """障害レースの各馬のタグ（行ごとのリスト）。障害でなければ全部空。
+    障害数は jump_history.csv（毎週）。表より後に障害を走った馬は、馬柱の前走が障害なら1つ足す。
+    注意のタグは 1〜5番人気 か AI上位5頭（df が勝率順）だけに付ける。"""
+    out = [[] for _ in range(len(df))]
+    if '芝/ダート' not in df.columns or not (df['芝/ダート'].astype(str) == '障害').any():
+        return out
+    tb = _jump_table()
+    if not tb and not os.path.exists(_JUMP_PATH):
+        return out
+    age = pd.to_numeric(df.get('年齢'), errors='coerce') if '年齢' in df.columns else None
+    rest = pd.to_numeric(df.get('休養日数'), errors='coerce') if '休養日数' in df.columns else None
+    for i, idx in enumerate(df.index):
+        hid = str(df.at[idx, '馬ID']).zfill(10) if '馬ID' in df.columns else ''
+        n, w, last = tb.get(hid, (0, 0, ''))
+        prev_d = str(df.at[idx, '最新_日付']) if '最新_日付' in df.columns else ''
+        prev_t = str(df.at[idx, '最新_芝ダート']) if '最新_芝ダート' in df.columns else ''
+        try:
+            newer = pd.to_datetime(prev_d, errors='coerce') > pd.to_datetime(last or '1900-01-01')
+        except Exception:
+            newer = False
+        if prev_t == '障害' and newer:
+            n += 1
+        bad = []
+        if n == 0:
+            bad.append('初障害')
+        if w >= 2:
+            bad.append('平地2勝')
+        if rest is not None and pd.notna(rest.iloc[i]) and rest.iloc[i] >= 90:
+            bad.append('障害休み明け')
+        if age is not None and pd.notna(age.iloc[i]) and age.iloc[i] >= 7:
+            bad.append('障害7歳')
+        if not bad and n in (1, 2):
+            out[i].append('障害2〜3戦目')
+        cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)
+        if bad and cand:
+            out[i].extend(bad)
+    return out
+
+
 def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
     """今走の材料のタグを '前走フラグ' に足す。表示専用（docs/jockey_weight / trainer_jockey_2026-12-19.md）。
     騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ JCHG_TH。
@@ -112,8 +173,13 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
         ninki = pd.to_numeric(df['単勝オッズ'], errors='coerce').rank(method='min')
         if 'オッズ取得' in df.columns:
             ninki = ninki.where(df['オッズ取得'].fillna(False).astype(bool))
+    try:
+        jf = jump_flags(df, ninki)
+    except Exception as e:
+        logger.warning(f'障害のタグをスキップ: {e}')
+        jf = [[] for _ in range(len(df))]
     for i, idx in enumerate(df.index):
-        add = []
+        add = list(jf[i])
         if tb and '騎手' in df.columns and '最新_騎手' in df.columns:
             now, prev = _jkey(df.at[idx, '騎手']), _jkey(df.at[idx, '最新_騎手'])
             if now and prev and now != prev and now in tb and prev in tb and tb[now] - tb[prev] >= JCHG_TH:

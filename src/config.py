@@ -302,3 +302,22 @@ def ana_order(res_df, mask=None):
     front = sub['脚質カテゴリ'].astype(str).isin(['逃げ', '先行'])
     import pandas as pd
     return pd.concat([sub[front], sub[~front]])
+
+
+# ── 障害レースの判定（2026-12-19）───────────────────────────────────────
+# 学習データの障害 615R のうち 255R が、旧パーサーで「芝」「ダート」と入っていた（2022〜2026/02）。
+# 名前の印（障害・ジャンプ・JS・J・G・HJ・SJ・末尾の J）と距離 2700m 以上で拾う。
+# 距離の条件が無いと WASJ（ワールドオールスタージョッキーズ）・ヤングJS（平地）を拾ってしまう。
+# 障害の最短は 2750m、平地で 2700m 以上は菊花賞・天皇賞(春) などだが名前に印が無い。
+JUMP_NAME_RE = r'障害|ジャンプ|ハードル|J・?G|ＪＧ|JS|ＪＳ|HJ|SJ|J$|Ｊ$|J\('
+
+
+def is_jump_race(track, name, dist) -> bool:
+    import re as _re
+    if str(track) == '障害':
+        return True
+    try:
+        d = float(dist)
+    except (TypeError, ValueError):
+        return False
+    return d >= 2700 and bool(_re.search(JUMP_NAME_RE, str(name or '')))

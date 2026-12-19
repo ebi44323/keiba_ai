@@ -33,6 +33,7 @@ OUT = os.path.join(ROOT, 'race_flags.csv')
 OUT_JOCKEY = os.path.join(ROOT, 'jockey_power.csv')
 OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以上の過去の上位3頭（2026-12-19）
 OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
+OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値']
@@ -197,7 +198,32 @@ def build_grade_tables() -> None:
     print(f'course_style.csv: {len(rows)}コース')
 
 
+def build_jump_history() -> None:
+    """障害のタグ用（表示専用・docs/shogai_2026-12-19.md）。直近3年に走った馬のうち、
+    障害を1回以上走った馬か平地で2勝以上の馬だけ: 馬ID, 障害数, 平地勝数, 最終日付。"""
+    sys.path.insert(0, ROOT)
+    from src.config import is_jump_race
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=['馬ID', '日付', '芝/ダート', 'レース名', '距離', '着順'], dtype=str, encoding='utf-8-sig')
+    df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    jump = [is_jump_race(t, n, d) for t, n, d in zip(df['芝/ダート'], df['レース名'], df['距離'])]
+    df['j'] = np.array(jump, dtype=int)
+    df['fw'] = ((df['j'] == 0) & (pd.to_numeric(df['着順'], errors='coerce') == 1)).astype(int)
+    g = df.groupby('馬ID').agg(障害数=('j', 'sum'), 平地勝数=('fw', 'sum'), 最終日付=('日付', 'max'))
+    g = g[(g['最終日付'] >= df['日付'].max() - pd.Timedelta(days=365 * 3)) & ((g['障害数'] >= 1) | (g['平地勝数'] >= 2))]
+    g['最終日付'] = g['最終日付'].dt.strftime('%Y-%m-%d')
+    g.reset_index().to_csv(OUT_JUMP, index=False)
+    print(f'jump_history.csv: {len(g)}頭（障害経験 {int((g["障害数"] >= 1).sum())}頭）')
+
+
 def main():
+    try:
+        build_jump_history()
+    except Exception as e:
+        print(f'jump_history.csv を作れなかった（スキップ）: {e}')
     try:
         build_grade_tables()
     except Exception as e:  # ガイドの表が作れなくても前走フラグは作る
