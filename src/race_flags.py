@@ -28,6 +28,8 @@ TAGS = {
     # 今走の材料（2026-12-19 追加・前走ではないが同じ列に載せる）。docs/jockey_weight_2026-12-19.md
     '騎手強化': ('🏇騎手強化', 'g'),   # 乗り替わりで大きく強い騎手に（同じ人気帯より複回 +4〜+14pt・100未満）
     '軽量': ('⚖️軽量注意', 'w'),       # レース平均より2kg以上軽い（毎年 同じ人気帯より −2〜−12pt）
+    '腕人気薄': ('🏅腕で人気薄', 'g'),  # 上位10%の騎手が8番人気以下に乗る（同じ人気帯より複回 +4〜+15pt・100未満）
+    '西遠征': ('🚚関東馬の西遠征', 'w'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
 }
 _ORDER = list(TAGS)
 
@@ -69,6 +71,9 @@ def attach_prev_flags(df: pd.DataFrame) -> pd.DataFrame:
 _JPATH = os.path.join(os.path.dirname(_PATH), 'jockey_power.csv')
 JCHG_TH = 0.0125     # 新騎手の残差 − 前走騎手の残差 の上位10%点（2023〜2026・乗り替わりのみ）
 LIGHT_TH = -2.0      # レース平均からの斤量差（kg）
+JTOP_TH = 0.0097     # 騎手の残差の上位10%点（2023〜2026・騎乗100回以上・騎乗数で重み）
+JTOP_NINKI = 8       # 何番人気以下で 🏅腕で人気薄 を付けるか
+WEST3 = ('京都', '阪神', '中京')
 
 
 def _jkey(name) -> str:
@@ -91,15 +96,22 @@ def _jockey_table() -> dict:
 
 
 def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
-    """今走の材料のタグ（🏇騎手強化・⚖️軽量注意）を '前走フラグ' に足す。表示専用。
+    """今走の材料のタグを '前走フラグ' に足す。表示専用（docs/jockey_weight / trainer_jockey_2026-12-19.md）。
     騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ JCHG_TH。
-    軽量: 斤量がレース平均より 2kg 以上軽い。"""
+    軽量: 斤量がレース平均より 2kg 以上軽い。
+    腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
+    西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
         df['前走フラグ'], df['前走メモ'] = '', ''
     tb = _jockey_table()
     kin = pd.to_numeric(df.get('斤量'), errors='coerce') if '斤量' in df.columns else None
     kdiff = (kin - kin.mean()) if kin is not None else None
+    ninki = None
+    if '単勝オッズ' in df.columns:
+        ninki = pd.to_numeric(df['単勝オッズ'], errors='coerce').rank(method='min')
+        if 'オッズ取得' in df.columns:
+            ninki = ninki.where(df['オッズ取得'].fillna(False).astype(bool))
     for i, idx in enumerate(df.index):
         add = []
         if tb and '騎手' in df.columns and '最新_騎手' in df.columns:
@@ -108,6 +120,12 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
                 add.append('騎手強化')
         if kdiff is not None and pd.notna(kdiff.iloc[i]) and kdiff.iloc[i] <= LIGHT_TH:
             add.append('軽量')
+        if tb and ninki is not None and '騎手' in df.columns and pd.notna(ninki.iloc[i]) and ninki.iloc[i] >= JTOP_NINKI:
+            if tb.get(_jkey(df.at[idx, '騎手']), -1) >= JTOP_TH:
+                add.append('腕人気薄')
+        if '所属' in df.columns and '競馬場' in df.columns:
+            if str(df.at[idx, '所属']) == '美浦' and str(df.at[idx, '競馬場']) in WEST3:
+                add.append('西遠征')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)

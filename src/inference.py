@@ -195,6 +195,8 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             horse_id = re.search(r'\d+', horse_a['href']).group(0).zfill(10)
             jockey_name  = resolve_name(tds[jockey_idx].text.strip() if jockey_idx!=-1 and len(tds)>jockey_idx else "不明", known_jockeys)
             trainer_name = resolve_name(tds[trainer_idx].text.strip() if trainer_idx!=-1 and len(tds)>trainer_idx else "不明", known_trainers)
+            _tr_raw = tds[trainer_idx].text if trainer_idx!=-1 and len(tds)>trainer_idx else ""
+            trainer_area = '美浦' if '美浦' in _tr_raw else ('栗東' if '栗東' in _tr_raw else '')
             km = re.search(r'\d+(\.\d+)?', tds[kinryo_idx].text if kinryo_idx!=-1 and len(tds)>kinryo_idx else "55.0")
             kinryo = float(km.group(0)) if km else 55.0
             wm = re.search(r'^(\d{3})', (tds[weight_idx].text if weight_idx!=-1 and len(tds)>weight_idx else "").strip())
@@ -226,7 +228,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             if odds_val == 0.0: odds_val = 10.0
 
             sex_age = tds[sex_age_idx].text.strip() if sex_age_idx!=-1 and len(tds)>sex_age_idx else "牡3"
-            horses.append({'枠番':waku,'馬番':umaban,'馬名':horse_name,'馬ID':horse_id,'性齢':sex_age,'斤量':kinryo,'騎手':jockey_name,'調教師':trainer_name,'距離':distance,'競馬場':place,'芝/ダート':track_type,'馬場':todays_baba,'天候':todays_tenki,'馬体重_num':weight_val,'単勝オッズ':odds_val,'オッズ取得':_odds_fetched})
+            horses.append({'枠番':waku,'馬番':umaban,'馬名':horse_name,'馬ID':horse_id,'性齢':sex_age,'斤量':kinryo,'騎手':jockey_name,'調教師':trainer_name,'所属':trainer_area,'距離':distance,'競馬場':place,'芝/ダート':track_type,'馬場':todays_baba,'天候':todays_tenki,'馬体重_num':weight_val,'単勝オッズ':odds_val,'オッズ取得':_odds_fetched})
         except Exception as _e:
             logger.warning(f'出走馬パース失敗 race_id={race_id}: {_e}')
 
@@ -899,7 +901,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         try:
             from src.race_flags import attach_prev_flags, attach_today_flags
             df_test = attach_prev_flags(df_test)
-            df_test = attach_today_flags(df_test)   # 🏇騎手強化・⚖️軽量注意（表示専用・2026-12-19）
+            df_test = attach_today_flags(df_test)   # 🏇騎手強化・⚖️軽量注意・🏅腕で人気薄・🚚関東馬の西遠征（表示専用）
         except Exception as _rfe:
             logger.warning(f'前走フラグの付与をスキップ: {_rfe}')
         ana_horse_nums = []; topics_list = []

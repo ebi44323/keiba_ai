@@ -499,6 +499,39 @@ def test_today_flags():
         os.unlink(f.name)
 
 
+def test_today_flags_area_jockey():
+    """🏅腕で人気薄（上位10%騎手×8番人気以下）と 🚚関東馬の西遠征（美浦×京都・阪神・中京）。表示専用。"""
+    import tempfile
+    import pandas as pd
+    import src.race_flags as rf
+    with tempfile.NamedTemporaryFile('w', suffix='.csv', delete=False, encoding='utf-8') as f:
+        f.write('騎手,騎手ID,残差,騎乗数\n岩田望来,1174,0.0107,2625\n普通騎手,9002,0.000,1500\n')
+    old = rf._JPATH
+    try:
+        rf._JPATH = f.name
+        rf._CACHE.clear()
+        n = 10
+        df = pd.DataFrame({'騎手': ['普通騎手'] * n, '最新_騎手': ['普通騎手'] * n, '斤量': [57] * n,
+                           '単勝オッズ': [2, 3, 4, 5, 6, 8, 10, 20, 30, 50], 'オッズ取得': [True] * n,
+                           '所属': ['栗東'] * n, '競馬場': ['阪神'] * n, '前走フラグ': '', '前走メモ': ''})
+        df.loc[0, '騎手'] = '岩田望来'          # 1番人気: 付かない
+        df.loc[8, '騎手'] = '岩田望来'          # 9番人気: 付く
+        df.loc[9, ['騎手', 'オッズ取得']] = ['岩田望来', False]   # オッズ未取得: 付かない
+        df.loc[3, '所属'] = '美浦'
+        out = rf.attach_today_flags(df)
+        assert out.loc[0, '前走フラグ'] == ''
+        assert out.loc[8, '前走フラグ'] == '腕人気薄', out
+        assert out.loc[9, '前走フラグ'] == ''
+        assert out.loc[3, '前走フラグ'] == '西遠征'
+        df2 = df.assign(競馬場='中山')
+        assert rf.attach_today_flags(df2).loc[3, '前走フラグ'] == '', '中山の美浦馬は遠征ではない'
+        assert [t[0] for t in rf.tags_of('腕人気薄|西遠征')] == ['🏅腕で人気薄', '🚚関東馬の西遠征']
+    finally:
+        rf._JPATH = old
+        rf._CACHE.clear()
+        os.unlink(f.name)
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np
