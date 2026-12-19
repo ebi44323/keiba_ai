@@ -31,6 +31,8 @@ ZIP = os.path.join(ROOT, 'learning_data_perfect_tier.zip')
 JRA = os.path.join(ROOT, 'jra_events.csv')
 OUT = os.path.join(ROOT, 'race_flags.csv')
 OUT_JOCKEY = os.path.join(ROOT, 'jockey_power.csv')
+OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以上の過去の上位3頭（2026-12-19）
+OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値']
@@ -144,7 +146,62 @@ def build_jockey_power() -> None:
     print(f'jockey_power.csv: {len(g)}騎手')
 
 
+_LOWER = r'新馬|未勝利|勝クラス|\(\d勝\)|\d勝$|特別|万下|障害|JS|ＪＳ|ジャンプ|J・?G|ＪＧ|大障害|ハードル|J$|SJ|HJ|J\(|Ｊ$'
+
+
+def _style(tsuka: pd.Series, n: pd.Series) -> pd.Series:
+    """通過順の最初の数字と頭数から 逃げ/先行/中団/後方。"""
+    first = pd.to_numeric(tsuka.astype(str).str.extract(r'^(\d+)')[0], errors='coerce')
+    rate = (first - 1) / (n - 1).clip(lower=1)
+    out = np.where(first == 1, '逃げ', np.where(rate <= 1 / 3, '先行', np.where(rate <= 2 / 3, '中団', '後方')))
+    return pd.Series(np.where(first.isna(), '', out), index=tsuka.index)
+
+
+def build_grade_tables() -> None:
+    """朝刊の重賞ガイド用の表を2つ作る（表示専用）。
+    grade_history.csv: OP以上（名前に 新馬/未勝利/N勝/特別 を含まないレース）の1〜3着
+    course_style.csv : 場×芝ダ×距離ごとの 勝ち馬・3着内 の脚質の割合（直近4年）"""
+    cols = ['レースID', '日付', '競馬場', '芝/ダート', '距離', 'レース名', '着順', '馬名', '人気', '単勝',
+            '枠番', '馬番', '出走頭数', '通過']
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=cols, dtype=str, encoding='utf-8-sig')
+    for c in ['距離', '着順', '人気', '単勝', '枠番', '馬番', '出走頭数']:
+        df[c] = pd.to_numeric(df[c], errors='coerce')
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    df['脚質'] = _style(df['通過'], df['出走頭数'])
+    df = df[df['日付'] >= df['日付'].max() - pd.Timedelta(days=365 * 4 + 30)]
+    top = df[df['着順'].between(1, 3)]
+    g = top[~top['レース名'].fillna('').str.contains(_LOWER) & (top['芝/ダート'] != '障害')].copy()
+    g['日付'] = g['日付'].dt.strftime('%Y-%m-%d')
+    for c in ['距離', '着順', '人気', '枠番', '出走頭数']:
+        g[c] = g[c].astype('Int64')
+    g[['レースID', '日付', '競馬場', '芝/ダート', '距離', 'レース名', '着順', '馬名', '人気', '単勝', '枠番', '出走頭数', '脚質']] \
+        .sort_values(['日付', 'レースID', '着順']).to_csv(OUT_GRADE, index=False)
+    print(f'grade_history.csv: {g["レースID"].nunique()}R')
+    rows = []
+    df = df[~df['レース名'].fillna('').str.contains(r'JS|ＪＳ|ジャンプ|J・?G|ＪＧ|障害|ハードル|J$|SJ|HJ|J\(|Ｊ$') & (df['芝/ダート'] != '障害')]
+    for (v, t, d), x in df[df['脚質'] != ''].groupby(['競馬場', '芝/ダート', '距離']):
+        w = x[x['着順'] == 1]
+        t3 = x[x['着順'] <= 3]
+        if len(w) < 20:
+            continue
+        r = {'競馬場': v, '芝/ダート': t, '距離': int(d), 'レース数': len(w)}
+        for st in ('逃げ', '先行', '中団', '後方'):
+            r['勝_' + st] = round((w['脚質'] == st).mean(), 3)
+            r['3内_' + st] = round((t3['脚質'] == st).mean(), 3)
+            r['出走_' + st] = round((x['脚質'] == st).mean(), 3)
+        rows.append(r)
+    pd.DataFrame(rows).to_csv(OUT_CSTYLE, index=False)
+    print(f'course_style.csv: {len(rows)}コース')
+
+
 def main():
+    try:
+        build_grade_tables()
+    except Exception as e:  # ガイドの表が作れなくても前走フラグは作る
+        print(f'grade_history.csv / course_style.csv を作れなかった（スキップ）: {e}')
     try:
         build_jockey_power()
     except Exception as e:  # 騎手の表が作れなくても前走フラグは作る

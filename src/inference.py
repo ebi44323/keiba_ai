@@ -428,6 +428,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             #   馬柱ページ（race.netkeiba・1レース1リクエスト）から全頭分を取る。
             _past = fetch_past_races(str(race_id))
             logger.info(f'馬柱から前走取得: {sum(1 for v in _past.values() if v)}/{len(df_test)}頭 race_id={race_id}')
+            df_test['前走レース名'] = ''
             for idx, row in df_test.iterrows():
                 hid = str(row['馬ID']).zfill(10)
                 prev = _past.get(hid, {})
@@ -457,6 +458,8 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 # ＝今回から見て2走前のクラスなので、格上挑戦フラグが2走前と比べていた（2026-12-18 修正）
                 if '前走クラス名' in prev:
                     df_test.at[idx, '前走_レースクラスコード'] = float(classify_race_class(prev['前走クラス名']))
+                    # 表示専用（朝刊の重賞ガイド・src/grade_notes.py）。予想には使わない
+                    df_test.at[idx, '前走レース名'] = str(prev['前走クラス名'])
 
         # 休養日数: スクレイプ済みの最新_日付から計算
         if '最新_日付' in df_test.columns:

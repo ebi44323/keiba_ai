@@ -170,6 +170,14 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .rsn.warn{background:var(--warn-bg);color:var(--warn)}
 .gd{flex:0 0 auto;font-size:10.5px;font-weight:900;color:#fff;border-radius:5px;padding:1px 6px}
 .simnote{font-size:9.5px;color:var(--muted);margin:4px 13px 0;line-height:1.4}
+.gx{margin:8px 13px 0;border:1px solid var(--line);border-radius:10px;padding:6px 9px;background:var(--card)}
+.gx summary{font-size:12.5px;font-weight:900;cursor:pointer}
+.gxs{margin-top:7px}.gxt{font-size:11.5px;font-weight:800;color:var(--accent);margin-bottom:2px}
+.gxl{font-size:12px;line-height:1.5;padding:1px 0}
+.gxl.good{color:var(--money)}.gxl.warn{color:var(--warn)}
+.gxh{border-left:3px solid var(--line);padding:2px 0 2px 7px;margin:4px 0}
+.gxhn{font-size:12.5px;font-weight:800}
+.gxn{font-size:9.5px;color:var(--muted);margin-top:6px;line-height:1.4}
 </style>
 __FORMATION_ASSETS__
 <div class="wrap">
@@ -300,6 +308,7 @@ function build(){
       +memoHtml
       +fmHtml(rc)
       +rsnHtml(rc)
+      +gxHtml(rc)
       +simHtml(rc)
       +'<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>'
       +gemHtml
@@ -314,6 +323,20 @@ function build(){
     main.appendChild(card);
   }
   if(window.kbrsScan) window.kbrsScan();
+}
+function gxHtml(rc){
+  var g=rc.gx; if(!g) return "";
+  function sec(t,arr){ if(!arr||!arr.length) return ""; return '<div class="gxs"><div class="gxt">'+t+'</div>'+arr.map(function(x){return '<div class="gxl">'+x+'</div>';}).join("")+'</div>'; }
+  var hs=(g.horses||[]).map(function(h){
+    return '<div class="gxh"><div class="gxhn">'+h.h+'</div>'+h.l.map(function(x){return '<div class="gxl '+(x.c||'')+'">'+x.t+'</div>';}).join("")+'</div>';
+  }).join("");
+  return '<details class="gx" open><summary>📖 重賞ガイド</summary>'
+    +sec('🏁 展開',g.pace)
+    +(hs?('<div class="gxs"><div class="gxt">🐎 AI上位5頭</div>'+hs+'</div>'):'')
+    +sec('📜 このレースの過去',g.trend)
+    +sec('👀 見どころ',g.look)
+    +'<div class="gxn">数字（AI勝率・スピード指数・想定隊列・過去の結果）から組み立てた解説です。予想（◎・勝率）には使っていません。</div>'
+    +'</details>';
 }
 function rsnHtml(rc){
   if(!rc.rsn||!rc.rsn.length) return "";
@@ -391,6 +414,18 @@ def _win5_section(win5) -> str:
     except Exception as e:
         logger.warning(f'WIN5 コーナーの描画をスキップ: {e}')
         return ''
+
+
+def _esc_tree(x):
+    """dict/list の中の文字列を HTML エスケープ（JS が innerHTML に入れるため）。"""
+    import html as _h
+    if isinstance(x, str):
+        return _h.escape(x, quote=False)
+    if isinstance(x, list):
+        return [_esc_tree(v) for v in x]
+    if isinstance(x, dict):
+        return {k: _esc_tree(v) for k, v in x.items()}
+    return x
 
 
 def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None):
@@ -492,7 +527,16 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             except Exception as _ie:
                 logger.warning(f'根拠の生成をスキップ: {_ie}')
 
+            # ── 重賞ガイド（G1〜G3 のみ・表示専用・src/grade_notes.py）2026-12-19 ──
+            gx = None
+            try:
+                from src.grade_notes import build_grade_notes
+                gx = _esc_tree(build_grade_notes(df, r))
+            except Exception as _ge:
+                logger.warning(f'重賞ガイドの生成をスキップ: {_ge}')
+
             races_data.append({
+                'gx': gx,
                 'v': r.get('place', ''), 'r': r.get('num', ''),
                 't': r.get('time', '') or '', 'title': r.get('title', '') or '',
                 'track': r.get('track', '') or '', 'dist': dist_s,

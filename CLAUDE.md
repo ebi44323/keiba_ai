@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-19m`
+- 現在: `v2026-12-19n`
 
 ---
 
@@ -30,7 +30,7 @@ health_check.py            週末ヘルスチェック（日曜21:00・成績CSV
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -46,6 +46,7 @@ src/
   utils.py                 resolve_name/classify_race_class（定数はconfig.pyから再エクスポート）
   odds_log.py              朝刊・直前予想の時点の単勝オッズを HF Hub odds_snap/ に記録（予想には影響しない）
   race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
+  grade_notes.py           朝刊の重賞ガイド（G1〜G3 のカードだけ・展開/上位5頭/過去の回/見どころ。表示専用）
   win5.py                  朝刊の WIN5 コーナー（対象5レース・繰越・AI勝率で点数別の買い目。表示専用）
 
 .github/workflows/
@@ -377,6 +378,14 @@ git push origin main
 - 🚚関東馬の西遠征（v2026-12-19h・注意）: 美浦の馬が京都・阪神・中京。毎年 同じ人気帯より −7〜−16pt（複回 55〜64%・6番人気以下は 49〜61%）。
   所属は出馬表の「美浦/栗東」から取る（`inference.py` が `所属` 列を作る）。1〜5番人気かAI上位5頭だけに付ける（全馬だと1日100頭近い）。
 - 調教師×騎手コンビ・騎手×コース・騎手×枠・調教師×コース等は効かない（相性が良いほど売れすぎで逆向き）。`docs/trainer_jockey_2026-12-19.md`
+
+### ★📖 重賞ガイド（v2026-12-19n・表示専用）
+- 朝刊の G1〜G3 のカードだけに「展開 / AI上位5頭の推奨理由と不安 / このレースの過去4回 / 見どころ」を出す。`src/grade_notes.py`。勝率・◎には使わない。
+- 文章はすべて数字から組み立てる（Actions に Gemini のキーは無い）: 想定ペース・想定隊列・スピード指数のメンバー内順位・前走（`前走レース名` 列・馬柱から）・
+  騎手の乗り替わり・コース適性・危険な人気馬・💣。
+- 材料の表 `grade_history.csv`（OP以上の1〜3着・直近4年）と `course_style.csv`（場×芝ダ×距離ごとの勝ち馬の脚質）は `build_race_flags.py` が毎週作る。
+  過去の回は、同じ芝ダ・距離・前後21日で名前の頭が一番長く一致するもの（「朝日杯FS」と「朝日フューチュリティ」のような揺れを吸収）。
+- ⚠️ 学習データでは障害レースの一部が「芝」で入っている（秋陽JS・阪神SJ など）。表からは名前で除いている。
 
 ### ★🎰 WIN5 コーナーを朝刊に追加（v2026-12-19k・表示専用）
 - `src/win5.py`: netkeiba の WIN5 ページ（`race.netkeiba.com/top/win5.html?date=`）から対象5レース・締切・先週までのキャリーオーバーを取り、

@@ -594,6 +594,21 @@ def test_win5_plan():
     assert [r[2] for r in _legs([df2])[0]] == sorted([0.6, 0.2, 0.2], reverse=True), 'オッズが足りなければ AI だけ'
 
 
+def test_grade_notes():
+    """重賞ガイド（表示専用）: G1〜G3 だけ・過去の回は名前の揺れ（朝日杯FS / 朝日フューチュリティ）を越えて拾う。"""
+    import pandas as pd
+    from src.grade_notes import build_grade_notes, past_editions, _norm
+    assert _norm('第77回朝日フューチュリティ(G1)') == '朝日フューチュリティ'
+    eds = past_editions('朝日杯FS(G1)', '2026-12-20', '芝', 1600)
+    assert eds and all('朝日' in e['name'] for e in eds), eds
+    df = pd.DataFrame({'馬番': [1, 2, 3], '馬名': list('abc'), '印': ['◎', '〇', '▲'], '勝率(AI予測)': [0.5, 0.3, 0.2],
+                       '単勝オッズ': [2.0, 3.5, 6.0], '競馬場': '阪神', '芝/ダート': '芝', '距離': 1600.0,
+                       '想定ゾーン': ['逃げ', '中団', '後方'], '想定隊列順': [1, 2, 3]})
+    g = build_grade_notes(df, {'title': '朝日杯FS(G1)', 'place': '阪神', 'date': '2026-12-20', 'pace': '【スローペース濃厚】'})
+    assert g and len(g['horses']) == 3 and g['trend'] and any('逃げ候補' in x for x in g['pace']), g
+    assert build_grade_notes(df, {'title': '2歳未勝利', 'place': '阪神'}) is None
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np
