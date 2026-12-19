@@ -100,7 +100,7 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
     騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ JCHG_TH。
     軽量: 斤量がレース平均より 2kg 以上軽い。
     腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
-    西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。"""
+    西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
         df['前走フラグ'], df['前走メモ'] = '', ''
@@ -124,7 +124,9 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
             if tb.get(_jkey(df.at[idx, '騎手']), -1) >= JTOP_TH:
                 add.append('腕人気薄')
         if '所属' in df.columns and '競馬場' in df.columns:
-            if str(df.at[idx, '所属']) == '美浦' and str(df.at[idx, '競馬場']) in WEST3:
+            # 付けるのは買う候補になる馬だけ（1〜5番人気 か AI上位5頭＝行が勝率順の先頭5行）。全馬に付けると1日100頭近くなり読めない
+            cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)
+            if cand and str(df.at[idx, '所属']) == '美浦' and str(df.at[idx, '競馬場']) in WEST3:
                 add.append('西遠征')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]

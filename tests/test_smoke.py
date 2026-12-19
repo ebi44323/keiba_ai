@@ -518,11 +518,13 @@ def test_today_flags_area_jockey():
         df.loc[8, '騎手'] = '岩田望来'          # 9番人気: 付く
         df.loc[9, ['騎手', 'オッズ取得']] = ['岩田望来', False]   # オッズ未取得: 付かない
         df.loc[3, '所属'] = '美浦'
+        df.loc[7, '所属'] = '美浦'               # AI8位・8番人気: 買う候補ではないので付けない
         out = rf.attach_today_flags(df)
         assert out.loc[0, '前走フラグ'] == ''
         assert out.loc[8, '前走フラグ'] == '腕人気薄', out
         assert out.loc[9, '前走フラグ'] == ''
         assert out.loc[3, '前走フラグ'] == '西遠征'
+        assert out.loc[7, '前走フラグ'] == ''
         df2 = df.assign(競馬場='中山')
         assert rf.attach_today_flags(df2).loc[3, '前走フラグ'] == '', '中山の美浦馬は遠征ではない'
         assert [t[0] for t in rf.tags_of('腕人気薄|西遠征')] == ['🏅腕で人気薄', '🚚関東馬の西遠征']
