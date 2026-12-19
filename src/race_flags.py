@@ -31,11 +31,12 @@ TAGS = {
     '腕人気薄': ('🏅腕で人気薄', 'g'),  # 上位10%の騎手が8番人気以下に乗る（同じ人気帯より複回 +4〜+15pt・100未満）
     '西遠征': ('🚚関東馬の西遠征', 'w'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
-    '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 下の4つに当たらない2〜3戦目: 複回101%（帯77・上位5本除いて88・毎年0以上）
+    # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
+    '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（帯77・上位5本除いて92・3着内 毎年+2〜+9pt）。他の4場は除いて73で付けない
     '初障害': ('🔰初障害', 'w'),              # −20
     '平地2勝': ('🐎平地2勝以上', 'w'),          # −17
     '障害休み明け': ('🛌休み明け', 'w'),         # 90日以上 −14
-    '障害7歳': ('👴7歳以上', 'w'),            # −8
+    '障害7歳': ('👴7歳以上', 'w'),            # 中山・京都だけ −26（4/5年マイナス）。他の6場は −2 で付けない
 }
 _ORDER = list(TAGS)
 
@@ -116,6 +117,12 @@ def _jump_table() -> dict:
     return _CACHE['jumptb']
 
 
+# 障害のコース別（2026-12-19・615R）。7歳以上が走らないのは中山・京都だけ。
+# 障害2〜3戦目が人気より走るのは中山・京都・阪神・小倉（新潟・福島・東京・中京はほぼ人気どおり）。
+JUMP_OLD_PLACES = ('中山', '京都')
+JUMP_GOOD_PLACES = ('中山', '京都', '阪神', '小倉')
+
+
 def jump_flags(df: pd.DataFrame, ninki=None) -> list:
     """障害レースの各馬のタグ（行ごとのリスト）。障害でなければ全部空。
     障害数は jump_history.csv（毎週）。表より後に障害を走った馬は、馬柱の前走が障害なら1つ足す。
@@ -128,7 +135,9 @@ def jump_flags(df: pd.DataFrame, ninki=None) -> list:
         return out
     age = pd.to_numeric(df.get('年齢'), errors='coerce') if '年齢' in df.columns else None
     rest = pd.to_numeric(df.get('休養日数'), errors='coerce') if '休養日数' in df.columns else None
+    place = df['競馬場'].astype(str) if '競馬場' in df.columns else None
     for i, idx in enumerate(df.index):
+        pl = place.iloc[i] if place is not None else ''
         hid = str(df.at[idx, '馬ID']).zfill(10) if '馬ID' in df.columns else ''
         n, w, last = tb.get(hid, (0, 0, ''))
         prev_d = str(df.at[idx, '最新_日付']) if '最新_日付' in df.columns else ''
@@ -146,9 +155,9 @@ def jump_flags(df: pd.DataFrame, ninki=None) -> list:
             bad.append('平地2勝')
         if rest is not None and pd.notna(rest.iloc[i]) and rest.iloc[i] >= 90:
             bad.append('障害休み明け')
-        if age is not None and pd.notna(age.iloc[i]) and age.iloc[i] >= 7:
+        if age is not None and pd.notna(age.iloc[i]) and age.iloc[i] >= 7 and pl in JUMP_OLD_PLACES:
             bad.append('障害7歳')
-        if not bad and n in (1, 2):
+        if not bad and n in (1, 2) and (place is None or pl in JUMP_GOOD_PLACES):
             out[i].append('障害2〜3戦目')
         cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)
         if bad and cand:

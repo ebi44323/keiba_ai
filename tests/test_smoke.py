@@ -613,7 +613,7 @@ def test_jump_flags():
     """障害のタグ（表示専用）: 2〜3戦目・初障害・平地2勝以上・休み明け・7歳以上。障害でなければ付けない。"""
     import pandas as pd
     from src.race_flags import jump_flags, attach_today_flags
-    df = pd.DataFrame({'馬ID': ['2015100744', '9999999999', '2016100550', '2015102942'], '芝/ダート': '障害',
+    df = pd.DataFrame({'馬ID': ['2015100744', '9999999999', '2016100550', '2015102942'], '芝/ダート': '障害', '競馬場': '中山',
                        '年齢': [5, 4, 5, 8], '休養日数': [30, 40, 30, 30],
                        '最新_日付': ['2020-01-01'] * 4, '最新_芝ダート': ['障害', '芝', '障害', '障害']})
     f = jump_flags(df)
@@ -624,6 +624,10 @@ def test_jump_flags():
     assert jump_flags(df.assign(**{'芝/ダート': '芝'})) == [[], [], [], []]
     out = attach_today_flags(df)
     assert '障害2〜3戦目' in out['前走フラグ'].iloc[0]
+    # コース別: 7歳以上は中山・京都だけ、2〜3戦目は中山・京都・阪神・小倉だけ
+    assert jump_flags(df.assign(競馬場='中山'))[3] == ['障害7歳']
+    assert jump_flags(df.assign(競馬場='新潟'))[3] == [] and jump_flags(df.assign(競馬場='新潟'))[0] == []
+    assert jump_flags(df.assign(競馬場='小倉'))[3] == ['障害2〜3戦目']   # 小倉では7歳以上は注意にしない
 
 
 def test_sm_power_win():
