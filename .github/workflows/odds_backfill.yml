@@ -1,0 +1,39 @@
+name: 確定オッズの一括取得（検証用）
+
+# ================================================================
+# 手動実行のみ。netkeiba のオッズ API から、2022〜の全レースの確定オッズ（単勝・複勝・馬連・ワイド・三連複の
+# 全組み合わせ）を20等分して取り、成果物（odds_final_*.jsonl）としてアップロードする。
+# リポジトリにも HF にも書かない。毎日の分は auto_review.py が HF Hub の odds_final/ に書く。
+# ================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      types:
+        description: '券種コード（1=単複 4=馬連 5=ワイド 7=三連複 8=三連単）'
+        default: '1 4 5 7'
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存パッケージ
+        run: pip install --quiet pandas requests
+      - name: 取得
+        run: python fetch_final_odds.py --shard ${{ matrix.shard }} --nshard 20 --types ${{ inputs.types }} --out odds_final_${{ matrix.shard }}.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: odds_final_${{ matrix.shard }}
+          path: odds_final_${{ matrix.shard }}.jsonl
+          if-no-files-found: warn

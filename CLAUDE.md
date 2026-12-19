@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-19e`
+- 現在: `v2026-12-19f`
 
 ---
 
@@ -65,6 +65,7 @@ src/
   pedigree_master_all.csv          血統マスター
   payouts.csv                      単勝・複勝の払戻（2022〜・レースID/券種/馬番/払戻）。学習データには単勝オッズしか無いため
   payouts_exotic.csv               馬連・ワイド・三連複の払戻（2024〜2026・ウォークフォワード期間のみ・レースID/券種/組番/払戻）。毎週は増やしていない
+  odds_final/（HF Hub）           確定オッズ 全券種・全組み合わせ（1レース1行JSON・gz）。auto_review.py が毎日書く。過去分は odds_backfill.yml
   oikiri_grades.csv                netkeiba の調教評価（2022〜2026/12・15,886R・レースID/馬番/調教評価）。市場は織り込み済み・AIには有効（docs/race_selection_2026-12-19.md）
   ped_cache.db                     血統取得sqliteキャッシュ（update_data.py使用）
 ```
@@ -363,6 +364,14 @@ git push origin main
 ---
 
 ## 現在の状況（2026-12-19 時点）★最新
+
+### ★確定オッズを全組み合わせで記録開始（v2026-12-19f・予想には不使用）
+- netkeiba のオッズ API は**終わったレースでも確定オッズを全組み合わせで返す**（2023年の三連単3,360通りも取れた）。
+- 目的: 馬連・ワイド・三連複・三連単のオッズが、単勝オッズから計算した妥当な値段とずれていないか（売り場どうしの食い違い）を調べる。
+  単勝・複勝ではAIも型も市場に勝てなかった（docs/box_conditions_2026-12-19.md ほか）ので、残る筋はここ。
+- `src/odds_log.py: fetch_final_odds / save_final_odds`。`auto_review.py` が振り返りの最後に その日の全レースを HF Hub `odds_final/YYYY-MM-DD.jsonl.gz` に書く
+  （券種 1/4/5/7/8・失敗しても振り返りに影響なし・ジョブ timeout 45→75分）。
+- 過去分: `fetch_final_odds.py` + `.github/workflows/odds_backfill.yml`（手動・20分割・券種 1/4/5/7・成果物のみ）。
 
 ### ★勝率の付け方を変えた・ラベルを引き直した（v2026-12-19e・再学習不要）
 - 発端: 12/19 中山8R で上位4頭が 16.8/16.7/16.7/16.7% に並んだ（勝率キャリブレータの曲線の平らな所）。

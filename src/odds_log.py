@@ -87,3 +87,97 @@ def save_snapshot(rows: list, date_hf: str, kind: str) -> bool:
     except Exception as e:
         logger.warning(f"オッズ記録に失敗（予想には影響なし）: {e}")
         return False
+
+
+# ================================================================
+# 確定オッズ（全券種・全組み合わせ）の記録（2026-12-19 追加）
+#
+# なぜ要るか:
+#   単勝・複勝の売り場では AI は確定オッズに勝てなかった。残る筋は「馬連・ワイド・三連複・三連単の
+#   オッズが、単勝オッズから計算した妥当な値段とずれていないか」（売り場どうしの食い違い）。
+#   それを確かめるには、レースごとに全組み合わせの確定オッズが要る。払戻（payouts*.csv）は
+#   当たった組だけなので足りない。
+#   netkeiba のオッズ API は、終わったレースでも確定オッズを全組み合わせで返す（2023年でも取れる）。
+#
+# 保存形式: 1レース1行の JSON。{"rid", "t": {"1": {"01": 6.5, ...}, "2": {"01": [2.2, 3.1]}, "4": {"0102": 89.9}, ...}}
+#   券種コード: 1=単勝 2=複勝(下限,上限) 4=馬連 5=ワイド(下限) 6=馬単 7=三連複 8=三連単
+# ================================================================
+ODDS_API = "https://race.netkeiba.com/api/api_get_jra_odds.html?type={t}&action=init&race_id={rid}"
+DEFAULT_TYPES = (1, 4, 5, 7)
+
+
+def _num(s):
+    try:
+        v = float(str(s).replace(",", ""))
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_final_odds(race_id: str, types=DEFAULT_TYPES, sleep=0.6):
+    """1レースの確定オッズを券種ごとに取る。取れた券種だけ入った dict を返す（何も取れなければ None）。"""
+    import time
+    import random
+    from src.config import http_get
+    rid = str(race_id)
+    out = {}
+    for t in types:
+        url = ODDS_API.format(t=t, rid=rid)
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                   "Referer": f"https://race.netkeiba.com/odds/index.html?type=b{t}&race_id={rid}",
+                   "X-Requested-With": "XMLHttpRequest"}
+        try:
+            res = http_get(url, headers=headers, timeout=20, retries=2)
+            d = res.json() if res.status_code == 200 else {}
+        except Exception:
+            d = {}
+        odds = ((d or {}).get("data") or {}).get("odds") or {}
+        if isinstance(odds, dict):
+            for k, v in odds.items():
+                if not isinstance(v, dict):
+                    continue
+                if k == "2":     # 複勝は下限・上限
+                    m = {c: [_num(x[0]), _num(x[1])] for c, x in v.items()
+                         if isinstance(x, list) and len(x) >= 2 and _num(x[0])}
+                else:
+                    m = {c: _num(x[0]) for c, x in v.items() if isinstance(x, list) and _num(x[0])}
+                if m:
+                    out[k] = m
+        time.sleep(sleep + random.random() * 0.3)
+    return out or None
+
+
+def save_final_odds(records: list, date_hf: str) -> bool:
+    """records（{'rid','t'} のリスト）を HF Hub の odds_final/<date>.jsonl.gz に書く。失敗しても False を返すだけ。"""
+    import gzip
+    import json
+    token = os.environ.get("HF_TOKEN", "")
+    repo = os.environ.get("HF_REPO_ID", "")
+    if not records or not token or not repo:
+        return False
+    path_in_repo = f"odds_final/{date_hf}.jsonl.gz"
+    try:
+        from huggingface_hub import HfApi, hf_hub_download
+        by = {}
+        try:
+            p = hf_hub_download(repo_id=repo, filename=path_in_repo, repo_type="dataset",
+                                token=token, force_download=True)
+            with gzip.open(p, "rt", encoding="utf-8") as f:
+                for line in f:
+                    r = json.loads(line)
+                    by[r["rid"]] = r
+        except Exception:
+            pass  # 初回はファイルが無い
+        for r in records:
+            by[r["rid"]] = r
+        body = "".join(json.dumps(by[k], ensure_ascii=False) + "\n" for k in sorted(by))
+        buf = io.BytesIO(gzip.compress(body.encode("utf-8")))
+        HfApi(token=token).upload_file(
+            path_or_fileobj=buf, path_in_repo=path_in_repo, repo_id=repo,
+            repo_type="dataset", commit_message=f"確定オッズ {date_hf}",
+        )
+        logger.info(f"確定オッズ記録: {path_in_repo} ({len(records)}R)")
+        return True
+    except Exception as e:
+        logger.warning(f"確定オッズの記録に失敗（振り返りには影響なし）: {e}")
+        return False

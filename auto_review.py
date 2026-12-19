@@ -873,6 +873,20 @@ def run(date_str: str = None):
         except Exception as e:
             logger.warning(f"ai_race_history.csv 保存失敗（スキップ）: {e}")
 
+    # ── 確定オッズ（全券種・全組み合わせ）を odds_final/ に記録（検証用・2026-12-19）──
+    # 馬連・三連複などのオッズが単勝オッズから見た妥当な値段とずれていないかを調べるため。
+    # 振り返り・投稿には影響させない（失敗しても警告だけ）。
+    try:
+        from src.odds_log import fetch_final_odds, save_final_odds
+        _recs = []
+        for r in races:
+            _t = fetch_final_odds(r["id"], types=(1, 4, 5, 7, 8))
+            if _t and "1" in _t:
+                _recs.append({"rid": str(r["id"]), "t": _t})
+        save_final_odds(_recs, date_hf)
+    except Exception as e:
+        logger.warning(f"確定オッズの記録に失敗（スキップ）: {e}")
+
 
 def _reviewed_dates():
     """ai_daily_history.csv に記録済みの日付を返す。読めなければ None。"""
