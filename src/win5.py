@@ -14,7 +14,7 @@ import math
 import re
 
 WIN5_URL = 'https://race.netkeiba.com/top/win5.html?date={date}'
-BUDGETS = (16, 64, 256)          # 点数の上限（1点100円）
+BUDGETS = (16, 64)               # 点数の上限（1点100円）。256点は1日25,600円でおまけには重いので外した（v2026-12-19m）
 AI_WEIGHT = 0.5                   # AI勝率とオッズの勝率の混ぜ方（log の重み）。1.0 で AI だけ
 ODDS_MIN_SHARE = 0.6              # オッズが取れた馬がこれ未満のレースは AI だけで組む
 
@@ -154,11 +154,14 @@ def build_win5(info: dict, results_list: list) -> dict:
     legs = _legs([it['df'] for it in items])
     plans = [make_plan(legs, b) for b in BUDGETS]
     lq, band, note = honmei_band(legs)
+    # 各レースの判定: 一番広い買い目で何頭使ったか（欲張りの足し方が「強い1番手は1頭・割れていれば広げる」を自動で決める）
+    wide = plans[-1]['picks']
+    judge = ['🔒1頭' if len(pk) == 1 else ('🌀混戦' if len(pk) >= 4 else f'{len(pk)}頭') for pk in wide]
     names = info.get('races') or [f"{it.get('place', '')}{it.get('num', '')}R {it.get('title', '')}" for it in items]
     return {'races': names, 'deadline': info.get('deadline', ''), 'co': int(info.get('co') or 0),
             'legs': [[{'no': r[0], 'nm': r[1], 'p': round(r[2] * 100, 1), 'o': r[3], 'mk': r[4], 'ai': round(r[5] * 100, 1)}
                       for r in lg[:5]] for lg in legs],
-            'plans': plans, 'honmei_lq': lq, 'honmei_band': band, 'honmei_note': note,
+            'plans': plans, 'judge': judge, 'honmei_lq': lq, 'honmei_band': band, 'honmei_note': note,
             'honmei_prob': math.prod(lg[0][2] for lg in legs)}
 
 
@@ -188,7 +191,8 @@ def win5_html(w: dict) -> str:
             f'<span class="w5nm">{esc(h["nm"])}</span><span class="w5p num">{h["p"]:.1f}%</span>'
             f'<span class="w5ai num">AI{h.get("ai", h["p"]):.0f}</span>'
             f'<span class="w5o num">{(str(h["o"]) + "倍") if h["o"] else "-"}</span></div>' for h in lg)
-        legs_html.append(f'<div class="w5leg"><div class="w5rn">{i + 1}. {esc(rn)}</div>{hs}</div>')
+        jd = (w.get('judge') or [''] * 5)[i]
+        legs_html.append(f'<div class="w5leg"><div class="w5rn">{i + 1}. {esc(rn)} <span class="w5jd">{esc(jd)}</span></div>{hs}</div>')
     plans_html = ''.join(
         f'<div class="w5plan"><b class="num">{p["points"]}点</b><span class="num">（{p["points"] * 100:,}円）</span>'
         f'<span class="w5pp num">的中確率 {_pct(p["prob"])}</span>'
@@ -204,18 +208,19 @@ def win5_html(w: dict) -> str:
            '.w5leg{border:1px solid var(--line);border-radius:10px;padding:6px 8px}.w5rn{font-size:11.5px;font-weight:800;margin-bottom:3px}'
            '.w5h{display:flex;gap:5px;font-size:12px;align-items:center}.w5mk{width:14px;color:var(--accent);font-weight:800}'
            '.w5no{width:18px;text-align:right;font-weight:700}.w5nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
-           '.w5p{font-weight:700}.w5ai{color:var(--muted);font-size:10.5px;width:30px;text-align:right}.w5o{color:var(--muted);font-size:11px;width:44px;text-align:right}'
+           '.w5jd{font-size:10.5px;font-weight:700;color:var(--muted);margin-left:4px}.w5p{font-weight:700}.w5ai{color:var(--muted);font-size:10.5px;width:30px;text-align:right}.w5o{color:var(--muted);font-size:11px;width:44px;text-align:right}'
            '.w5plans{display:flex;flex-direction:column;gap:6px;margin-top:10px}.w5plan{font-size:12.5px;border-left:3px solid var(--accent);'
            'padding-left:8px}.w5pp{margin-left:8px;font-weight:800;color:var(--money)}.w5pk{font-size:12px;color:var(--muted);margin-top:1px}'
            '.w5note{font-size:11px;margin-top:8px;padding:6px 8px;border-radius:8px;background:var(--warn-bg);color:var(--warn);line-height:1.5}'
            '</style>')
     return (css + f'<section class="w5"><h2>🎰 おまけ: WIN5 <span class="w5sub">締切 {esc(w["deadline"])}</span></h2>'
             f'<div class="w5sub">{esc(_co_text(w["co"]))}。<br>買い目は <b>AI勝率と朝のオッズを半々に混ぜた勝率</b>で、点数の上限の中で'
-            f'的中確率が一番高くなる組み方（各レースの馬番を・でつなぐ。%は混ぜた勝率、AIの後ろはAI勝率）。</div>'
+            f'的中確率が一番高くなる組み方（各レースの馬番を・でつなぐ。%は混ぜた勝率、AIの後ろはAI勝率）。'
+            f'強い1番手がいるレースは1頭（🔒）、割れているレースは広げる（🌀）を自動で決めています。</div>'
             f'<div class="w5legs">{"".join(legs_html)}</div><div class="w5plans">{plans_html}</div>{band}'
             f'<div class="w5note">⏰ 朝のオッズは締切までにかなり動きます。買うなら締切前に最新のオッズで見直しを。<br>'
-            f'過去216日の検証（256点）: AIだけ 当たり5回・回収17% / オッズだけ 17回・49% / 半々 25回・132%。'
-            f'ただし132%は378万の1日のおかげで、それを除くと64%。勝てる買い方ではなく、当たりやすい組み方の目安です。</div></section>')
+            f'過去216日の検証（半々）: 16点は当たり2回（2万・1万）、64点は7回（月1回ほど・回収59%）。'
+            f'勝てる買い方ではなく、当たりやすい組み方の目安です。</div></section>')
 
 
 def win5_txt(w: dict) -> str:
@@ -224,7 +229,8 @@ def win5_txt(w: dict) -> str:
     lines = ['━━━━ 🎰 おまけ: WIN5 ━━━━', f'締切 {w["deadline"]} / {_co_text(w["co"])}',
              '（AI勝率と朝のオッズを半々に混ぜた勝率で組んでいます。締切前に最新オッズで見直しを）']
     for i, (rn, lg) in enumerate(zip(w['races'], w['legs'])):
-        lines.append(f'{i + 1}. {rn}: ' + ' '.join(f'{h["mk"]}{h["no"]}({h["p"]:.0f}%)' for h in lg[:4]))
+        jd = (w.get('judge') or [''] * 5)[i]
+        lines.append(f'{i + 1}. {rn} {jd}: ' + ' '.join(f'{h["mk"]}{h["no"]}({h["p"]:.0f}%)' for h in lg[:4]))
     for p in w['plans']:
         lines.append(f'  {p["points"]}点 的中確率 {_pct(p["prob"])}: ' + ' / '.join('·'.join(map(str, pk)) for pk in p['picks']))
     if w.get('honmei_band'):

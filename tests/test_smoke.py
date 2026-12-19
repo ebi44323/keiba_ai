@@ -578,7 +578,7 @@ def test_win5_plan():
     rl = [{'rid': r, 'df': pd.DataFrame({'馬番': [1, 2, 3], '馬名': list('abc'), '勝率(AI予測)': [0.5, 0.3, 0.2],
                                          '単勝オッズ': [2.0, 3.5, 6.0], '印': ['◎', '〇', '▲']})} for r in info['rids']]
     w = build_win5(info, rl)
-    assert w and len(w['plans']) == 3 and w['honmei_band'] == '堅い組'
+    assert w and len(w['plans']) == 2 and w['honmei_band'] == '堅い組' and len(w['judge']) == 5
     assert 'WIN5' in win5_html(w)
     assert build_win5(info, rl[:4]) is None, '5レース揃わなければ出さない'
     # 2026-12-19l: AI勝率と朝のオッズを半々（幾何平均）。AI が推す人気薄は、AI だけより下がり、オッズだけより上がる
