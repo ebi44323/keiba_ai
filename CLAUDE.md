@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-19f`
+- 現在: `v2026-12-19g`
 
 ---
 
@@ -30,7 +30,7 @@ health_check.py            週末ヘルスチェック（日曜21:00・成績CSV
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -364,6 +364,14 @@ git push origin main
 ---
 
 ## 現在の状況（2026-12-19 時点）★最新
+
+### ★🏇騎手強化・⚖️軽量注意のタグ（v2026-12-19g・表示専用）
+- 朝刊の各馬の行に、前走フラグと同じ並びで出す（`src/race_flags.py: attach_today_flags`・列は `前走フラグ` を共用）。勝率・◎・EV には使わない。
+- 🏇騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ 0.0125（上位10%）。残差 = (1着 − 確定オッズの勝率) の合計 / (騎乗数+100)。
+  同じ人気帯より複回 +4〜+14pt（2023→2026 で年々拡大・7番人気以下で +12.7）。ただし複回 76〜88% で100未満。
+  騎手の表は `jockey_power.csv`（`build_race_flags.py` が毎週作る）。名前は先頭4文字で照合（netkeiba の表示が4文字）。
+- ⚖️軽量注意: 斤量がレース平均より2kg以上軽い。毎年 同じ人気帯より −2〜−12pt（複回 59〜68%・3歳牝馬と減量騎手が中心）。
+- 騎手の腕そのもの・騎手×場・減量・斤量の増減はオッズに入っている。`docs/jockey_weight_2026-12-19.md`
 
 ### ★確定オッズを全組み合わせで記録開始（v2026-12-19f・予想には不使用）
 - netkeiba のオッズ API は**終わったレースでも確定オッズを全組み合わせで返す**（2023年の三連単3,360通りも取れた）。

@@ -12,6 +12,10 @@
   詳細: docs/fuzai_2026-12-19.md
 
 出力 race_flags.csv: 馬ID, 日付, レースID, フラグ, 内容（フラグのある走だけ・直近400日）
+出力 jockey_power.csv: 騎手, 騎手ID, 残差, 騎乗数（2026-12-19 追加・🏇騎手強化タグ用）
+  残差 = 騎手の (1着 − 確定オッズの勝率) の合計 / (騎乗数 + 100)。オッズより勝っているほど大きい。
+  乗り替わりで「新騎手の残差 − 前走騎手の残差」が大きい馬は、同じ人気帯より複勝回収が高い
+  （上位10%で +4〜+14pt・年々拡大・ただし複回 76〜88%）。docs/jockey_weight_2026-12-19.md
 使い方: python build_race_flags.py   （weekly_update.yml がデータ更新の後に実行）
 """
 import os
@@ -26,6 +30,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 ZIP = os.path.join(ROOT, 'learning_data_perfect_tier.zip')
 JRA = os.path.join(ROOT, 'jra_events.csv')
 OUT = os.path.join(ROOT, 'race_flags.csv')
+OUT_JOCKEY = os.path.join(ROOT, 'jockey_power.csv')
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値']
@@ -118,7 +123,32 @@ def _jra_note(flags: str, note: str) -> str:
     return ' / '.join(out)
 
 
+def build_jockey_power() -> None:
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            d = pd.read_csv(f, usecols=['騎手', '騎手ID', 'レースID', '日付', '着順', '単勝'], dtype=str,
+                            encoding='utf-8-sig')
+    d['着順'] = pd.to_numeric(d['着順'], errors='coerce')
+    d['単勝'] = pd.to_numeric(d['単勝'], errors='coerce')
+    d = d.dropna(subset=['着順', '単勝', '騎手ID'])
+    d['win'] = (d['着順'] == 1).astype(int)
+    d = d[d.groupby('レースID')['win'].transform('sum') == 1]
+    inv = 1 / d['単勝']
+    d['res'] = d['win'] - inv / inv.groupby(d['レースID']).transform('sum')
+    d['騎手ID'] = d['騎手ID'].str.replace(r'\.0$', '', regex=True)
+    d = d.sort_values('日付')
+    g = d.groupby('騎手ID').agg(騎手=('騎手', 'last'), 残差=('res', 'sum'), 騎乗数=('res', 'size')).reset_index()
+    g['残差'] = (g['残差'] / (g['騎乗数'] + 100)).round(5)
+    g[['騎手', '騎手ID', '残差', '騎乗数']].sort_values('騎乗数', ascending=False).to_csv(OUT_JOCKEY, index=False)
+    print(f'jockey_power.csv: {len(g)}騎手')
+
+
 def main():
+    try:
+        build_jockey_power()
+    except Exception as e:  # 騎手の表が作れなくても前走フラグは作る
+        print(f'jockey_power.csv を作れなかった（スキップ）: {e}')
     df = load_races()
     df = pace_flags(df)  # ペースの平均・σは全期間で取る（直近だけだとコースごとの件数が足りない）
     df = bias_flags(df)

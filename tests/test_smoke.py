@@ -473,6 +473,32 @@ def test_prev_flags():
         os.unlink(f.name)
 
 
+def test_today_flags():
+    """🏇騎手強化（乗り替わりで残差が大きく上がる）と ⚖️軽量注意（平均より2kg以上軽い）。表示専用。"""
+    import tempfile
+    import pandas as pd
+    import src.race_flags as rf
+    with tempfile.NamedTemporaryFile('w', suffix='.csv', delete=False, encoding='utf-8') as f:
+        f.write('騎手,騎手ID,残差,騎乗数\nＣ．ルメ,5339,0.010,2000\n弱い騎手,9001,-0.008,1500\n普通騎手,9002,0.000,1500\n')
+    old = rf._JPATH
+    try:
+        rf._JPATH = f.name
+        rf._CACHE.clear()
+        df = pd.DataFrame({'騎手': ['Ｃ．ルメール', '普通騎手', 'Ｃ．ルメ', '弱い騎手'],
+                           '最新_騎手': ['弱い騎手', '弱い騎手', 'Ｃ．ルメ', 'nan'],
+                           '斤量': [57, 57, 57, 54], '前走フラグ': ['展開負け', '', '', ''], '前走メモ': ''})
+        out = rf.attach_today_flags(df)
+        assert out.loc[0, '前走フラグ'] == '展開負け|騎手強化', out   # 4文字で照合・+0.018
+        assert out.loc[1, '前走フラグ'] == '', '残差の差 +0.008 は閾値未満'
+        assert out.loc[2, '前走フラグ'] == '', '同じ騎手は乗り替わりではない'
+        assert out.loc[3, '前走フラグ'] == '軽量', '前走騎手不明でも軽量は付く（平均56.25より2.25軽い）'
+        assert [t[0] for t in rf.tags_of('騎手強化|軽量')] == ['🏇騎手強化', '⚖️軽量注意']
+    finally:
+        rf._JPATH = old
+        rf._CACHE.clear()
+        os.unlink(f.name)
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np
