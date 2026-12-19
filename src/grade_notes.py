@@ -156,9 +156,6 @@ def _horse_lines(df, i, row, nk, pace_key, danger):
         rest = _f(row.get('休養日数'))
         if rest and rest >= 60:
             t += f"（{int(rest)}日ぶり）"
-        pm = str(row.get('前走メモ', '') or '')
-        if pm and pm != 'nan':
-            t += f"。{pm}"
         L.append(('', t))
     elif _f(row.get('新馬フラグ')) == 1:
         L.append(('warn', '初出走'))
@@ -178,8 +175,11 @@ def _horse_lines(df, i, row, nk, pace_key, danger):
         else:
             sub.append(f"騎手 {j}（継続）")
     ca = _f(row.get('コース適性_着順パーセント'))
+    import pandas as pd
+    first = pd.to_numeric(df.get('コース初挑戦フラグ'), errors='coerce')
     if _f(row.get('コース初挑戦フラグ')) == 1:
-        sub.append('このコースは初めて')
+        if first is not None and first.mean() < 0.5:   # 2歳戦などで全員が初めてなら書かない
+            sub.append('このコースは初めて')
     elif ca is not None and abs(ca - 0.5) > 1e-9:
         if ca <= 0.3:
             sub.append('このコースで好走が多い')
