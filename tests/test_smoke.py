@@ -553,6 +553,36 @@ def test_danger_favorites():
     assert [x[3] for x in danger_favorites(df)] == ['AI9位', 'AI10位']
 
 
+def test_win5_plan():
+    """WIN5: ページの読み取り・点数上限の中で的中確率の積を最大にする買い目（表示専用）。"""
+    import numpy as np
+    import pandas as pd
+    from src.win5 import parse_win5_page, make_plan, build_win5, win5_html, _yen
+    html = ('<a href="?race_id=202606050610">a</a><a href="?race_id=202609050610">b</a><a href="?race_id=202607040611">c</a>'
+            '<a href="?race_id=202606050611">d</a><a href="?race_id=202609050611">e</a>'
+            '<p>先週までの キャリーオーバー 2億6716万3960円</p><p>対象レース 1レース 2レース 3レース 4レース 5レース レース '
+            '中山10R 北総S 阪神10R ベテルギウスS 中京11R コールドムーンS 中山11R ディセンバーS 阪神11R 朝日杯FS 勝ち馬 -</p>'
+            '<p>（締切 14:40）（締切 14:35）</p>')
+    info = parse_win5_page(html)
+    assert info['rids'][2] == '202607040611' and info['co'] == 267163960 and info['deadline'] == '14:35', info
+    assert info['races'][4] == '阪神11R 朝日杯FS'
+    assert _yen('3億4019万8740円') == 340198740
+    legs = [[(i + 1, f'h{i}', p, 1 / p, '') for i, p in enumerate(ps)] for ps in
+            ([0.5, 0.3, 0.2], [0.2] * 5, [0.4, 0.4, 0.2], [0.25] * 4, [0.6, 0.3, 0.1])]
+    for b in (16, 64, 256):
+        pl = make_plan(legs, b)
+        assert pl['points'] <= b and pl['points'] == np.prod([len(x) for x in pl['picks']])
+        want = np.prod([sum(r[2] for r in lg if r[0] in pk) for lg, pk in zip(legs, pl['picks'])])
+        assert abs(pl['prob'] - want) < 1e-9
+    assert make_plan(legs, 1)['points'] == 1
+    rl = [{'rid': r, 'df': pd.DataFrame({'馬番': [1, 2, 3], '馬名': list('abc'), '勝率(AI予測)': [0.5, 0.3, 0.2],
+                                         '単勝オッズ': [2.0, 3.5, 6.0], '印': ['◎', '〇', '▲']})} for r in info['rids']]
+    w = build_win5(info, rl)
+    assert w and len(w['plans']) == 3 and w['honmei_band'] == '堅い組'
+    assert 'WIN5' in win5_html(w)
+    assert build_win5(info, rl[:4]) is None, '5レース揃わなければ出さない'
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np

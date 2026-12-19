@@ -500,6 +500,7 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
             "topics":     topics_list or [],
             "reco":       reco or "",
             "date":       date_hf,
+            "rid":        str(r.get("id", "")),
         }
         if gemini_data:
             ritem["gemini_honmei"] = gemini_data.get("honmei", {})
@@ -522,9 +523,19 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
         return
 
     # src/reports.py のフォーマットで HTML / TXT 生成
-    html_bytes = generate_pdf_report(results_list, ev_threshold=1.5, all_memos=all_memos)
+    # WIN5 コーナー（表示専用・取れなければ無し）
+    win5 = None
+    try:
+        from src.win5 import fetch_win5_info, build_win5, win5_txt
+        win5 = build_win5(fetch_win5_info(date_str8), results_list)
+        logger.info(f"WIN5: {'あり' if win5 else '無し/対象レース未取得'}")
+    except Exception as _we:
+        logger.warning(f"WIN5 コーナーの作成をスキップ: {_we}")
+    html_bytes = generate_pdf_report(results_list, ev_threshold=1.5, all_memos=all_memos, win5=win5)
     full_html  = html_bytes.decode("utf-8") if html_bytes else ""
     full_txt   = generate_txt_report(results_list, ev_threshold=1.5, all_memos=all_memos)
+    if win5:
+        full_txt = win5_txt(win5) + "\n" + full_txt
 
     # Discord サマリーメッセージ（ファイルと一緒に投稿）
     gemini_note = "🤖 11R Gemini AIコメント付き" if GEMINI_API_KEY else ""

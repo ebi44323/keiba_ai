@@ -197,6 +197,7 @@ __FORMATION_ASSETS__
     </div>
   </header>
   <section id="summary" class="summary"></section>
+  __WIN5__
   <main id="main"></main>
   <div class="empty" id="empty" style="display:none">該当するレースがありません</div>
 </div>
@@ -381,7 +382,18 @@ def _prev_tags(flag_str):
         return []
 
 
-def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
+def _win5_section(win5) -> str:
+    if not win5:
+        return ''
+    try:
+        from src.win5 import win5_html
+        return win5_html(win5)
+    except Exception as e:
+        logger.warning(f'WIN5 コーナーの描画をスキップ: {e}')
+        return ''
+
+
+def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None):
     """
     朝刊予想をスマホ最適・オフライン自己完結HTML（bytes）で返す。
     - 外部通信ゼロ（インラインCSS/JS）→ ダウンロードすればオフラインで閲覧可
@@ -499,6 +511,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None):
             _FM_ASSETS = ''
         html = (_MORNING_TEMPLATE
                 .replace('__FORMATION_ASSETS__', _FM_ASSETS)
+                .replace('__WIN5__', _win5_section(win5))
                 .replace('__DATA__', json.dumps(races_data, ensure_ascii=False))
                 .replace('__DATE__', str(date_str)))
         return html.encode('utf-8')
