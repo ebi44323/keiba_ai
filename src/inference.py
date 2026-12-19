@@ -741,7 +741,11 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             TEMPERATURE = _base_T  # 旧bundleは従来挙動を厳守
         exp_scores    = np.exp((raw_scores - np.max(raw_scores)) / TEMPERATURE)
         softmax_probs = exp_scores / np.sum(exp_scores)
-        if calibrator is not None:
+        from src.config import WIN_SM_TEMPERATURE, sm_power_win
+        if WIN_SM_TEMPERATURE:
+            # 2026-12-19: 補正前スコアを温度だけで勝率に（段差なし・順位不変）。理由は src/config.py
+            win_probs = sm_power_win(softmax_probs)
+        elif calibrator is not None:
             try:
                 # 段差を補間した滑らかな較正（2026-10-10）。Isotonic のままだと近いスコアの馬が
                 # 同じ勝率に潰れ、◎と2番手が同値のレースが 7/24R あった。
@@ -911,15 +915,14 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 期待値 = 勝率×オッズ。EV優先で◎が入替わった後の◎の期待値を見る。
         # 期待値列は補正後の勝率ベース。ラベルの EV 条件は補正前の勝率で見る（Phase 2a）。
         top_ev = min(float(df_test.loc[0, '勝率(補正前)']) * float(df_test.loc[0, '単勝オッズ']), 50.0)
-        EV_KACHI = 2.0   # ◎EVがこの値以上なら勝率が高くなくても🔥勝負（オッズ妙味）
+        # EV_KACHI（◎EV≥2.0で勝負）は 2026-12-19 に廃止（旧規則はロールバック時のみ race_label 内で使う）
         # ── ラベル閾値（2026-08-29 再調整）──────────────────────────────────
         # 複勝率/勝率タイブレーク修正(2026-08-29)で◎の過信が是正され、◎勝率の上限が
         # 旧~32% → 新~24% に低下。旧基準(勝率≥25%/差≥10pt)は新スケールでは到達不能で
         # 「勝負が毎回0・回避だらけ」になっていたため新スケールへ再調整。予測/EV/◎選定は不変。
-        is_tekkan = (p1 >= 0.20 and score_diff >= 0.05)                            # 💎鉄板: ◎が明確に抜け
-        is_kachi  = (is_tekkan or (p1 >= 0.18 and score_diff >= 0.03)
-                     or (p1 >= 0.15 and p1 >= 1.35 * p2) or (top_ev >= EV_KACHI))  # 🔥勝負
-        is_haran  = (score_diff <= 0.02 and p1 < 0.14)                             # 🌪️拮抗(真に平坦で弱い)
+        # 2026-12-19: 規則は src/config.py: race_label()（勝率の付け方と一緒に4年分で引き直し・EV条件は廃止）
+        from src.config import race_label
+        _lab, is_tekkan, is_kachi, is_haran = race_label(p1, p2, top_ev, has_unraced)
         if is_kachi:
             race_grade = "🔥 勝負レース"
         elif has_unraced or is_haran:
@@ -932,7 +935,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             reco = f"🎯 【本命・単勝勝負】 ◎ {top1_umaban}番 の単勝。\n  🔗 馬単・3連単: {top1_umaban}着固定 → 相手: {himo_str}"
             if ana_str: reco += f"\n  💣 余裕があれば穴馬({ana_str}番)へのヒモ流しも推奨。"
         elif is_haran:
-            confidence_text = "🌪️ 【波乱レース】 上位の実力が拮抗の大混戦！ 穴馬からのヒモ荒れに警戒してください。"
+            confidence_text = "🌪️ 【波乱レース】 ◎の勝率が低く、決め手のない混戦です。穴馬からのヒモ荒れに警戒してください。"
             reco = f"⚠️ 【ボックス推奨】 上位陣 ({top1_umaban}・{himo_str}番) の馬連・3連複ボックス。"
             if ana_str: reco += f"\n  💣 大穴狙い: 穴馬({ana_str}番)を絡めたワイドや3連複が面白いです。"
         else:

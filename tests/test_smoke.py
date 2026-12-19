@@ -473,6 +473,31 @@ def test_prev_flags():
         os.unlink(f.name)
 
 
+def test_sm_power_win():
+    """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
+    import numpy as np
+    from src.config import sm_power_win, apply_post_temperature, WIN_SM_TEMPERATURE, race_label
+    sm = np.array([0.079, 0.077, 0.077, 0.077, 0.074, 0.6])
+    pre = sm_power_win(sm)
+    assert abs(pre.sum() - 1) < 1e-9
+    assert list(np.argsort(-pre)) == list(np.argsort(-sm)), '順位が変わった'
+    if WIN_SM_TEMPERATURE:
+        post = apply_post_temperature(pre)
+        want = sm ** (1 / WIN_SM_TEMPERATURE); want = want / want.sum()
+        assert np.allclose(post, want), '補正前→事後温度 が softmax^(1/T) にならない'
+        assert pre[0] > pre[1] > pre[4], '近いスコアが同じ勝率に潰れた'
+        assert race_label(0.30, 0.12)[0] == '勝負' and race_label(0.30, 0.12)[1], '鉄板'
+        assert race_label(0.30, 0.20)[0] == '勝負' and not race_label(0.30, 0.20)[1]
+        assert race_label(0.10, 0.09)[0] == '回避'
+        assert race_label(0.18, 0.17)[0] == '通常'
+        assert race_label(0.18, 0.17, unraced=True)[0] == '回避'
+        assert race_label(0.12, 0.05, top_ev=5.0)[0] == '回避', 'EV だけで勝負にしない'
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'inference.py'),
+               encoding='utf-8').read()
+    assert 'win_probs = sm_power_win(softmax_probs)' in src
+    assert 'race_label(p1, p2, top_ev, has_unraced)' in src
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

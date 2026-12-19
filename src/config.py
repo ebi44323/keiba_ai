@@ -136,6 +136,59 @@ def apply_post_temperature(probs, t=None):
     return q / q.sum()
 
 
+# ── 勝率の付け方（2026-12-19・v2026-12-19e）─────────────────────────────
+# 旧: softmax → 勝率キャリブレータ(Isotonic・段差を補間) → 事後温度0.65。
+#     補正の曲線に平らな所と急な所があり、近いスコアの馬が同じ勝率に潰れた
+#     （◎と2番手の差0.5pt未満が16.9%のレース・2026-12-19 中山8R は上位4頭が16.7%で並んだ）。
+# 新: 補正前スコア(softmax)をそのまま温度で尖らせる。勝率 ∝ softmax^(1/0.18)。
+#     4年分のウォークフォワード（10,237R・Tは前後半で別々に決めて反対側で評価: 0.174 / 0.187）:
+#       1着の logloss 2.202 → 2.128（市場 1.905）／◎は全レース同じ／差0.5pt未満 16.9% → 5.3%／
+#       ◎の予測と実際 今 14→21% … 29→36%（過小評価）→ 案 16→17% … 45→40%。
+# 2段の形は残す: 補正前 = softmax^(POST_TEMPERATURE/WIN_SM_TEMPERATURE)、そこへ事後温度を掛けると ^(1/0.18)。
+# None にすると旧方式（Isotonic）に戻る（ロールバック用・ラベルも旧規則に戻る）。
+WIN_SM_TEMPERATURE = 0.18
+
+# ラベル（補正前の勝率の尺度・4年分で引き直し 2026-12-19）。◎の 複勝回収 2024年まで / 2025年から:
+#   💎鉄板 p1≥0.25 かつ p1/p2≥2.0 : 勝率 51/46% ・複回 89/87%
+#   🔥勝負 p1≥0.25                : 勝率 43/39% ・複回 88/87%
+#   🟡通常                         : 勝率 27/25% ・複回 83/82%
+#   ⚠️回避 p1<0.13 か未出走混在    : 勝率 16/16% ・複回 75/77%
+# 旧規則の「◎EV≥2.0 なら勝負」は外した（その◎は勝率 4/3%・複回 63/64%＝人気薄の◎を勝負にしていた）。
+# 旧ラベルは 勝負 82% / 通常 83% / 回避 83% で分かれていなかった。
+LABEL_KACHI_P1 = 0.25
+LABEL_TEKKAN_RATIO = 2.0
+LABEL_KAIHI_P1 = 0.13
+
+
+def sm_power_win(softmax_probs, t=None):
+    """補正前の勝率: softmax^(POST_TEMPERATURE/t) を合計1に（順位は不変）。事後温度を掛けると softmax^(1/t)。"""
+    import numpy as np
+    t = WIN_SM_TEMPERATURE if t is None else float(t)
+    p = np.clip(np.asarray(softmax_probs, dtype=float), 1e-12, None)
+    lp = np.log(p) * (POST_TEMPERATURE / t)
+    q = np.exp(lp - lp.max())
+    return q / q.sum()
+
+
+def race_label(p1, p2, top_ev=0.0, unraced=False):
+    """(ラベル, 鉄板, 勝負, 回避の混戦) を返す。p1/p2 は補正前の勝率の ◎ と2番手。
+
+    inference.py と calibration_report.py の共通の規則。WIN_SM_TEMPERATURE が None なら旧規則。"""
+    p1 = float(p1); p2 = float(p2)
+    if WIN_SM_TEMPERATURE:
+        tekkan = p1 >= LABEL_KACHI_P1 and p1 >= LABEL_TEKKAN_RATIO * max(p2, 1e-9)
+        kachi = p1 >= LABEL_KACHI_P1
+        haran = p1 < LABEL_KAIHI_P1
+    else:   # 旧規則（2026-08-29）
+        diff = p1 - p2
+        tekkan = p1 >= 0.20 and diff >= 0.05
+        kachi = (tekkan or (p1 >= 0.18 and diff >= 0.03)
+                 or (p1 >= 0.15 and p1 >= 1.35 * p2) or float(top_ev) >= 2.0)
+        haran = diff <= 0.02 and p1 < 0.14
+    label = '勝負' if kachi else ('回避' if (unraced or haran) else '通常')
+    return label, bool(tekkan), bool(kachi), bool(haran)
+
+
 def smooth_isotonic_predict(calibrator, x):
     """IsotonicRegression の段差を補間して滑らかにした予測（2026-10-10）。
 

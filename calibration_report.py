@@ -241,11 +241,10 @@ def _race_decision(g: pd.DataFrame, pcol: str, unraced: bool = False) -> dict:
     diff = p1 - p2
     ev = p * np.nan_to_num(odds, nan=10.0)
     top_ev = min(float(ev[top]), 50.0)
-    tekkan = p1 >= 0.20 and diff >= 0.05
-    kachi_prob = tekkan or (p1 >= 0.18 and diff >= 0.03) or (p1 >= 0.15 and p1 >= 1.35 * p2)
-    kachi = kachi_prob or top_ev >= EV_KACHI
-    haran = diff <= 0.02 and p1 < 0.14
-    label = "勝負" if kachi else ("回避" if (unraced or haran) else "通常")
+    # 規則は inference.py と共通の src/config.py: race_label()（2026-12-19）
+    from src.config import race_label
+    label, tekkan, kachi, haran = race_label(p1, p2, top_ev, unraced)
+    _, _, kachi_prob, _ = race_label(p1, p2, 0.0, unraced)
     # 超狙い馬（上位5頭×EV>=1.5）/ 穴馬（6位以下×EV>=1.5）: res_df の並び＝order
     ranks = np.empty(n, dtype=int)
     ranks[order] = np.arange(n)

@@ -64,7 +64,7 @@ jobs:
           DISCORD_REVIEW_WEBHOOK_URL: ${{ secrets.DISCORD_REVIEW_WEBHOOK_URL }}
         run: |
           DAYS="${{ github.event.inputs.days || '120' }}"
-          SINCE="${{ github.event.inputs.since || '2026-10-10' }}"
+          SINCE="${{ github.event.inputs.since || '2026-12-20' }}"  # 2026-12-20〜 勝率の付け方を変更（それ以前と尺度が違う）
           ARGS="--days $DAYS --since $SINCE --save-csv calibration_data.csv"
           SIM_T="${{ github.event.inputs.sim_t }}"
           if [ -n "$SIM_T" ]; then
