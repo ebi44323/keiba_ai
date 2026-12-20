@@ -18,6 +18,9 @@ TAGS = {
     '展開負け強': ('🌀展開負け強', 'g'),
     '展開負け': ('🌀展開負け', 'g'),
     '馬場負け': ('🌀馬場負け', 'g'),
+    # 前走10着以下・勝ち馬から1.0秒以内。今走が芝のときだけ付ける（ダートは効かない）。
+    # 同じオッズ・頭数より複回 +11（上位5本除く）・毎年プラス・100未満（docs/late_money_2026-12-20.md）
+    '着順負け': ('📏着順ほど負けてない', 'g'),
     # 不利・出遅れは「起きた事実」として中立色。次走で買い材料になる裏付けは無い
     # （2026-12-19 途中集計: 被害馬の次走 複回61%・全体74%。市場はむしろ許しすぎ。docs/fuzai_2026-12-19.md）
     '被害': ('🚧前走不利', 'n'),
@@ -70,8 +73,12 @@ def attach_prev_flags(df: pd.DataFrame) -> pd.DataFrame:
         fl = [f for f in _ORDER if f in str(r['フラグ']).split('|')]
         if '展開負け強' in fl and '展開負け' in fl:
             fl.remove('展開負け')
+        memo = str(r['内容'])
+        if '着順負け' in fl and str(df.at[idx, '芝/ダート'] if '芝/ダート' in df.columns else '') != '芝':
+            fl.remove('着順負け')   # 芝だけ（ダートは同じ型でも効かない）
+            memo = ' / '.join(m for m in memo.split(' / ') if '勝ち馬から' not in m)
         df.at[idx, '前走フラグ'] = '|'.join(fl)
-        df.at[idx, '前走メモ'] = str(r['内容'])
+        df.at[idx, '前走メモ'] = memo
     return df
 
 

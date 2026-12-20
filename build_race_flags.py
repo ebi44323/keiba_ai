@@ -36,7 +36,7 @@ OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コ�
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
-       '着順パーセント', '通過', '前半ペース値']
+       '着順パーセント', '通過', '前半ペース値', 'タイム差']
 
 
 def load_races() -> pd.DataFrame:
@@ -47,7 +47,7 @@ def load_races() -> pd.DataFrame:
     df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
     df['レースID'] = df['レースID'].str.replace(r'\.0$', '', regex=True)
     df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
-    for c in ['距離', '馬番', '着順', '出走頭数', '着順パーセント', '前半ペース値']:
+    for c in ['距離', '馬番', '着順', '出走頭数', '着順パーセント', '前半ペース値', 'タイム差']:
         df[c] = pd.to_numeric(df[c], errors='coerce')
     return df
 
@@ -109,6 +109,25 @@ def bias_flags(df: pd.DataFrame) -> pd.DataFrame:
     df['flag_bias'] = np.where(hit, '馬場負け', '')
     df['note_bias'] = [f'差し有利の馬場で先行して{int(c)}着' if h and pd.notna(c) else ''
                        for h, c in zip(hit, df['着順'])]
+    return df
+
+
+MARGIN_RANK = 10     # 着順負け: 10着以下
+MARGIN_SEC = 1.0     # かつ 勝ち馬から1.0秒以内
+
+
+def margin_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """着順は大敗でもタイムは負けていない馬（2026-12-20）。
+
+    前走10着以下・勝ち馬から1.0秒以内 → 次走が**芝**なら、同じ単勝オッズ・同じ頭数の馬より複回 +11（上位5本除く）・
+    2022〜2026 毎年プラス（+8〜+27・5,366頭・複回87% vs 見込み71%）。3着内率の上積みは +1pt と小さく、人気薄がときどき来る形。
+    ダートは −8 で効かない → 芝かどうかは今走で決まるので、付け外しは src/race_flags.py: attach_prev_flags で行う。
+    市場（締切前の売れ方）は前走の着順を見て買う（12/19 の朝→確定で t=−3.4）。docs/late_money_2026-12-20.md
+    """
+    hit = (df['着順'] >= MARGIN_RANK) & (df['タイム差'] <= MARGIN_SEC) & (df['芝/ダート'] != '障害')
+    df['flag_margin'] = np.where(hit, '着順負け', '')
+    df['note_margin'] = [f'{int(c)}着だが勝ち馬から{t:.1f}秒差' if h else ''
+                         for h, c, t in zip(hit, df['着順'], df['タイム差'])]
     return df
 
 
@@ -235,6 +254,7 @@ def main():
     df = load_races()
     df = pace_flags(df)  # ペースの平均・σは全期間で取る（直近だけだとコースごとの件数が足りない）
     df = bias_flags(df)
+    df = margin_flags(df)
     df = df[df['日付'] >= df['日付'].max() - pd.Timedelta(days=KEEP_DAYS)].copy()
     df['flag_jra'], df['note_jra'] = '', ''
     if os.path.exists(JRA):
@@ -253,6 +273,8 @@ def main():
         return [sep.join([x for x in (p, q) if x]) for p, q in zip(a, b)]
     df['flag_pace'] = join(df['flag_pace'], df['flag_bias'], '|')
     df['note_pace'] = join(df['note_pace'], df['note_bias'], ' / ')
+    df['flag_pace'] = join(df['flag_pace'], df['flag_margin'], '|')
+    df['note_pace'] = join(df['note_pace'], df['note_margin'], ' / ')
     df['フラグ'] = join(df['flag_pace'], df['flag_jra'], '|')
     df['note_jra'] = [_jra_note(f, n) for f, n in zip(df['flag_jra'], df['note_jra'])]
     df['内容'] = join(df['note_pace'], df['note_jra'], ' / ')
