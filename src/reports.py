@@ -221,6 +221,7 @@ __FORMATION_ASSETS__
 </div>
 <footer>
   複勝率＝キャリブレーション済み（勝率＜複勝率を保証）。AI勝率バーは頭内相対。数値は参考情報で的中を保証しません。<br>
+  👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
   keiba-ebye — オフライン表示OK / スマホ最適
 </footer>
 <script>
@@ -281,7 +282,7 @@ function build(){
     const rows=rc.horses.map(function(h,i){
       const place=h.p, barW=Math.max(4,Math.min(100,h.w/mw*100));
       const evHot=h.ev>=1.5, danger=isDanger(rc,h);
-      const tags=(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.ana?'<span class="tag">🎯D</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'')
+      const tags=(h.ume?'<span class="tag">👁うちの目 ×'+h.ume.toFixed(2)+'</span>':'')+(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.ana?'<span class="tag">🎯D</span>':'')+(h.memo?'<span class="tag">📝メモ</span>':'')
         +(h.pf||[]).map(function(t){return '<span class="tag'+(t[1]=='w'?' d':(t[1]=='n'?' n':''))+'">'+t[0]+'</span>';}).join('');
       return '<div class="hrow '+(i>=5?'extra':'')+'">'
         +'<div class="mk">'+(h.mk||'<span style="visibility:hidden">•</span>')+'</div>'
@@ -480,6 +481,9 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                     'fev': round(float(row.get('複勝期待値', 0) or 0), 2),
                     'ana': 1 if (has_ana and str(row.get('穴馬マーク', '')) == '🎯') else 0,
                     'bomb': 1 if str(row.get('穴馬', '') or '') == '💣' else 0,
+                    # 👁うちの目（src/ume.py・表示専用）: 市場の勝率を見直した倍率。印が無い馬は 0
+                    'ume': (round(float(row.get('うちの目倍率') or 0), 2)
+                            if str(row.get('うちの目', '') or '') == '👁' else 0),
                     'memo': 1 if has_memo else 0,
                     # 前走で何があったか（表示専用・src/race_flags.py）
                     'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
@@ -626,6 +630,8 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
                 ev_str = f"{ev:4.2f}"
                 fev_str = f"{fev:4.2f}"
                 mark = " ★" if ev >= ev_threshold else ""
+                if str(row.get("うちの目", "") or "") == "👁":
+                    mark += " 👁"
                 if has_ana:
                     ana = (str(row.get("穴馬", "") or "").replace("nan", "")
                            + str(row.get("穴馬マーク", "") or "").replace("nan", ""))
@@ -641,6 +647,8 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
         sep = "-" * (60 if has_ana else 56)
         out.append(sep)
         out.append("★ = 期待値" + str(ev_threshold) + "以上の注目馬" + ("  💣 = 穴馬(6番人気以下×AI上位5頭)  🎯 = モデルD" if has_ana else ""))
+        if "うちの目" in r["df"].columns and (r["df"]["うちの目"] == "👁").any():
+            out.append("👁 = うちの目（単勝1〜5倍で市場の勝率をAIが1.15倍以上に見直した馬・朝のオッズで判定）")
         out.append("")
 
         # AIアナリスト（Gemini）コメント
