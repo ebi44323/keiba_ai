@@ -4,6 +4,16 @@ import logging
 logger = logging.getLogger('keiba_ebye')
 
 
+
+def _baba_of(r) -> str:
+    """予想に使った馬場（res_df の '馬場'）。2026-12-20 から朝刊の見出しに出す。"""
+    try:
+        df = r.get('df')
+        v = str(df['馬場'].iloc[0]) if df is not None and '馬場' in df.columns and len(df) else ''
+        return v if v in ('良', '稍重', '重', '不良') else ''
+    except Exception:
+        return ''
+
 def _build_gemini_html(r: dict) -> str:
     """GeminiアナリストコメントがあればHTML断片を返す。なければ空文字。（旧txt/後方互換用）"""
     h = r.get('gemini_honmei', {})
@@ -293,7 +303,7 @@ function build(){
       +((g.a&&g.a.c)?('<div class="gcard"><b>💣 穴党</b> '+g.a.c+(g.a.b?('<div class="gbet">🎰 '+g.a.b+'</div>'):'')+'</div>'):'')
       +'</div>'):'';
     const extra=rc.horses.length>5;
-    const distLine=(rc.track||'')+(rc.dist?rc.dist+'m':'');
+    const distLine=(rc.track||'')+(rc.dist?rc.dist+'m':'')+(rc.baba?' '+rc.baba:'');
     card.innerHTML=
       '<div class="chead"><span class="venue">'+rc.v+'</span><span class="rno num">'+rc.r+'R</span>'
       +(rc.gd?('<span class="gd" style="background:'+rc.gc+'">'+rc.gd+'</span>'):'')
@@ -539,7 +549,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 'gx': gx,
                 'v': r.get('place', ''), 'r': r.get('num', ''),
                 't': r.get('time', '') or '', 'title': r.get('title', '') or '',
-                'track': r.get('track', '') or '', 'dist': dist_s,
+                'track': r.get('track', '') or '', 'dist': dist_s, 'baba': _baba_of(r),
                 'conf': _race_confidence_category(r.get('confidence', '')),
                 'pace': (r.get('pace', '') or '').replace('**', ''),
                 'reason': _race_reason(r.get('topics', [])),
@@ -585,7 +595,8 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
         pace  = r.get("pace", "")
 
         out.append("=" * 44)
-        out.append(f"■ {place} {num}R  {track}{dist}m")
+        _bb = _baba_of(r)
+        out.append(f"■ {place} {num}R  {track}{dist}m" + (f" {_bb}" if _bb else ""))
         if conf: out.append(conf)
         out.append("=" * 44)
 
