@@ -158,7 +158,8 @@ def build_jockey_power() -> None:
     d = d[d.groupby('レースID')['win'].transform('sum') == 1]
     inv = 1 / d['単勝']
     d['res'] = d['win'] - inv / inv.groupby(d['レースID']).transform('sum')
-    d['騎手ID'] = d['騎手ID'].str.replace(r'\.0$', '', regex=True)
+    # ID は '1091' と '01091' の2つの書き方が混ざっている（2026-12-20 発覚: 1人が2行に割れ、騎乗の一部しか数えていなかった）
+    d['騎手ID'] = d['騎手ID'].str.replace(r'\.0$', '', regex=True).str.zfill(5)
     d = d.sort_values('日付')
     g = d.groupby('騎手ID').agg(騎手=('騎手', 'last'), 残差=('res', 'sum'), 騎乗数=('res', 'size')).reset_index()
     g['残差'] = (g['残差'] / (g['騎乗数'] + 100)).round(5)
