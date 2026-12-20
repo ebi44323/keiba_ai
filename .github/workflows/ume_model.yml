@@ -1,0 +1,27 @@
+name: うちの目モデル（手動）
+
+# 👁うちの目のモデルを作って HF Hub の ume_model.pkl に置く（表示専用・src/ume.py）。
+# 定期の作り直しは weekly_update.yml の最後。初回と、急ぎで作り直すときにここから手動で回す。
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存
+        run: |
+          pip install --quiet \
+            lightgbm==4.6.0 scikit-learn==1.8.0 pandas==2.3.3 numpy==2.4.2 \
+            requests==2.32.5 beautifulsoup4==4.14.3 \
+            pytz==2026.1 huggingface_hub==1.7.2 joblib==1.5.3 streamlit==1.60.0
+      - name: 学習して HF Hub に置く
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: python build_ume_model.py

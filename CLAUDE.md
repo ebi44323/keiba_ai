@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-20d`
+- 現在: `v2026-12-20e`
 
 ---
 
@@ -31,6 +31,7 @@ auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord。auto_predict.yml の 16:45 の回が呼ぶ）
+build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
 build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv を作る（weekly_update.yml・表示専用）
 
 src/
@@ -49,6 +50,7 @@ src/
   race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
   grade_notes.py           朝刊の重賞ガイド（G1〜G3 のカードだけ・展開/上位5頭/過去の回/見どころ。表示専用）
   nankan.py                南関東 10〜12R の出馬表・単勝オッズ（nar.netkeiba.com）と目安勝率（AI 不使用）
+  ume.py                   👁うちの目（市場の勝率からのずれだけ学ぶモデルで、1〜5倍の馬を1.15倍以上に見直したら印。表示専用）
   win5.py                  朝刊の WIN5 コーナー（対象5レース・繰越・AI勝率で点数別の買い目。表示専用）
 
 .github/workflows/
@@ -368,6 +370,16 @@ git push origin main
 ---
 
 ## 現在の状況（2026-12-20 時点）★最新
+
+### ★👁うちの目（v2026-12-20e・表示専用・直前予想と Discord の直前投稿）
+- `src/ume.py`。市場の勝率（単勝オッズを正規化）を init_score にした二値 LightGBM が「市場からのずれ」だけを学ぶ。
+  特徴量は本番と同じ（母系・母父系・父系は過学習するので外す・TE は ume 自身の表）。**単勝1〜5倍で市場の勝率を1.15倍以上に見直した馬に 👁**。
+- 4年ウォークフォワード（確定オッズ）: 市場より logloss が良い折り 5/6。👁 の型は単回92〜95・複回94（1〜5倍の全体は 79/86）。1日3〜4頭。100 は超えない。
+  `docs/ume_model_2026-12-20.md`。発端は「AIの寄与を分けると 血統・体と日程は市場の上・着順の安定感は市場の後追い」（同 doc）。
+- ⚠️ 単勝オッズを入力に使う（人気を予想に入れない方針の**表示専用の例外**・ユーザー判断）。勝率・◎・EV・ラベルには使わない。
+  オッズが古い（取得6割未満）ときとオッズが取れていない馬には出さない。朝のオッズでは未検証なので朝刊には出していない。
+- モデルは HF Hub `ume_model.pkl`（`build_ume_model.py`・毎週 weekly_update.yml・手動は ume_model.yml）。無ければ 👁 は出ないだけ。
+- アプリの表に `うちの目` 列、`ai_race_history.csv` に `うちの目` / `うちの目倍率`（振り返り時点のオッズで判定し直した値）を記録。
 
 ### ★📏着順ほど負けてない（v2026-12-20c・表示専用・芝だけ）
 - 前走10着以下・勝ち馬から1.0秒以内の馬が**芝**に出るとき、朝刊の行にタグ（`build_race_flags.py: margin_flags` → race_flags.csv の `着順負け`。今走が芝でなければ `attach_prev_flags` が外す）。

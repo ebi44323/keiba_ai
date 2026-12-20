@@ -720,5 +720,43 @@ def _run_all():
     return failed
 
 
+def test_ume():
+    """👁うちの目: 市場の勝率からのずれだけを学ぶ。表示専用・オッズが無い/古いときは出さない。"""
+    import numpy as np
+    import pandas as pd
+    from src import ume
+    rng = np.random.default_rng(0)
+    rows = []
+    for k in range(400):
+        n = 10
+        odds = np.round(rng.uniform(1.5, 60, n), 1)
+        win = rng.choice(n, p=(1 / odds) / (1 / odds).sum())
+        for i in range(n):
+            rows.append({'レースID': f'2025{k:08d}', '日付': pd.Timestamp('2025-01-01') + pd.Timedelta(days=k),
+                         '馬番': i + 1, '単勝': odds[i], '着順': 1 if i == win else 2 + i,
+                         '騎手': f'J{i}', '調教師': 'T', '父': 'S', '母父': 'M', '競馬場': '中山', '芝/ダート': '芝',
+                         '休養日数': rng.integers(14, 200), '年齢': 3})
+    df = pd.DataFrame(rows)
+    art = ume.train(df, valid_days=60, max_rounds=30)
+    assert art['n_iter'] >= 20 and '母系' not in art['feats'] and '休養日数' in art['feats']
+    race = df[df['レースID'] == df['レースID'].iloc[0]].copy().rename(columns={'単勝': '単勝オッズ'})
+    race['オッズ取得'] = True
+    out = ume.attach_ume(race, art=art)
+    r = out['うちの目倍率']
+    assert r.notna().all() and abs((r * ume.market_prob(race["単勝オッズ"])).sum() - 1) < 1e-2, r
+    hit = (r >= ume.RATIO_TH) & race['単勝オッズ'].between(ume.ODDS_LO, ume.ODDS_HI)
+    assert (out['うちの目'] == '👁').equals(hit)
+    assert (ume.attach_ume(race, art=art, odds_stale=True)['うちの目'] == '').all()
+    race2 = race.copy(); race2.loc[race2.index[0], 'オッズ取得'] = False
+    o2 = ume.attach_ume(race2, art=art)
+    assert pd.isna(o2['うちの目倍率'].iloc[0]) and o2['うちの目'].iloc[0] == ''
+    ume._CACHE['art'] = None   # モデルが無いときは列だけ足して何もしない
+    try:
+        o3 = ume.attach_ume(race)
+        assert (o3['うちの目'] == '').all() and o3['うちの目倍率'].isna().all()
+    finally:
+        ume._CACHE.clear()
+
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

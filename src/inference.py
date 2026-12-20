@@ -907,6 +907,12 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             df_test = attach_today_flags(df_test)   # 🏇騎手強化・⚖️軽量注意・🏅腕で人気薄・🚚関東馬の西遠征（表示専用）
         except Exception as _rfe:
             logger.warning(f'前走フラグの付与をスキップ: {_rfe}')
+        # 👁うちの目（2026-12-20・表示専用）: 市場の勝率を1.15倍以上に見直した単勝1〜5倍の馬。勝率・◎・EVには使わない
+        try:
+            from src.ume import attach_ume
+            df_test = attach_ume(df_test, odds_stale=odds_stale)
+        except Exception as _ue:
+            logger.warning(f'うちの目をスキップ: {_ue}')
         ana_horse_nums = []; topics_list = []
         for _, row in ana_order(df_test, _ana_m).iterrows():
             topics_list.append(f"📌 {row['馬名']}（人気薄だがAI上位・{row.get('脚質カテゴリ', '')}）")

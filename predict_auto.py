@@ -64,6 +64,23 @@ def load_bundle():
     return bundle
 
 
+def _ume_lines(res_df) -> list:
+    """👁うちの目（表示専用・src/ume.py）。上位7頭の外にいても名前を出す。"""
+    if res_df is None or 'うちの目' not in res_df.columns:
+        return []
+    out = []
+    for _, row in res_df[res_df['うちの目'] == '👁'].iterrows():
+        try:
+            out.append(f"👁 **{int(float(row['馬番']))}番 {row.get('馬名', '')}**"
+                       f"（{float(row['単勝オッズ']):.1f}倍・市場の勝率の{float(row['うちの目倍率']):.2f}倍）")
+        except Exception:
+            continue
+    if out:
+        out.append("-# 👁 = 単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬"
+                   "（表示専用・4年分で単回92〜95%・複回94%。100%は超えない）")
+    return out
+
+
 def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
                           race_info: dict) -> bool:
     """予想結果を Discord Webhook に直接送信する（GitHub Actions 用）"""
@@ -95,13 +112,15 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
             wp   = float(row.get('勝率(AI予測)', 0)) * 100
             ev   = float(row.get('期待値', 0) or 0)
             ev_mark = " ★" if ev >= 1.5 else ""
+            ume = " 👁" if str(row.get('うちの目', '') or '') == '👁' else ""
             lines.append(
-                f"{imp:<3} {num_:>3} {name:<12} {odds:>5.1f}倍 {wp:>5.1f}% {ev:>4.2f}{ev_mark}"
+                f"{imp:<3} {num_:>3} {name:<12} {odds:>5.1f}倍 {wp:>5.1f}% {ev:>4.2f}{ev_mark}{ume}"
             )
         except Exception:
             continue
     lines.append("```")
     lines.append("★ = 期待値1.5以上の注目馬")
+    lines.extend(_ume_lines(res_df))
     lines.append("")
 
     if topics:

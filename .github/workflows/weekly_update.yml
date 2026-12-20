@@ -110,3 +110,12 @@ jobs:
             lightgbm==4.6.0 scikit-learn==1.8.0 pandas==2.3.3 numpy==2.4.2 \
             pytz==2026.1 huggingface_hub==1.7.2 joblib==1.5.3 streamlit==1.60.0
           python build_horse_tables.py
+
+      # ★2026-12-20: 👁うちの目（表示専用・src/ume.py）。市場の勝率からのずれだけを学ぶモデルを最新データで作り直す。
+      #   失敗しても予想は変わらない（👁 が前のモデルのまま／出ないだけ）。
+      - name: うちの目モデルを作り直して HF Hub に置く（表示専用）
+        continue-on-error: true
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: python build_ume_model.py
