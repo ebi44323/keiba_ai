@@ -30,7 +30,7 @@ import sqlite3
 
 # src パッケージを import できるようにプロジェクトルートを path に追加
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from src.config import PLACE_DICT, VENUE_MAWARI, VENUE_CHIKEI, get_headers, safe_sleep, http_get
+from src.config import PLACE_DICT, VENUE_MAWARI, VENUE_CHIKEI, get_headers, safe_sleep, http_get, parse_baba_tenki
 
 # ================================================================
 # 設定
@@ -261,9 +261,8 @@ def _race_meta(soup, rid, ttype_hint=None):
             baba = m.group(1)
             break
     if baba is None and rd01 is not None:
-        it = rd01.find('span', class_='Item04')
-        if it is not None:
-            baba = _BABA_FULL.get(it.get_text(strip=True).replace('馬場:', ''))
+        # 芝は Item03・ダートは Item04（2026-12-20: Item04 しか見ておらず芝が読めていなかった）
+        baba = parse_baba_tenki(rd01, ttype)[0]
 
     # レース名: 中身のある h1（db は先頭に空の h1 がある）
     h1 = None

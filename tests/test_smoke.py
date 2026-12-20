@@ -678,6 +678,21 @@ def test_nankan():
     assert umatan(hs)[0][1:] == (1, 2)
 
 
+def test_parse_baba_tenki():
+    """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
+    from bs4 import BeautifulSoup
+    from src.config import parse_baba_tenki
+    def box(h):
+        return BeautifulSoup('<div class="RaceData01">' + h + '</div>', 'html.parser').div
+    shiba = box('15:20発走 /<span> 芝1800m</span> 右 / <span>予報</span><span class="Icon_Weather02 Icon_W04" aria-label="雨" title="雨"></span><span class="Item03"> 稍</span>')
+    dirt = box('09:50発走 /<span> ダ1200m</span> 右 / <span class="Icon_Weather02" title="曇"></span><span class="Item04"> 重</span>')
+    old = box('10:00発走 / ダ1200m (右) / 天候:晴 / 馬場:不良')
+    assert parse_baba_tenki(shiba, '芝') == ('稍重', '雨')
+    assert parse_baba_tenki(dirt, 'ダート') == ('重', '曇')
+    assert parse_baba_tenki(old, 'ダート') == ('不良', '晴')
+    assert parse_baba_tenki(box('10:00発走 / 芝1200m'), '芝') == (None, None)
+
+
 def _run_all():
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

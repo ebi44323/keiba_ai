@@ -7,7 +7,7 @@ import re
 import datetime
 import logging
 import traceback
-from src.config import http_get, smooth_isotonic_predict
+from src.config import http_get, smooth_isotonic_predict, parse_baba_tenki
 from src.utils import get_headers, resolve_name, VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class
 from src.scraper import fetch_horse_last_race, fetch_oikiri_data, fetch_past_races
 from src.gemini_utils import score_oikiri_comments, check_gemini_available
@@ -125,10 +125,11 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
     _race_data02 = soup.find('div', class_='RaceData02')
     _race_data02_text = _race_data02.get_text(' ', strip=True) if _race_data02 else ''
     race_class_text = _race_name_text + ' ' + _race_data02_text + ' ' + race_text
-    baba_match = re.search(r'馬場:([良稍重不良]+)', race_text)
-    todays_baba = baba_match.group(1) if baba_match else '良'
     tdm = re.search(r'(芝|ダ|障|障害).*?(\d+)m', race_text)
     track_type = "芝" if tdm and tdm.group(1)=="芝" else "ダート" if tdm and "ダ" in tdm.group(1) else "障害"
+    # 2026-12-20: 出馬表は「馬場:重」ではなく略記の span だけ（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった
+    _baba_p, _tenki_p = parse_baba_tenki(race_data_box, track_type)
+    todays_baba = _baba_p or '良'
     # ── 馬場手動上書き（サイドバーからの設定が優先）──────────────────
     # place を先に導出（競馬場別override判定に使用）
     place = {'01':'札幌','02':'函館','03':'福島','04':'新潟','05':'東京','06':'中山','07':'中京','08':'京都','09':'阪神','10':'小倉'}.get(str(race_id)[4:6], '東京')
@@ -145,8 +146,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             todays_baba = baba_override[track_type]
             logger.info(f'馬場手動上書き（全会場）: {track_type} → {todays_baba}')
     distance = float(tdm.group(2)) if tdm else 1600.0
-    weather_m = re.search(r'天候:([晴曇雨小雪]+)', race_text)
-    todays_tenki = weather_m.group(1) if weather_m else '晴'
+    todays_tenki = _tenki_p or '晴'
 
     table = soup.select_one('.Shutuba_Table') or soup.select_one('.RaceTable01') or soup.select_one('.race_table_01') or soup.select_one('#All_Result_Table')
     if not table: return None,None,None,None,None,None,None,None,["❌ 出走馬の一覧表が見つかりません。"]

@@ -26,6 +26,45 @@ VENUE_CHIKEI = {
 }
 
 TRACK_CONDITION_MAP = {'良': 0, '稍重': 1, '重': 2, '不良': 3}
+BABA_FULL = {'良': '良', '稍': '稍重', '稍重': '稍重', '重': '重', '不': '不良', '不良': '不良'}
+
+
+def parse_baba_tenki(box, track_type: str = ''):
+    """race.netkeiba の RaceData01（BeautifulSoup の要素）から (馬場, 天候) を読む。読めなければ None。
+
+    2026-12-20: 出馬表・結果ページは「馬場:重」ではなく <span class="Item03"> 稍</span>（芝）/
+    <span class="Item04"> 重</span>（ダート）と略記だけで書く。天候もアイコンの title（予報の「雨」など）だけ。
+    旧書式（"馬場:重" "天候:晴" "芝 : 良"）も読む。"""
+    import re
+    if box is None:
+        return None, None
+    txt = re.sub(r'\s+', ' ', box.get_text(' '))
+    baba = tenki = None
+    key = 'ダート' if track_type == 'ダート' else '芝'
+    for pat in (rf'{key}\s*[:：]\s*(良|稍重|重|不良)', r'馬場\s*[:：]\s*(良|稍重|重|不良|稍|不)'):
+        m = re.search(pat, txt)
+        if m:
+            baba = BABA_FULL.get(m.group(1))
+            break
+    if baba is None:
+        order = ('Item04', 'Item03') if track_type == 'ダート' else ('Item03', 'Item04')
+        for cls in order:
+            it = box.find('span', class_=cls)
+            if it is not None:
+                v = BABA_FULL.get(it.get_text(strip=True).replace('馬場:', '').replace('馬場', '').strip())
+                if v:
+                    baba = v
+                    break
+    m = re.search(r'天候\s*[:：]\s*(小雨|小雪|晴|曇|雨|雪)', txt)
+    if m:
+        tenki = m.group(1)
+    else:
+        ic = box.find('span', class_=re.compile(r'Icon_Weather'))
+        if ic is not None:
+            t = (ic.get('title') or ic.get('aria-label') or '').strip()
+            if t in ('晴', '曇', '雨', '小雨', '雪', '小雪'):
+                tenki = t
+    return baba, tenki
 
 _UA_LIST = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
