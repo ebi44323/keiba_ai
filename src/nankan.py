@@ -7,6 +7,10 @@ JRA の朝刊とは別。AI は使わない（南関東の馬ごとの過去走�
 それ以外（場・枠・距離・馬場・騎手・馬体重など）は市場に入っている（docs/nankan_2026-12-19.md）。
 100% を超える条件は無いので、あくまで楽しむための目安。
 
+表示だけのタグ（目安勝率には入れない・馬柱ページから前走の場を読む。docs/nankan_transfer_2026-12-20.md）:
+  - 🐎門別から転入初戦: 前走が門別。同じオッズ・頭数の馬より3着内 +3pt（前後半とも）・組み合わせの回収 +10pt
+  - 🔻JRA転入で凡走: JRA→南関の1〜2戦目で前走4着以下。3着内 −5pt・複回 −20（毎年）・組み合わせ −12pt
+
 取得元は nar.netkeiba.com（レース一覧・出馬表・単勝オッズ API）。
 """
 import re
@@ -20,6 +24,8 @@ F_JRA = 1.3
 F_OLD = 0.8
 
 _BASE = 'https://nar.netkeiba.com'
+JRA_PLACES = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
+NANKAN_PLACES = set(NANKAN.values())
 
 
 def _get(url, retries=2):
@@ -86,6 +92,45 @@ def parse_shutuba(html: str) -> dict:
     return info
 
 
+def parse_past(html: str) -> dict:
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順), ...]}（新しい順・最大5走）。"""
+    out = {}
+    for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
+        um = None
+        for c, v in re.findall(r'<td class="([^"]*)"[^>]*>(.*?)</td>', row, re.S):
+            if c == 'Waku':
+                t = re.sub(r'\D', '', _txt(v))
+                um = int(t) if t else None
+        if not um:
+            continue
+        runs = []
+        for p in re.findall(r'<td class="Past[^"]*"[^>]*>(.*?)</td>', row, re.S)[:5]:
+            m = re.search(r'class="Data01">\s*<span>[\d.]+&nbsp;(\S+?)</span>\s*<span class="Num">([^<]*)</span>', p)
+            if not m:
+                continue
+            t = re.sub(r'\D', '', m.group(2))
+            runs.append((m.group(1), int(t) if t else None))
+        out[um] = runs
+    return out
+
+
+def transfer_tags(runs: list) -> list:
+    """前走の場から転入のタグ（表示専用）。"""
+    if not runs:
+        return []
+    p1 = runs[0][0]
+    if p1 == '門別':
+        return ['🐎門別から転入初戦']
+    pl = [r[0] for r in runs]
+    p1_rank = runs[0][1]
+    if p1 in NANKAN_PLACES and p1_rank is not None and p1_rank >= 4:
+        # 南関で1戦目（2走前がJRA）か2戦目（3走前がJRA）
+        if (len(pl) >= 2 and pl[1] in JRA_PLACES) or \
+           (len(pl) >= 3 and pl[1] in NANKAN_PLACES and pl[2] in JRA_PLACES):
+            return ['🔻JRA転入で凡走']
+    return []
+
+
 def fetch_odds(race_id: str):
     """単勝オッズ API → ({馬番 or 馬ID: (オッズ, 人気)}, 状態)。状態 yoso=予想オッズ。"""
     try:
@@ -120,6 +165,7 @@ def score(horses: list) -> list:
         if h.get('年齢', 0) >= 7:
             f *= F_OLD
             h['tags'].append('👴7歳以上')
+        h['tags'] += h.get('転入', [])
         h['_w'] = h['市場勝率'] * f
     tot = sum(h['_w'] for h in hs)
     for h in hs:
@@ -154,6 +200,9 @@ def build_race(race_id: str) -> dict:
         v = odds.get(f'{h["馬番"]:02d}') or odds.get(str(h['馬番'])) or odds.get(h['馬ID'])
         if v:
             h['オッズ'], h['人気'] = v
+    past = parse_past(_get(f'{_BASE}/race/shutuba_past.html?race_id={race_id}', retries=1))
+    for h in info['horses']:
+        h['転入'] = transfer_tags(past.get(h['馬番'], []))
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6], '')
@@ -173,7 +222,7 @@ def format_race(info: dict) -> str:
     if not hs:
         return head + '\nオッズが取れませんでした'
     lines = [head]
-    shown = hs[:5] + [h for h in hs[5:] if any('JRA' in t for t in h['tags'])]
+    shown = hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t for t in h['tags'])]
     for h in shown:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
@@ -188,6 +237,7 @@ def format_race(info: dict) -> str:
 
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（南関東4年・2,853Rで当てはめ）。'
+          '🐎門別から転入初戦・🔻JRA転入で凡走は表示だけ（組み合わせの相手選びの目安）。'
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 
