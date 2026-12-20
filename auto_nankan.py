@@ -5,6 +5,8 @@ JRA の朝刊とは別の投稿。南関東の開催がある日だけ、10〜12
 - 16:30 より前・21:00 以降は何もしない（--force で無視）。投稿済みなら何もしない（posted_races.json の 'nankan'）。
 - 南関東の開催が無い日は静かに終了する。
 中身は src/nankan.py。
+投稿と同時に nankan_out/latest.html と meta.json を書く（ワークフローが nankan-report ブランチへ置き、
+クラウドの定期タスクが南関東専用のアーティファクトを差し替える。src/nankan_html.py）。
 
   python auto_nankan.py                 # 今日（JST）
   python auto_nankan.py --date 20261221 --force --no-post   # 投稿せず表示だけ
@@ -18,6 +20,7 @@ import logging
 import requests
 
 from src.nankan import collect, format_race, FOOTER
+from src.nankan_html import build_html, build_meta
 from src.discord_utils import posted_races_get, posted_races_mark
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -28,6 +31,7 @@ WEBHOOK = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
 MARK = 'nankan'
 EARLIEST = (16, 30)
 LATEST_HOUR = 21
+OUT_DIR = 'nankan_out'
 
 
 def _post(text: str) -> bool:
@@ -72,6 +76,14 @@ def run(date8=None, force=False, no_post=False):
     if not races and not gone:
         logger.info('南関東の開催なし（または取得できず）。終了。')
         return
+
+    if races:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        with open(os.path.join(OUT_DIR, 'latest.html'), 'w', encoding='utf-8') as f:
+            f.write(build_html(races, date8, gone, made_at=now))
+        with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
+            f.write(build_meta(races, date8, made_at=now))
+        logger.info(f'{OUT_DIR}/latest.html を書いた（{len(races)}R）')
 
     wd = '月火水木金土日'[d.weekday()]
     head = f"🌙 **南関東 {d.month}/{d.day}({wd}) 10〜12R**"

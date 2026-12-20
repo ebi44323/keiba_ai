@@ -1,0 +1,153 @@
+"""南関東 夕方版の HTML（JRA の朝刊とは別のアーティファクト用）。
+
+auto_nankan.py が nankan_out/latest.html と meta.json を書き、ワークフローが nankan-report ブランチへ置く。
+クラウドの定期タスクがそれを読んで、南関東専用のアーティファクトを差し替える。
+外部通信なし・1ファイルで完結。中身は src/nankan.py の build_race() の結果だけ（AI は使わない）。
+"""
+import html
+import json
+import datetime
+
+from src.nankan import umatan, FOOTER
+
+_WD = '月火水木金土日'
+
+_CSS = """
+:root{color-scheme:dark;--bg:#0f1317;--card:#171d23;--line:#27303a;--ink:#eef1f4;--sub:#9aa7b4;--acc:#ff5a4e;--sup:#7fb0de;--good:#6fcf97;--warn:#f2b84b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+header.band{background:linear-gradient(180deg,#1b2530,#0f1317);border-bottom:1px solid var(--line)}
+h1{font:800 clamp(30px,6vw,48px)/1.05 "Zen Kaku Gothic New","Noto Sans JP",sans-serif;margin:0 0 10px}
+.lead{color:var(--sub);margin:0;max-width:62ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chips a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:44px;display:inline-flex;align-items:center;gap:8px;background:var(--card)}
+.chips a b{color:var(--acc)}
+.race{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 20px;overflow:hidden}
+.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.rh h2{font:800 22px/1.2 "Zen Kaku Gothic New","Noto Sans JP",sans-serif;margin:0}
+.rh .no{color:var(--acc)}
+.rh .meta{color:var(--sub);font-size:14px}
+.yoso{color:var(--warn);font-size:13px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--sub);font-weight:500;font-size:13px}
+td.mk{font-weight:800;font-size:18px;width:2em;text-align:center}
+td.mk.h{color:var(--acc)}
+td.um{width:2.4em;text-align:center;font-weight:700}
+td.od{white-space:nowrap;text-align:right;width:6.5em}
+td.od small{color:var(--sub)}
+.bar{display:flex;align-items:center;gap:8px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--sup)}
+.bar span{font-variant-numeric:tabular-nums;width:3em;text-align:right}
+tr.top .bar i{background:var(--acc)}
+.tg{display:inline-block;font-size:12.5px;padding:1px 8px;border-radius:999px;margin:2px 4px 0 0;border:1px solid var(--line);white-space:nowrap}
+.tg.p{border-color:#2f6b4d;color:var(--good)}
+.tg.n{border-color:#6b4d2f;color:var(--warn)}
+.tg.j{border-color:#2f4f6b;color:var(--sup)}
+.foot{padding:12px 18px;display:grid;gap:6px;font-size:14px}
+.foot b{color:var(--acc)}
+.foot .k{color:var(--sub)}
+.note{color:var(--sub);font-size:14px}
+.note h3{color:var(--ink);font-size:16px;margin:18px 0 6px}
+.note ul{margin:0;padding-left:1.2em}
+@media(max-width:600px){th.hide,td.hide{display:none}td{padding:8px 6px}.rh{padding:14px}}
+"""
+
+
+def _e(x):
+    return html.escape(str(x if x is not None else ''))
+
+
+def _tag_cls(t):
+    if '門別' in t:
+        return 'p'
+    if 'JRA転入' in t or '7歳' in t:
+        return 'n'
+    return 'j'
+
+
+def _race_html(info):
+    hs = info.get('ranked') or []
+    rid = info.get('race_id', '')
+    head = (f'<div class="rh"><h2><span class="no">{_e(info["place"])}{info["R"]}R</span> {_e(info["name"])}</h2>'
+            f'<span class="meta">{_e(info["time"])}発走・{_e(info["course"])}'
+            f'{"・" + _e(info["baba"]) if info.get("baba") else ""}・{len(hs)}頭</span>')
+    if info.get('odds_status') == 'yoso':
+        head += '<span class="yoso">予想オッズ</span>'
+    head += '</div>'
+    if not hs:
+        return f'<section class="race" id="r{_e(rid)}">{head}<div class="foot">オッズが取れませんでした</div></section>'
+    mx = max(h['目安勝率'] for h in hs) or 1
+    rows = []
+    for h in hs:
+        tags = ''.join(f'<span class="tg {_tag_cls(t)}">{_e(t)}</span>' for t in h.get('tags', []))
+        w = h['目安勝率'] / mx * 100
+        nk = f"{h['人気']}人" if h.get('人気') else ''
+        rows.append(
+            f'<tr class="{"top" if h["印"] == "◎" else ""}"><td class="mk{" h" if h["印"] == "◎" else ""}">{_e(h["印"])}</td>'
+            f'<td class="um">{h["馬番"]}</td><td>{_e(h["馬名"])}<div>{tags}</div></td>'
+            f'<td class="od">{h["オッズ"]:.1f}<small>倍 {nk}</small></td>'
+            f'<td><div class="bar"><i style="width:{w*0.7:.0f}%"></i><span>{h["目安勝率"]*100:.0f}%</span></div></td></tr>')
+    table = ('<div style="overflow-x:auto"><table><thead><tr><th>印</th><th>馬</th><th>馬名</th><th>単勝</th>'
+             '<th>目安勝率</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
+    foot = []
+    um = umatan(hs)
+    if um:
+        foot.append('<div><span class="k">馬単（目安勝率から）</span> ' +
+                    ' / '.join(f'<b>{a}→{b}</b> {p*100:.0f}%' for p, a, b in um) + '</div>')
+    keep = [h for h in hs if any('門別' in t for t in h.get('tags', []))]
+    drop = [h for h in hs if any(('JRA転入' in t or '7歳' in t) for t in h.get('tags', []))]
+    if keep:
+        foot.append('<div><span class="k">相手に入れたい</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in keep) + '</div>')
+    if drop:
+        foot.append('<div><span class="k">相手から外す候補</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in drop) + '</div>')
+    if info.get('grade'):
+        foot.append('<div class="k">重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）</div>')
+    return f'<section class="race" id="r{_e(rid)}">{head}{table}<div class="foot">{"".join(foot)}</div></section>'
+
+
+def build_html(races, date8, gone=(), made_at=None):
+    d = datetime.datetime.strptime(date8, '%Y%m%d')
+    iso = d.strftime('%Y-%m-%d')
+    title = f'keiba-ebye 南関東 {iso}'
+    places = '・'.join(dict.fromkeys(r['place'] for r in races)) or '南関東'
+    chips = ''.join(f'<a href="#r{_e(r["race_id"])}"><b>{_e(r["place"])}{r["R"]}R</b>{_e(r["time"])}</a>' for r in races)
+    made = f'{made_at:%H:%M} 時点のオッズ' if made_at else ''
+    gone_txt = f'<p class="lead">発走済みで載せていないレース: {_e("・".join(gone))}</p>' if gone else ''
+    body = ''.join(_race_html(r) for r in races) or '<p>載せられるレースがありませんでした。</p>'
+    return f"""<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{_e(title)}</title>
+<meta name="claude:search" content="南関東（浦和・船橋・大井・川崎）の夕方のレース 10〜12R の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@800&display=swap" rel="stylesheet">
+<style>{_CSS}</style></head><body>
+<header class="band"><div class="wrap">
+<h1>南関東 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
+<p class="lead">10〜12R の単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
+{gone_txt}<nav class="chips">{chips}</nav>
+</div></header>
+<main class="band"><div class="wrap">
+{body}
+<div class="note">
+<h3>タグの意味（どれも表示だけ・目安勝率には入っていない）</h3>
+<ul>
+<li>🐎門別から転入初戦: 同じ人気帯より3着内 +3pt（2022〜2026 毎年）。この馬を含むワイドは回収 85%（全体 77%）。</li>
+<li>🔻JRA転入で凡走: JRA から来て南関1〜2戦目で4着以下。3着内 −5pt・複勝回収 54%。含むワイドは 64%。</li>
+<li>👴7歳以上: 含むワイドは 72%。🐴JRA所属: 交流戦の中央馬（目安勝率 ×1.3）。</li>
+<li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
+</ul>
+<p>{_e(FOOTER)}</p>
+</div>
+</div></main>
+</body></html>
+"""
+
+
+def build_meta(races, date8, made_at=None):
+    return json.dumps({'date': date8, 'races': len(races),
+                       'made_at': made_at.strftime('%Y-%m-%d %H:%M') if made_at else ''}, ensure_ascii=False)

@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-20i`
+- 現在: `v2026-12-21a`
 
 ---
 
@@ -30,7 +30,7 @@ health_check.py            週末ヘルスチェック（日曜21:00・成績CSV
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
-auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord。auto_predict.yml の 16:45 の回が呼ぶ）
+auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
 build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv を作る（weekly_update.yml・表示専用）
 
@@ -50,6 +50,7 @@ src/
   race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
   grade_notes.py           朝刊の重賞ガイド（G1〜G3 のカードだけ・展開/上位5頭/過去の回/見どころ。表示専用）
   nankan.py                南関東 10〜12R の出馬表・単勝オッズ（nar.netkeiba.com）と目安勝率（AI 不使用）
+  nankan_html.py           南関東のアーティファクト用HTML（nankan-report ブランチ経由で定期タスクが差し替える）
   ume.py                   👁うちの目（市場の勝率からのずれだけ学ぶモデルで、1〜5倍の馬を1.15倍以上に見直したら印。表示専用）
   win5.py                  朝刊の WIN5 コーナー（対象5レース・繰越・AI勝率で点数別の買い目。表示専用）
 
@@ -403,6 +404,9 @@ git push origin main
 ### ★🌙 南関東の夕方投稿（v2026-12-19q・JRA の朝刊とは別）
 - 組み合わせ馬券（2026-12-20・研究のみ）: 券種ごとの実際の払戻率の目安は南関東の三連単 72.6% が一番重く、**高知ファイナルの三連単は 80.2%**（ほかの高知 71.8%）。ファイナルは大穴の組でも取られ方が軽い。南関東は人気どうしの組（馬連3倍以下 88%）がまし・7歳以上が入る組は −10pt 前後。どこも100%は超えない。SPAT4 のポイントは約0.5%。`docs/nar_exotic_kochi_2026-12-20.md`
 - 転入のタグ（v2026-12-20h・表示専用・目安勝率には入れない）: 馬柱ページ（`race/shutuba_past.html`）から前走の場を読み、🐎門別から転入初戦（3着内 +3pt・前後半とも・組み合わせ +10pt）/ 🔻JRA転入で凡走（JRA→南関の1〜2戦目で前走4着以下・3着内 −5pt 毎年・複回 −20）。全13,130R（1〜12R）で確認。組み合わせ（ワイド・妥当な値段50倍以下）は門別の転入初戦を含むと 85%・JRA凡走馬を含むと 64%（全体77）。`docs/nankan_transfer_2026-12-20.md`
+- 南関東専用のアーティファクト（v2026-12-21a・JRA の朝刊とは別）: https://claude.ai/artifact/HJZbyfjmys6oMhm99CpBEh （slug 8405f47a-882f-40b3-b74f-f75fb8e0208a）。
+  `auto_nankan.py` が投稿と同時に `nankan_out/latest.html`・`meta.json`（`src/nankan_html.py`）を書き、auto_predict.yml / auto_nankan.yml が **`nankan-report` ブランチ**へ置く。
+  クラウドの定期タスク「南関東アーティファクト更新」が毎日 17:07 JST に meta の日付が今日なら差し替える（開催が無い日は何もしない）。
 - `auto_nankan.py` + `src/nankan.py`。南関東の開催日だけ 10〜12R を1回 Discord に投稿（印・オッズ・目安勝率・タグ・馬単の上位3組）。
 - 起動は `auto_predict.yml` の最後のステップ（外部クロックの 16:45 の回）。16:30 前・21:00 以降は何もしない。投稿済みは `posted_races.json` の `nankan`。
   保険と手動実行は `auto_nankan.yml`（date / no_post / force）。開催が無い日は静かに終わる。

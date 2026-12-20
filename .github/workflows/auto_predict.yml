@@ -45,6 +45,9 @@ concurrency:
   group: auto-predict
   cancel-in-progress: false
 
+permissions:
+  contents: write   # 南関東のページを nankan-report ブランチへ置くため
+
 jobs:
   predict:
     runs-on: ubuntu-latest
@@ -96,3 +99,18 @@ jobs:
           HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: python auto_nankan.py
+
+      - name: 南関東のページを nankan-report ブランチへ置く（アーティファクト更新の取得元）
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f nankan_out/latest.html ]; then echo "今回はページを作っていない"; exit 0; fi
+          cd nankan_out
+          git init -q -b nankan-report
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest.html meta.json
+          git commit -q -m "南関東 $(date -u -d '+9 hours' +%Y-%m-%d)"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" nankan-report

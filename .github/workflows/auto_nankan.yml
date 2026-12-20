@@ -25,6 +25,9 @@ on:
         description: '時間帯と投稿済みの確認を飛ばす（true で有効）'
         default: 'false'
 
+permissions:
+  contents: write   # nankan-report ブランチへの push に必要
+
 concurrency:
   group: auto-nankan
   cancel-in-progress: false
@@ -51,3 +54,18 @@ jobs:
           if [ "${{ github.event.inputs.no_post }}" = "true" ]; then ARGS="$ARGS --no-post"; fi
           if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
           python auto_nankan.py $ARGS
+
+      - name: 南関東のページを nankan-report ブランチへ置く（アーティファクト更新の取得元）
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f nankan_out/latest.html ]; then echo "今回はページを作っていない"; exit 0; fi
+          cd nankan_out
+          git init -q -b nankan-report
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest.html meta.json
+          git commit -q -m "南関東 $(date -u -d '+9 hours' +%Y-%m-%d)"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" nankan-report
