@@ -905,6 +905,24 @@ def test_nankan_prev_win():
     assert sorted(n for n in r if '🏆前走勝ち（1番人気でない）' in r[n]['tags']) == [2]
 
 
+def test_prev_lost_popular():
+    """💪前走大敗でも人気: 前走7着以下・今回2〜3番人気。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags
+    df = pd.DataFrame({'最新_着順': [9, 7, 12, 6, 10, 2], '単勝オッズ': [2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 'オッズ取得': [True] * 6})
+    f = ['前走負け人気' in str(x) for x in attach_today_flags(df)['前走フラグ']]
+    assert f == [False, True, True, False, False, False]
+
+
+def test_nankan_prev_lost_popular():
+    """💪前走大敗でも人気（南関東）: 前走南関7着以下・今回2〜3番人気。"""
+    from src.nankan import score
+    pr = [9, 8, 3, 10, None, 12]
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '性齢': '牡4', '年齢': 4, '所属': '大井', '前走南関着': pr[i]} for i in range(6)]
+    r = {h['馬番']: h for h in score(hs, nankan=True)}
+    assert sorted(n for n in r if '💪前走大敗でも人気' in r[n]['tags']) == [2]
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan
