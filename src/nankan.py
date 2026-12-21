@@ -252,6 +252,8 @@ FUNA_OUT_REL = 0.75
 TRAINER_BAD_NINKI = 6
 # 🚌浦和へ遠征: 浦和の開催に他の南関3場の厩舎の馬（2026-12-21・表示だけ）。5,849頭で 複回85（見込み72・見込み超100%）・
 # 3着内 +2.8pt・5年すべてプラス・10〜12R も 82 vs 72。船橋・川崎の厩舎どちらも。ほかの場への遠征は割れる（大井へは −10）
+KOCHI_GOOD_NINKI = (4, 8)  # 🪫高知ファイナル: 前走1〜3着で今回4〜8番人気
+KOCHI_REST_DAYS = 36       # 🛌高知ファイナル: 前走から36日以上
 BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
 BIG_LOSS2 = 3.0   # または3秒以上で2走前は1秒以内
 
@@ -388,7 +390,7 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
         h['市場勝率'] = (1 / h['オッズ']) / inv
         h['tags'] = []
         if kochi:
-            h['tags'] = kochi_tags(h)
+            h['tags'] = kochi_tags(h, rank[id(h)])
             h['_w'] = h['市場勝率']
             continue
         if id(h) in light:
@@ -437,18 +439,26 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
     return hs
 
 
-def kochi_tags(h: dict) -> list:
+def kochi_tags(h: dict, rank: int = None) -> list:
     """高知ファイナルのタグ（表示だけ・docs/kochi_final_2026-12-21.md）。
     ⚖️体重+6〜11kg: 532頭 複回64（見込み82・見込み超0.2%）・3着内 −3.5pt（南関東と同じ向き）。
-    📉体重−10kg以下: 129頭 複回65（見込み82）・5年すべてマイナス。"""
+    📉体重−10kg以下: 129頭 複回65（見込み82）・5年すべてマイナス。
+    🪫前走好走で4〜8番人気: 高知で前走1〜3着・今回4〜8番人気。292頭 複回60（見込み78・見込み超0.8%）・3着内 −4.8pt・5年すべてマイナス。
+    🛌休み明け: 前走から36日以上。186頭 複回53（見込み83・見込み超0%）・5年すべてマイナス（高知の全レースでも 69 vs 74）。
+    🚚転入初戦: 前走が高知以外。高知の全レース 458頭で 複回73（見込み81・見込み超4%）・3着内 −4.9pt（ファイナルだけだと44頭 68 vs 89）。"""
+    tags = []
     w = h.get('馬体重増減')
-    if w is None:
-        return []
-    if 6 <= w <= 11:
-        return [f'⚖️体重+{w}kg']
-    if w <= -10:
-        return [f'📉体重{w}kg']
-    return []
+    if w is not None and 6 <= w <= 11:
+        tags.append(f'⚖️体重+{w}kg')
+    elif w is not None and w <= -10:
+        tags.append(f'📉体重{w}kg')
+    if h.get('前走高知着') in (1, 2, 3) and rank is not None and KOCHI_GOOD_NINKI[0] <= rank <= KOCHI_GOOD_NINKI[1]:
+        tags.append('🪫前走好走で4〜8番人気')
+    if h.get('前走間隔') is not None and h['前走間隔'] >= KOCHI_REST_DAYS:
+        tags.append('🛌休み明け')
+    if h.get('前走場') and h['前走場'] != '高知':
+        tags.append(f'🚚転入初戦（前走{h["前走場"]}）')
+    return tags
 
 
 def sanrentan(hs: list, k=6):
@@ -511,6 +521,9 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
         h['前走南関勝ち'] = bool(runs) and runs[0][0] in NANKAN_PLACES and runs[0][1] == 1
         h['前走南関着'] = runs[0][1] if runs and runs[0][0] in NANKAN_PLACES else None
+        h['前走場'] = runs[0][0] if runs else None
+        h['前走高知着'] = runs[0][1] if runs and runs[0][0] == '高知' else None
+        h['前走間隔'] = (rdate - runs[0][2]).days if runs and rdate and runs[0][2] else None
     if race_id[4:6] == '43' and info.get('course') in FUNA_OUT_COURSES:
         nn = sum(1 for h in info['horses'] if not h.get('取消'))
         for h in info['horses']:
@@ -571,6 +584,7 @@ def format_race(info: dict) -> str:
 
 FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（533R で年齢・性別・人気帯は市場どおり。掛け算はしない）。'
                 '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
+                '🪫前走好走で4〜8番人気（複回60・見込み78）・🛌休み明け36日以上（53・83）・🚚転入初戦（高知全体で73・81）は5年でほぼ毎年マイナス（表示だけ）。'
                 'ファイナルの三連単は実際の払戻率が約80%（ほかのレース 72%）で、大穴の組でも取られ方が軽い。100%は超えない。')
 
 

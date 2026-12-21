@@ -1005,6 +1005,16 @@ def test_kochi_final():
     assert tg[1] == ['⚖️体重+8kg'] and tg[2] == ['📉体重-12kg'] and tg[3] == [] and tg[4] == []
     st = sanrentan(r, k=24)
     assert len(st) == 24 and abs(sum(x[0] for x in st) - 1.0) < 1e-9 and st[0][1:] == (1, 2, 3)
+    # 2026-12-21: 前走好走で4〜8番人気・休み明け36日以上・転入初戦
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '年齢': 4, '所属': '高知', '前走場': '高知', '前走高知着': 5, '前走間隔': 14}
+          for i in range(9)]
+    hs[4].update(前走高知着=2)                      # 5番人気・前走2着 → 🪫
+    hs[0].update(前走高知着=1)                      # 1番人気・前走1着 → なし
+    hs[1].update(前走間隔=40)                       # 🛌
+    hs[2].update(前走場='佐賀', 前走高知着=None)     # 🚚
+    tg = {h['馬番']: h['tags'] for h in score(hs, nankan=False, kochi=True)}
+    assert tg[5] == ['🪫前走好走で4〜8番人気'] and tg[1] == [] and tg[2] == ['🛌休み明け']
+    assert tg[3] == ['🚚転入初戦（前走佐賀）'] and tg[9] == []
 
 
 def test_parse_baba_tenki():
