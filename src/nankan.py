@@ -562,7 +562,41 @@ def build_race(race_id: str, grade: str = '') -> dict:
         info['ai'] = bool(pr)
     info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'],
                            ai=info['ai'])
+    try:
+        info['formation'], info['pace'] = formation(phtml, race_id, info)
+    except Exception:
+        info['formation'], info['pace'] = [], ''
     return info
+
+
+def formation(phtml: str, race_id: str, info: dict):
+    """隊列予想図の材料（表示だけ）。前3走の1角の位置（0=先頭〜1=最後方）の平均を JRA の想定隊列（src/pace_model.py）に通す。
+    → ([{no, e, z, k}], '前に行く馬 N頭')。前3走の平均で1角が前から20%以内の馬を数える。"""
+    from src.nankan_ai import parse_page
+    from src.pace_model import predict_formation
+    df = parse_page(phtml, race_id) if phtml else None
+    if df is None or df.empty:
+        return [], ''
+    df = df[~df['取消']]
+    runners = []
+    for _, r in df.iterrows():
+        rates = []
+        for k in (1, 2, 3):
+            try:
+                pos = float(str(r.get(f'p{k}_通過', '')).split('-')[0])
+                nn = float(r.get(f'p{k}_頭数'))
+            except (TypeError, ValueError):
+                continue
+            if nn > 1 and 1 <= pos <= nn:
+                rates.append((pos - 1) / (nn - 1))
+        runners.append({'馬番': int(r['馬番']), '前走_前半コーナー率': sum(rates) / len(rates) if rates else None})
+    fm = predict_formation(runners, '', 'ダート', info.get('course', '')[1:] or None)
+    if not fm:
+        return [], ''
+    # ペースの段階（JRA の式）は地方の少頭数だと全部「超スロー」になるので出さない。前に行った馬の数だけ見せる
+    known = [x['前走_前半コーナー率'] for x in runners if x['前走_前半コーナー率'] is not None]
+    pace = f'前に行く馬 {sum(1 for x in known if x <= 0.2)}頭' if len(known) >= 5 else ''
+    return [{'no': f['馬番'], 'e': f['mid'], 'z': f['zone'], 'k': f['known']} for f in fm], pace
 
 
 def kochi_final(lst: list):

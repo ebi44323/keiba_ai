@@ -1151,5 +1151,36 @@ def test_banei():
     assert r[0]['馬番'] == 2 and abs(sum(x['目安勝率'] for x in r) - 1) < 1e-9
     assert abs(r[1]['目安勝率'] / r[0]['目安勝率'] - 0.77) < 1e-9
 
+
+def test_formation_view():
+    """隊列予想図（静止画）: 枠番の計算・前ほど左・アニメーション（JS）を含まない・地方ページに出る。"""
+    import pandas as pd
+    from src.formation_view import waku_of, formation_rows_from_df, build_formation_html, pace_label
+    assert [waku_of(i, 8) for i in (1, 8)] == [1, 8]
+    assert [waku_of(i, 10) for i in range(1, 11)] == [1, 2, 3, 4, 5, 6, 7, 7, 8, 8]
+    assert [waku_of(i, 18) for i in (1, 2, 3, 16, 17, 18)] == [1, 1, 2, 8, 8, 8]
+    df = pd.DataFrame({'馬番': [1, 2, 3, 4, 5, 6], '馬名': list('ABCDEF'), '印': ['◎', '〇', '▲', '', '', ''],
+                       '勝率(AI予測)': [.3, .2, .15, .15, .1, .1], '想定位置率': [.6, .2, .4, .3, .5, .45],
+                       '想定ゾーン': ['後方', '逃げ', '先行', '先行', '後方', '中団'],
+                       '想定位置既知': [True, True, True, True, False, True]})
+    rows = formation_rows_from_df(df)
+    h = build_formation_html(rows, pace='⚡ 想定ハイペース', track='芝')
+    assert '<svg' in h and '<script' not in h and 'stroke-dasharray="3 2"' in h and '想定ハイペース' in h
+    # 逃げの 2番 が一番左
+    import re
+    xs = {int(n): float(x) for x, n in re.findall(r'<text class="hn" x="([\d.]+)"[^>]*>(\d+)<', h)}
+    assert min(xs, key=xs.get) == 2, xs
+    assert pace_label('x\n⚡ 想定ハイペース｜想定先行馬 4頭/16頭') == '⚡ 想定ハイペース'
+    assert build_formation_html(rows[:1]) == ''
+    from src.nankan_html import build_html
+    hs = [{'馬番': i, '馬名': f'馬{i}', 'オッズ': 2.0 + i, '人気': i, '目安勝率': .5 / i, '印': '◎〇▲△△'[i - 1],
+           'tags': [], '騎手': '騎手', '性齢': '牡4', '斤量': 56.0} for i in range(1, 6)]
+    info = dict(race_id='202645122111', place='浦和', R=11, name='テスト特別', time='17:45', course='ダ1500',
+                baba='良', ranked=hs, horses=hs, ai=False, nankan=True,
+                formation=[{'no': i, 'e': .1 * i, 'z': ZONES, 'k': True} for i, ZONES in
+                           zip(range(1, 6), ['逃げ', '先行', '中団', '後方', '後方'])], pace='前に行く馬 1頭')
+    page = build_html([info], '20261221')
+    assert 'kbfm' in page and 'テスト特別' in page and '前に行く馬 1頭' in page and 'kbrs' not in page
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

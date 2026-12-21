@@ -29,7 +29,7 @@ logger = logging.getLogger('keiba_ebye')
 st.set_page_config(page_title="keiba-ebye 予測ダッシュボード", page_icon="🐴", layout="wide")
 st.title("🐴 keiba-ebye 予測ダッシュボード")
 st.markdown("えーびーあい (ebi × AI × Eye) が、極限まで高められた精度でお宝馬を暴き出すかも。。。。")
-st.caption("v2026-12-21aa")
+st.caption("v2026-12-21ab")
 
 from src.features_engine import NUM_FEATURES, CAT_FEATURES, TE_COLS, classify_style
 from src.utils import VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class, resolve_name, get_headers
@@ -528,27 +528,20 @@ def display_result(df_res, topics, reco, pace_text, confidence_text, show_change
             st.error("🛑 **【注意】未出走馬が混在しています。** 過去実績のない馬が含まれており、展開予想・穴馬評価の信頼性が低下しています。購入は見送りを推奨します。")
         st.info(f"**🏇 展開予想:**\n{pace_text}")
 
-        # ── 想定隊列図（2026-09-26）────────────────────────────────
-        # ⚠️ 表示専用。予想（勝率・◎選定）には影響しない。
-        #    位置の実測ばらつきは SD 0.275（14頭立てで±3.6頭分）あるため、
-        #    点ではなく「帯」で描く。細い縦線が想定中央、帯がぶれ幅。
+        # ── 隊列予想図（静止画・v2026-12-21ab）────────────────────────
+        # ⚠️ 表示専用。予想（勝率・◎選定）には影響しない。旧: 着順を抽選して走らせるアニメーション。
         if '想定隊列順' in df_res.columns and df_res['想定隊列順'].notna().any():
             try:
                 import streamlit.components.v1 as components
-                from src.formation_view import build_race_sim_html, sim_rows_from_df
-                _rows = sim_rows_from_df(df_res)
-                if _rows:
-                    # 距離は特徴量として res_df に入っているのでそこから取る
-                    try:
-                        _dist = int(float(df_res['距離'].iloc[0])) if '距離' in df_res.columns else 1600
-                    except (TypeError, ValueError):
-                        _dist = 1600
-                    _h = build_race_sim_html(_rows, distance=_dist,
-                                             autoplay=True, include_assets=True)
-                    # 馬数に応じて高さを確保（1頭18px + ヘッダ/1〜3着パネル/払戻/注記）
-                    components.html(_h, height=186 + 18 * len(_rows), scrolling=False)
+                from src.formation_view import formation_rows_from_df, build_formation_html, pace_label
+                _rows = formation_rows_from_df(df_res)
+                _trk = str(df_res['芝/ダート'].iloc[0]) if '芝/ダート' in df_res.columns else ''
+                _h = build_formation_html(_rows, pace=pace_label(pace_text or ''), track=_trk, include_css=True)
+                if _h:
+                    _lanes = 3 if len(_rows) <= 8 else (4 if len(_rows) <= 13 else 5)
+                    components.html(_h, height=150 + 30 * _lanes + 22 * 4, scrolling=False)
             except Exception as _fe:
-                st.caption(f"隊列シミュレーションを表示できませんでした: {_fe}")
+                st.caption(f"隊列予想図を表示できませんでした: {_fe}")
 
         # ── ◎の根拠（このレース固有）2026-09-26 ────────────────────────
         try:

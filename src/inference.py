@@ -676,6 +676,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 df_test['想定位置率']   = _key.map(lambda k: _by_num.get(k, {}).get('mid'))
                 df_test['想定位置帯lo'] = _key.map(lambda k: _by_num.get(k, {}).get('lo'))
                 df_test['想定位置帯hi'] = _key.map(lambda k: _by_num.get(k, {}).get('hi'))
+                df_test['想定位置既知'] = _key.map(lambda k: _by_num.get(k, {}).get('known', True))
             if _pace.get('label') and _pace['label'] != '不明':
                 pace_text = f"{pace_text}\n{_pace['text']}"
         except Exception as _pe:

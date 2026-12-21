@@ -315,9 +315,9 @@ function build(){
       +'<div class="hlist">'+rows+'</div>'
       +'<div class="cfoot">'
       +(extra?('<button class="toggle" type="button">＋ 全'+rc.horses.length+'頭を表示</button>'):'')
+      +fmHtml(rc)
       +((rc.reason&&rc.reason!=='—')?('<div class="reason">🧠 <b>◎の根拠</b>：'+rc.reason+'</div>'):'')
       +memoHtml
-      +fmHtml(rc)
       +rsnHtml(rc)
       +gxHtml(rc)
       +simHtml(rc)
@@ -333,7 +333,6 @@ function build(){
     }
     main.appendChild(card);
   }
-  if(window.kbrsScan) window.kbrsScan();
 }
 function gxHtml(rc){
   var g=rc.gx; if(!g) return "";
@@ -365,10 +364,7 @@ function simHtml(rc){
   +'単勝の勝率から全着順を組み立てた推定です。</div>';
 }
 function fmHtml(rc){
-  if(!rc.fm||!rc.fm.length) return "";
-  // 属性はダブルクォートで囲み &,",<  を実体参照化（Python文字列内で \' を使うと消えて構文エラーになるため）
-  return '<div class="kbrs" data-auto="0" data-dist="'+(rc.dist||1600)+'" data-h="'
-    +JSON.stringify(rc.fm).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;")+'"></div>';
+  return rc.fm||"";
 }
 function wireChips(rowId,set){
   document.getElementById(rowId).addEventListener("click",function(e){
@@ -511,15 +507,16 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 gem = {'model': r.get('gemini_model', ''),
                        'h': {'c': (gh or {}).get('comment', ''), 'b': (gh or {}).get('bet', '')},
                        'a': {'c': (ga or {}).get('comment', ''), 'b': (ga or {}).get('bet', '')}}
-            # ── レースシミュレーター用データ（2026-09-26）──────────────
-            # 表示専用。道中位置は想定隊列、着順はJS側でAI勝率から毎回抽選する。
-            fm = []
+            # ── 隊列予想図（静止画・表示専用）v2026-12-21ab ──────────────
+            # 旧: 競馬中継風のアニメーション（毎回 AI勝率から着順を抽選）。新聞の展開予想図に替えた。
+            fm = ''
             if '想定位置率' in df.columns:
                 try:
-                    from src.formation_view import sim_rows_from_df
-                    fm = sim_rows_from_df(df)
+                    from src.formation_view import formation_rows_from_df, build_formation_html, pace_label
+                    fm = build_formation_html(formation_rows_from_df(df), pace=pace_label(r.get('pace', '') or ''),
+                                              track=r.get('track', '') or '')
                 except Exception as _fe:
-                    logger.warning(f'レースシミュレーターの生成をスキップ: {_fe}')
+                    logger.warning(f'隊列予想図の生成をスキップ: {_fe}')
 
             # ── 券種別の的中確率・◎の根拠・注意フラグ（2026-09-26）──────
             sim_bets, reasons, grade = [], [], ['', '']
@@ -564,7 +561,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
 
         date_str = results_list[0].get('date', '') if results_list else ''
         try:
-            from src.formation_view import RACE_SIM_ASSETS as _FM_ASSETS
+            from src.formation_view import FORMATION_CSS as _FM_ASSETS
         except Exception:
             _FM_ASSETS = ''
         html = (_MORNING_TEMPLATE

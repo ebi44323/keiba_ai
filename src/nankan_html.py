@@ -1,60 +1,132 @@
-"""南関東 夕方版の HTML（JRA の朝刊とは別のアーティファクト用）。
+"""地方（南関東 10〜12R・ばんえい最終3R・全場の重賞）の夕方版 HTML（JRA の朝刊とは別のアーティファクト用）。
 
 auto_nankan.py が nankan_out/latest.html と meta.json を書き、ワークフローが nankan-report ブランチへ置く。
-クラウドの定期タスクがそれを読んで、南関東専用のアーティファクトを差し替える。
-外部通信なし・1ファイルで完結。中身は src/nankan.py の build_race() の結果だけ（AI は使わない）。
+クラウドの定期タスクがそれを読んで、地方のアーティファクトを差し替える。
+v2026-12-21ab: 見た目を JRA の朝刊（src/reports.py）にそろえた（カード・勝率の棒・上位5頭＋折りたたみ・明暗の切り替え・隊列予想図）。
+外部通信なし・1ファイルで完結。中身は src/nankan.py / src/banei.py の build_race() の結果だけ。
 """
 import html
 import json
 import datetime
 
-from src.nankan import umatan, kin_txt, FOOTER
+from src.nankan import umatan, sanrentan, kin_txt, FOOTER
+from src.formation_view import build_formation_html, FORMATION_CSS, WAKU_COLOR, waku_of
 
 _WD = '月火水木金土日'
 
 _CSS = """
-:root{color-scheme:dark;--bg:#0f1317;--card:#171d23;--line:#27303a;--ink:#eef1f4;--sub:#9aa7b4;--acc:#ff5a4e;--sup:#7fb0de;--good:#6fcf97;--warn:#f2b84b}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:16px/1.55 "Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(20px,4vw,48px) max(5vw,16px)}
-.wrap{max-width:1100px;margin:0 auto}
-header.band{background:linear-gradient(180deg,#1b2530,#0f1317);border-bottom:1px solid var(--line)}
-h1{font:800 clamp(30px,6vw,48px)/1.05 "Zen Kaku Gothic New","Noto Sans JP",sans-serif;margin:0 0 10px}
-.lead{color:var(--sub);margin:0;max-width:62ch}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.chips a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:44px;display:inline-flex;align-items:center;gap:8px;background:var(--card)}
-.chips a b{color:var(--acc)}
-.race{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 20px;overflow:hidden}
-.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:16px 18px;border-bottom:1px solid var(--line)}
-.rh h2{font:800 22px/1.2 "Zen Kaku Gothic New","Noto Sans JP",sans-serif;margin:0}
-.rh .no{color:var(--acc)}
-.rh .meta{color:var(--sub);font-size:14px}
-.yoso{color:var(--warn);font-size:13px}
-table{width:100%;border-collapse:collapse}
-th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--sub);font-weight:500;font-size:13px}
-td.mk{font-weight:800;font-size:18px;width:2em;text-align:center}
-td.mk.h{color:var(--acc)}
-td.um{width:2.4em;text-align:center;font-weight:700}
-td.od{white-space:nowrap;text-align:right;width:6.5em}
-td.od small{color:var(--sub)}
-small.kin{color:var(--sub);font-size:.8em;margin-left:.3em}
-.bar{display:flex;align-items:center;gap:8px}
-.bar i{display:block;height:8px;border-radius:4px;background:var(--sup)}
-.bar span{font-variant-numeric:tabular-nums;width:3em;text-align:right}
-tr.top .bar i{background:var(--acc)}
-.tg{display:inline-block;font-size:12.5px;padding:1px 8px;border-radius:999px;margin:2px 4px 0 0;border:1px solid var(--line);white-space:nowrap}
-.tg.p{border-color:#2f6b4d;color:var(--good)}
-.tg.n{border-color:#6b4d2f;color:var(--warn)}
-.tg.j{border-color:#2f4f6b;color:var(--sup)}
-.foot{padding:12px 18px;display:grid;gap:6px;font-size:14px}
-.foot b{color:var(--acc)}
-.foot .k{color:var(--sub)}
-.note{color:var(--sub);font-size:14px}
-.note h3{color:var(--ink);font-size:16px;margin:18px 0 6px}
-.note ul{margin:0;padding-left:1.2em}
-@media(max-width:600px){th.hide,td.hide{display:none}td{padding:8px 6px}.rh{padding:14px}}
+:root{
+  --bg:#eceef2; --card:#ffffff; --ink:#171a24; --muted:#616b7b;
+  --line:#e3e6ec; --line2:#eef0f4; --accent:#7a1f3d; --accent-soft:#f3e7ec;
+  --fire:#c0392b; --fire-bg:#fbe9e7; --calm:#2f6fb0; --calm-bg:#e8f1fb;
+  --warn:#b0791b; --warn-bg:#fbf1dc; --money:#1a7a4c; --money-bg:#e6f4ec;
+  --bar:#c9d2de; --bar-hi:#7a1f3d;
+  --shadow:0 1px 2px rgba(20,25,40,.06),0 4px 14px rgba(20,25,40,.05);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12141b; --card:#1b1e28; --ink:#e9ecf3; --muted:#99a2b2;
+  --line:#2a2e3b; --line2:#232733; --accent:#e79bb2; --accent-soft:#33202a;
+  --fire:#ff7a6b; --fire-bg:#3a2320; --calm:#7db4ec; --calm-bg:#1f2a38;
+  --warn:#e3b25a; --warn-bg:#332a17; --money:#5cc88c; --money-bg:#182a20;
+  --bar:#333a49; --bar-hi:#e79bb2;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.28);
+}}
+:root[data-theme="dark"]{
+  --bg:#12141b; --card:#1b1e28; --ink:#e9ecf3; --muted:#99a2b2;
+  --line:#2a2e3b; --line2:#232733; --accent:#e79bb2; --accent-soft:#33202a;
+  --fire:#ff7a6b; --fire-bg:#3a2320; --calm:#7db4ec; --calm-bg:#1f2a38;
+  --warn:#e3b25a; --warn-bg:#332a17; --money:#5cc88c; --money-bg:#182a20;
+  --bar:#333a49; --bar-hi:#e79bb2;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);
+  font-family:'Hiragino Kaku Gothic ProN','Hiragino Sans','Noto Sans JP','Meiryo',system-ui,sans-serif;
+  font-size:15px;line-height:1.5;-webkit-text-size-adjust:100%;padding-bottom:40px;overflow-x:clip}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.wrap{max-width:680px;margin:0 auto;padding:0 12px}
+header.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 6px;
+  border-bottom:1px solid var(--line);box-shadow:0 6px 12px -12px rgba(20,25,40,.5)}
+.brand{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.brand h1{font-size:19px;margin:0;letter-spacing:.01em;font-weight:800}
+.brand .date{font-size:12.5px;color:var(--muted);font-weight:600}
+.themebtn{margin-left:auto;border:1px solid var(--line);background:var(--card);
+  color:var(--muted);border-radius:8px;padding:4px 9px;font-size:13px;cursor:pointer}
+.ctl-row{margin-top:8px;display:flex;align-items:center;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.ctl-row::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;
+  border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+.chip small{color:var(--muted);font-weight:600;margin-left:4px}
+.lead{font-size:12px;color:var(--muted);margin:10px 0 0;line-height:1.5}
+.summary{background:linear-gradient(180deg,var(--accent-soft),var(--card));border:1px solid var(--line);
+  border-radius:14px;box-shadow:var(--shadow);padding:12px 13px;margin-top:12px}
+.summary h2{margin:0 0 9px;font-size:13px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.summary .s-counts{margin-left:auto;font-size:11px;color:var(--muted);font-weight:700}
+.s-list{display:flex;flex-direction:column;gap:7px}
+.s-item{display:flex;align-items:center;gap:8px;font-size:13px;text-decoration:none;color:var(--ink)}
+.s-mk{font-weight:800;width:18px;text-align:center;color:var(--accent)}
+.s-rc{color:var(--muted);font-weight:700;font-size:11px;flex:0 0 auto;width:66px}
+.s-nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.s-ev{margin-left:auto;font-weight:800;color:var(--money);font-size:12.5px;flex:0 0 auto}
+main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;scroll-margin-top:110px}
+.chead{display:flex;align-items:center;gap:9px;padding:11px 13px 6px;position:relative;flex-wrap:wrap}
+.chead:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--calm)}
+.card.g .chead:before{background:#b8860b}
+.card.b .chead:before{background:var(--warn)}
+.venue{font-weight:800;font-size:16px}
+.rno{font-weight:800;font-size:16px;color:var(--accent)}
+.meta{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12.5px;font-weight:600}
+.meta .dot{width:3px;height:3px;border-radius:50%;background:var(--muted);opacity:.5}
+.badge{margin-left:auto;flex:0 0 auto;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px}
+.badge.ai{background:var(--calm-bg);color:var(--calm)}
+.badge.mk{background:var(--line2);color:var(--muted)}
+.gd{flex:0 0 auto;font-size:10.5px;font-weight:900;color:#fff;border-radius:5px;padding:1px 6px;background:#b8860b}
+.yoso{font-size:11px;font-weight:800;color:var(--warn)}
+.rtitle{padding:0 13px 8px;font-size:12.5px;color:var(--muted);font-weight:700}
+.hlist{border-top:1px solid var(--line2)}
+.hrow{display:grid;grid-template-columns:26px 1fr auto;gap:9px;align-items:center;padding:8px 13px;border-top:1px solid var(--line2)}
+.hrow:first-child{border-top:none}
+.hrow.extra{display:none}
+.card.open .hrow.extra{display:grid}
+.mk{font-size:16px;font-weight:800;text-align:center;line-height:1}
+.mk.h{color:var(--fire)}
+.hmid{min-width:0}
+.hname{font-weight:700;font-size:14.5px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px}
+.hname .no{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;border-radius:4px;
+  font-size:11.5px;font-weight:900;padding:0 3px;border:1px solid rgba(128,128,128,.6)}
+.tag{flex:0 0 auto;font-size:10px;font-weight:700;padding:1px 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent)}
+.tag.p{background:var(--money-bg);color:var(--money)}
+.tag.n{background:var(--warn-bg);color:var(--warn)}
+.tag.j{background:var(--line2);color:var(--muted)}
+.who{font-size:11px;color:var(--muted);margin-top:2px;font-weight:600}
+.sub{display:flex;align-items:center;gap:7px;margin-top:3px}
+.barwrap{position:relative;height:7px;background:var(--bar);border-radius:4px;flex:1 1 auto;min-width:44px;max-width:150px;overflow:hidden}
+.bar{position:absolute;left:0;top:0;bottom:0;background:var(--bar-hi);border-radius:4px}
+.wr{font-size:11.5px;color:var(--muted);font-weight:700;flex:0 0 auto}
+.hend{text-align:right;flex:0 0 auto}
+.odds{font-size:13px;font-weight:700}
+.odds small{color:var(--muted);font-weight:600;font-size:10px}
+.evchip{display:inline-block;margin-top:3px;font-size:11.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:var(--line2);color:var(--muted)}
+.evchip.hot{background:var(--money-bg);color:var(--money)}
+.cfoot{display:flex;flex-direction:column;gap:8px;padding:10px 13px 12px;border-top:1px solid var(--line2)}
+.cfoot .kbfm{margin:0}
+.toggle{align-self:flex-start;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;padding:5px 11px;font-size:12.5px;font-weight:600;cursor:pointer}
+.reco{background:var(--accent-soft);border-radius:9px;padding:9px 11px;font-size:12.5px;line-height:1.6}
+.reco .k{color:var(--muted);font-weight:700;font-size:11.5px;margin-right:4px}
+.reco b{color:var(--accent)}
+.pair{font-size:12px;line-height:1.5}
+.pair .k{font-weight:800;margin-right:4px}
+.pair.p .k{color:var(--money)}.pair.n .k{color:var(--warn)}
+.gnote{font-size:11.5px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:34px 12px;font-size:14px}
+details.notes{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 13px}
+details.notes summary{font-weight:800;font-size:13px;cursor:pointer}
+details.notes ul{margin:8px 0 0;padding-left:1.2em;font-size:12px;line-height:1.6;color:var(--muted)}
+details.notes li{margin-bottom:5px}
+details.notes li b{color:var(--ink)}
+footer{max-width:680px;margin:16px auto 0;padding:0 14px;color:var(--muted);font-size:11px;line-height:1.5}
 """
 
 
@@ -70,51 +142,125 @@ def _tag_cls(t):
     return 'j'
 
 
+def _no_pill(no, n):
+    bg, fg = WAKU_COLOR.get(waku_of(no, n), ('#ccc', '#222'))
+    return f'<span class="no" style="background:{bg};color:{fg}">{no}</span>'
+
+
+def _horse_row(info, h, i, mx, n):
+    ai = info.get('ai')
+    banei = info.get('banei')
+    tags = ''.join(f'<span class="tag {_tag_cls(t)}">{_e(t)}</span>' for t in h.get('tags', []))
+    w = h['目安勝率']
+    barw = max(4, min(100, w / mx * 100))
+    who = [h.get('騎手', ''), h.get('性齢', '')]
+    if banei:
+        if h.get('斤量'):
+            who.append(f"斤量{h['斤量']:.0f}kg")
+        if h.get('馬体重'):
+            d = h.get('馬体重増減')
+            who.append(f"体重{h['馬体重']}" + (f"({d:+d})" if d is not None else ''))
+    else:
+        who.append(kin_txt(h))
+    who = '・'.join(x for x in who if x)
+    place = f'<span class="wr num">複 {h["AI複勝率"] * 100:.0f}%</span>' if ai and h.get('AI複勝率') else ''
+    ev = h.get('期待値')
+    evh = (f'<span class="evchip num{" hot" if ev >= 1.5 else ""}">EV {ev:.2f}</span>' if ai and ev is not None else '')
+    nk = f"<small>倍 {h['人気']}人</small>" if h.get('人気') else '<small>倍</small>'
+    mk = h.get('印', '')
+    return (f'<div class="hrow{" extra" if i >= 5 else ""}">'
+            f'<div class="mk{" h" if mk == "◎" else ""}">{_e(mk) or "<span style=visibility:hidden>•</span>"}</div>'
+            f'<div class="hmid"><div class="hname">{_no_pill(h["馬番"], n)} {_e(h["馬名"])} {tags}</div>'
+            + (f'<div class="who">{_e(who)}</div>' if who else '')
+            + f'<div class="sub"><span class="barwrap"><span class="bar" style="width:{barw:.0f}%"></span></span>'
+              f'<span class="wr num">{"AI" if ai else "目安"} {w * 100:.1f}%</span>{place}</div></div>'
+              f'<div class="hend"><div class="odds num">{h["オッズ"]:.1f}{nk}</div>{evh}</div></div>')
+
+
 def _race_html(info):
     hs = info.get('ranked') or []
     rid = info.get('race_id', '')
-    gl = f'【{info["grade_name"]}】' if info.get('grade_name') and info['grade_name'] not in info['name'] else ''
-    head = (f'<div class="rh"><h2><span class="no">{_e(info["place"])}{info["R"]}R</span> {_e(gl)}{_e(info["name"])}</h2>'
-            f'<span class="meta">{_e(info["time"])}発走・{_e(info["course"])}'
-            f'{"・" + _e(info["baba"]) if info.get("baba") else ""}・{len(hs)}頭</span>')
-    if info.get('odds_status') == 'yoso':
-        head += '<span class="yoso">予想オッズ</span>'
-    head += '</div>'
+    n = len(info.get('horses') or hs) or len(hs)
+    grade = info.get('grade')
+    gname = info.get('grade_name') or ''
+    cls = 'card' + (' g' if grade else '') + (' b' if info.get('banei') else '')
+    badge = ('<span class="badge ai">🤖 AI</span>' if info.get('ai') else '<span class="badge mk">📊 目安</span>')
+    meta = [x for x in (info.get('time'), (info.get('course') or '') + (' ' + info['baba'] if info.get('baba') else ''),
+                        f'{len(hs)}頭' if hs else '') if x]
+    head = (f'<div class="chead"><span class="venue">{_e(info["place"])}</span><span class="rno num">{info["R"]}R</span>'
+            + (f'<span class="gd">{_e(gname or "重賞")}</span>' if grade else '')
+            + '<span class="meta">' + '<span class="dot"></span>'.join(f'<span class="num">{_e(x)}</span>' for x in meta) + '</span>'
+            + ('<span class="yoso">予想オッズ</span>' if info.get('odds_status') == 'yoso' else '')
+            + badge + '</div>'
+            + (f'<div class="rtitle">{_e(info.get("name", ""))}</div>' if info.get('name') else ''))
     if not hs:
-        return f'<section class="race" id="r{_e(rid)}">{head}<div class="foot">オッズが取れませんでした</div></section>'
+        return f'<article class="{cls}" id="r{_e(rid)}">{head}<div class="cfoot"><div class="gnote">オッズが取れませんでした</div></div></article>'
     mx = max(h['目安勝率'] for h in hs) or 1
-    ai = info.get('ai')
-    rows = []
-    for h in hs:
-        tags = ''.join(f'<span class="tg {_tag_cls(t)}">{_e(t)}</span>' for t in h.get('tags', []))
-        w = h['目安勝率'] / mx * 100
-        nk = f"{h['人気']}人" if h.get('人気') else ''
-        kt = '' if info.get('banei') else kin_txt(h)
-        kt = f' <small class="kin">{_e(kt)}</small>' if kt else ''
-        rows.append(
-            f'<tr class="{"top" if h["印"] == "◎" else ""}"><td class="mk{" h" if h["印"] == "◎" else ""}">{_e(h["印"])}</td>'
-            f'<td class="um">{h["馬番"]}</td><td>{_e(h["馬名"])}{kt}<div>{tags}</div></td>'
-            f'<td class="od">{h["オッズ"]:.1f}<small>倍 {nk}</small></td>'
-            f'<td><div class="bar"><i style="width:{w*0.7:.0f}%"></i><span>{h["目安勝率"]*100:.0f}%</span></div></td>'
-            + (f'<td class="od">{(h.get("AI複勝率") or 0)*100:.0f}%</td><td class="od">{h.get("期待値", 0):.2f}</td>' if ai else '')
-            + '</tr>')
-    table = ('<div style="overflow-x:auto"><table><thead><tr><th>印</th><th>馬</th><th>馬名</th><th>単勝</th>'
-             + ('<th>AI勝率</th><th>AI複勝率</th><th>期待値</th>' if ai else '<th>目安勝率</th>')
-             + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
+    rows = ''.join(_horse_row(info, h, i, mx, n) for i, h in enumerate(hs))
     foot = []
+    if len(hs) > 5:
+        foot.append(f'<button class="toggle" type="button" data-n="{len(hs)}">＋ 全{len(hs)}頭を表示</button>')
+    fm = info.get('formation') or []
+    if fm:
+        by = {h['馬番']: h for h in hs}
+        rows_fm = [dict(no=f['no'], nm=by.get(f['no'], {}).get('馬名', ''), mk=by.get(f['no'], {}).get('印', ''),
+                        w=by.get(f['no'], {}).get('目安勝率', 0), e=f['e'], z=f['z'], k=f['k'],
+                        wk=waku_of(f['no'], n)) for f in fm if f['no'] in by]
+        foot.append(build_formation_html(rows_fm, pace=info.get('pace', ''), track='ダ',
+                                         note='地方の位置は JRA の前走→今走の関係で置いた目安。'))
+    src = 'AI勝率' if info.get('ai') else '目安勝率'
     um = umatan(hs)
+    bets = []
     if um:
-        foot.append(f'<div><span class="k">馬単（{"AI勝率" if ai else "目安勝率"}から）</span> ' +
-                    ' / '.join(f'<b>{a}→{b}</b> {p*100:.0f}%' for p, a, b in um) + '</div>')
+        bets.append(f'<div><span class="k">馬単（{src}から）</span>' +
+                    ' / '.join(f'<b>{a}→{b}</b> {p * 100:.0f}%' for p, a, b in um) + '</div>')
+    if info.get('kochi'):
+        st = sanrentan(hs)
+        if st:
+            bets.append(f'<div><span class="k">三連単（{src}から見た的中率）</span>' +
+                        ' / '.join(f'<b>{a}→{b}→{c}</b> {p * 100:.1f}%' for p, a, b, c in st) + '</div>')
+    if bets:
+        foot.append('<div class="reco">' + ''.join(bets).replace('<div>', '<div>💰 ', 1) + '</div>')
     keep = [h for h in hs if any('門別' in t for t in h.get('tags', []))]
     drop = [h for h in hs if any(('JRA転入' in t or '7歳' in t or '💤' in t or '📉' in t or '前走芝' in t) for t in h.get('tags', []))]
     if keep:
-        foot.append('<div><span class="k">相手に入れたい</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in keep) + '</div>')
+        foot.append('<div class="pair p"><span class="k">相手に入れたい</span>' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in keep) + '</div>')
     if drop:
-        foot.append('<div><span class="k">相手から外す候補</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in drop) + '</div>')
-    if info.get('grade') and info.get('nankan', True):
-        foot.append('<div class="k">重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）</div>')
-    return f'<section class="race" id="r{_e(rid)}">{head}{table}<div class="foot">{"".join(foot)}</div></section>'
+        foot.append('<div class="pair n"><span class="k">相手から外す候補</span>' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in drop) + '</div>')
+    if grade and info.get('nankan', True):
+        foot.append('<div class="gnote">重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）</div>')
+    return (f'<article class="{cls}" id="r{_e(rid)}">{head}<div class="hlist">{rows}</div>'
+            f'<div class="cfoot">{"".join(foot)}</div></article>')
+
+
+def _summary(races):
+    picks = []
+    for r in races:
+        if not r.get('ai'):
+            continue
+        for h in r.get('ranked') or []:
+            if h.get('期待値') is not None and h.get('印'):
+                picks.append((h['期待値'], r, h))
+    picks.sort(key=lambda x: -x[0])
+    nai = sum(1 for r in races if r.get('ai'))
+    items = ''.join(f'<a class="s-item" href="#r{_e(r["race_id"])}"><span class="s-mk">{_e(h["印"])}</span>'
+                    f'<span class="s-rc">{_e(r["place"])}{r["R"]}R</span><span class="s-nm">{h["馬番"]} {_e(h["馬名"])}</span>'
+                    f'<span class="s-ev num">EV {ev:.2f}</span></a>' for ev, r, h in picks[:5])
+    if not items:
+        return ''
+    return (f'<section class="summary"><h2>🎯 期待値の高い印 <span class="s-counts">🤖AI {nai}R ・ 全{len(races)}R</span></h2>'
+            f'<div class="s-list">{items}</div></section>')
+
+
+_JS = """<script>
+document.querySelectorAll('.toggle').forEach(function(b){b.addEventListener('click',function(){
+  var c=b.closest('.card');c.classList.toggle('open');
+  b.textContent=c.classList.contains('open')?'− 上位のみ表示':('＋ 全'+b.dataset.n+'頭を表示');});});
+document.getElementById('themebtn').addEventListener('click',function(){
+  var r=document.documentElement,cur=r.getAttribute('data-theme');
+  var dark=cur?cur==='dark':matchMedia('(prefers-color-scheme:dark)').matches;
+  r.setAttribute('data-theme',dark?'light':'dark');});
+</script>"""
 
 
 def build_html(races, date8, gone=(), made_at=None):
@@ -122,27 +268,27 @@ def build_html(races, date8, gone=(), made_at=None):
     iso = d.strftime('%Y-%m-%d')
     title = f'keiba-ebye 地方 {iso}'
     places = '・'.join(dict.fromkeys(r['place'] for r in races)) or '地方'
-    chips = ''.join(f'<a href="#r{_e(r["race_id"])}"><b>{_e(r["place"])}{r["R"]}R</b>{_e(r["time"])}</a>' for r in races)
-    made = f'{made_at:%H:%M} 時点のオッズ' if made_at else ''
-    gone_txt = f'<p class="lead">発走済みで載せていないレース: {_e("・".join(gone))}</p>' if gone else ''
-    body = ''.join(_race_html(r) for r in races) or '<p>載せられるレースがありませんでした。</p>'
+    chips = ''.join(f'<a class="chip" href="#r{_e(r["race_id"])}">{_e(r["place"])}{r["R"]}R<small>{_e(r["time"])}</small></a>'
+                    for r in races)
+    made = f'{made_at:%H:%M} 時点のオッズ。' if made_at else ''
+    gone_txt = f'発走済みで載せていないレース: {_e("・".join(gone))}。' if gone else ''
+    body = ''.join(_race_html(r) for r in races) or '<div class="empty">載せられるレースがありませんでした。</div>'
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@800&display=swap" rel="stylesheet">
-<style>{_CSS}</style></head><body>
-<header class="band"><div class="wrap">
-<h1>地方 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
-<p class="lead">南関東の10〜12R とばんえいは 🤖AI の勝率・3着内率・期待値（人気とオッズは AI に入れていない）。ほかの重賞は単勝オッズからの目安勝率。{_e(made)}。</p>
-{gone_txt}<nav class="chips">{chips}</nav>
-</div></header>
-<main class="band"><div class="wrap">
-{body}
-<div class="note">
-<h3>タグの意味</h3>
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。JRAの朝刊と同じ見た目で、明るい・暗い表示を切り替えられる。">
+<style>{_CSS}</style>{FORMATION_CSS}</head><body>
+<div class="wrap">
+<header class="top">
+<div class="brand"><h1>🏇 keiba-ebye 地方</h1><span class="date num">{d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</span>
+<button class="themebtn" id="themebtn" type="button">◐ 表示</button></div>
+<nav class="ctl-row">{chips}</nav>
+</header>
+<p class="lead">南関東の10〜12R・高知ファイナル・ばんえいは 🤖AI の勝率・3着内率・期待値（人気とオッズは AI に入れていない）。ほかの重賞は単勝オッズからの目安勝率（📊）。{_e(made)}{gone_txt}</p>
+{_summary(races)}
+<main>{body}</main>
+<details class="notes"><summary>📖 タグの意味と根拠</summary>
 <ul>
 <li>🟫ダート血統 / 🌱芝血統: 父の産駒が JRA でダートを走る割合が70%以上 / 50%未満。<b>目安勝率に ×1.08 / ×0.91 を掛けている</b>。市場は名の通った芝の種牡馬の産駒を買いすぎる（複勝回収 67% 対 74%・2023〜2026 毎年同じ向き）。</li>
 <li>⚖️体重+6〜11kg: 3着内が同じ人気帯より −1〜−2pt（毎年）・複勝回収 64%。⏱️連闘・中1週: +1〜+3pt（毎年）・80%。</li>
@@ -164,9 +310,10 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>ばんえい: 印と勝率は 🤖AI（ばんえいの 6,296R で学習・前5走の着順・勝ち馬との秒差・タイム・斤量の上げ下げ・体重・騎手・厩舎など。人気とオッズは入れていない。学習外の3年で ◎の勝率 26%・1番人気は 35%）。AI が無いときの目安勝率は単勝オッズの勝率 × 💤前走大差負け0.77。⬇️斤量−10kg（+2.2pt）・⬆️斤量+11〜29kg（−2.3pt）・📉体重−15kg以上（−4.3pt）・牡5歳と8歳以上（複勝回収 60台）・🏅/👎騎手は表示だけ。人気薄が売れすぎるので、穴より人気どうしの組がまし。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>
-<p>{_e(FOOTER)}</p>
+</details>
 </div>
-</div></main>
+<footer>{_e(FOOTER)}<br>keiba-ebye 地方 — オフライン表示OK / スマホ最適</footer>
+{_JS}
 </body></html>
 """
 
