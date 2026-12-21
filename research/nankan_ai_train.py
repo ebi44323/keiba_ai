@@ -2,6 +2,7 @@
 使い方:
   python research/nankan_ai_train.py <学習データpkl> eval      # 2024/2025/2026 を前の年までで学習して測る
   python research/nankan_ai_train.py <学習データpkl> final     # 全期間で学習して nankan_ai/ に書く
+  python research/nankan_ai_train.py <高知の学習データpkl> final kochi_ai 0.75   # 高知ファイナル用（勝率を p^0.75 でならす）
 人気・オッズは特徴量に入れない。検証だけで市場（単勝オッズ）と比べる。"""
 import os, sys, json
 import numpy as np
@@ -83,17 +84,19 @@ def evaluate(d, X):
     return pd.concat(out, ignore_index=True)
 
 
-def final(d, X):
+def final(d, X, out=MODEL_DIR, power=1.0):
     tr = np.ones(len(d), bool)
     cats = cats_of(X)
     mw, m3, a, Xc = train_pair(d, X, tr, cats)
-    os.makedirs(MODEL_DIR, exist_ok=True)
-    mw.save_model(os.path.join(MODEL_DIR, 'win.txt'))
-    m3.save_model(os.path.join(MODEL_DIR, 'top3.txt'))
+    os.makedirs(out, exist_ok=True)
+    mw.save_model(os.path.join(out, 'win.txt'))
+    m3.save_model(os.path.join(out, 'top3.txt'))
     feats = list(X.columns)
     meta = dict(feats=feats, cats=cats, a_win=float(a), trained=str(pd.to_datetime(d['date']).max().date()),
                 races=int(d['rid'].nunique()))
-    json.dump(meta, open(os.path.join(MODEL_DIR, 'meta.json'), 'w', encoding='utf-8'), ensure_ascii=False)
+    if power != 1.0:
+        meta['power'] = float(power)
+    json.dump(meta, open(os.path.join(out, 'meta.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     imp = pd.Series(mw.feature_importance('gain'), index=feats).sort_values(ascending=False)
     print((imp / imp.sum()).head(25).round(3).to_string())
     print('saved', meta['a_win'], meta['trained'], meta['races'])
@@ -107,4 +110,6 @@ if __name__ == '__main__':
         r = evaluate(d, X)
         r.to_pickle(sys.argv[3] if len(sys.argv) > 3 else 'nai_eval.pkl')
     else:
-        final(d, X)
+        out = sys.argv[3] if len(sys.argv) > 3 else MODEL_DIR
+        final(d, X, out if os.path.isabs(out) else os.path.join(os.path.dirname(MODEL_DIR), out),
+              float(sys.argv[4]) if len(sys.argv) > 4 else 1.0)

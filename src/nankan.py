@@ -550,10 +550,11 @@ def build_race(race_id: str, grade: str = '') -> dict:
     info['R'] = int(race_id[10:12])
     info['kochi'] = race_id[4:6] == '54' and 'ファイナル' in info.get('name', '') and not grade
     info['ai'] = False
-    if info['nankan']:
+    if info['nankan'] or info['kochi']:
+        # 南関東は nankan_ai/、高知ファイナルは高知の馬柱で学習した kochi_ai/（勝率を p^0.75 でならす）
         try:
             from src.nankan_ai import predict as _ai_predict
-            pr = _ai_predict(phtml, race_id)
+            pr = _ai_predict(phtml, race_id, model='kochi' if info['kochi'] else 'nankan')
         except Exception:
             pr = {}
         for h in info['horses']:
@@ -609,11 +610,13 @@ def format_race(info: dict) -> str:
     if info.get('kochi'):
         st = sanrentan(hs)
         if st:
-            lines.append('三連単（オッズから見た的中率）: ' + ' / '.join(f"{a}→{b}→{c}({p*100:.1f}%)" for p, a, b, c in st))
+            src = 'AI勝率から見た的中率' if info.get('ai') else 'オッズから見た的中率'
+            lines.append(f'三連単（{src}）: ' + ' / '.join(f"{a}→{b}→{c}({p*100:.1f}%)" for p, a, b, c in st))
     return '\n'.join(lines)
 
 
-FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（533R で年齢・性別・人気帯は市場どおり。掛け算はしない）。'
+FOOTER_KOCHI = ('🤖高知ファイナルは AI の勝率（AI%）・3着内率（複%）・期待値。AI は高知の 1,517R（2022〜2026・うちファイナル533R）の馬柱で学習（人気とオッズは入れていない）。'
+                '学習外の年（2024〜2026）のファイナル 317R で ◎の勝率 17%（1番人気は 25%）・AUC 0.65（市場 0.73）。ファイナルは市場の方がはっきり正確で、AI の勝率は高く出すぎたので p^0.75 でならしている。'
                 '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
                 '🪫前走好走で4〜8番人気（複回60・見込み78）・🛌休み明け36日以上（53・83）・🚚転入初戦（高知全体で73・81）は5年でほぼ毎年マイナス（表示だけ）。'
                 'ファイナルの三連単は実際の払戻率が約80%（ほかのレース 72%）で、大穴の組でも取られ方が軽い。100%は超えない。')

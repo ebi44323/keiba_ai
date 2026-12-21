@@ -1037,6 +1037,35 @@ def test_nankan_ai():
     assert '💣AI上位の人気薄' in d[7]['tags'] and '💣AI上位の人気薄' not in d[4]['tags']
 
 
+def test_kochi_banei_ai():
+    """2026-12-21: 高知ファイナル（kochi_ai/・勝率を p^0.75）とばんえい（banei_ai/）の AI。"""
+    from src.nankan_ai import load
+    m = load('kochi')
+    assert m is not None and m[0].get('power') == 0.75 and m[0]['cats']['place'] == ['54']
+    assert not any('人気' in f or 'オッズ' in f or '単勝' in f for f in m[0]['feats'])
+    from src import banei_ai, banei
+    mb = banei_ai.load()
+    assert mb is not None and not any('人気' in f or 'オッズ' in f or '単勝' in f for f in mb[0]['feats'])
+    assert banei_ai.tsec('1:52.1') == 112.1 and banei_ai.tsec('02:05.2') == 125.2
+    assert banei_ai.trainer_key('[地]大友栄人') == '大友栄人' == banei_ai.trainer_key('ばんえい・大友栄人')
+    past = ('<td class="Past"><div class="Data_Item"><div class="Data01"><span>2026.12.06&nbsp;帯広(ば)</span>'
+            '<span class="Num">6</span></div><div class="Data05"> 200 2:06.4 </div>'
+            '<div class="Data03">10頭&nbsp;1番&nbsp;2人 阿部優哉 670.0</div><div class="Data06">1080(+1)</div>'
+            '<div class="Data07"><a>ホクショウハヤテ</a>(13.2)</div></div></td>')
+    row = ('<tr class="HorseList"><td class="Waku">1</td><td class="Horse_Info"><dt class="Horse05">ばんえい・村上慎一&nbsp;</dt></td>'
+           '<td class="Jockey"><span class="Barei">セ6栗</span> 阿部優<br /> <span>680.0</span></td>' + past + '</tr>')
+    html = '<div class="RaceData01">19:10発走 / 直200m / 天候:晴 / 水分量:2.1</div>' + row
+    d = banei_ai.parse_page(html, '202665122110', {1: (1090, 10)})
+    r = d.iloc[0]
+    assert (r['調教師'], r['騎手'], r['斤量'], r['水分'], r['体重']) == ('村上慎一', '阿部優', 680.0, 2.1, 1090)
+    assert (r['p1_着'], r['p1_差'], r['p1_タイム'], r['p1_斤量'], r['p1_頭数'], r['p1_体重']) == (6, 13.2, 126.4, 670.0, 10, 1080)
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, 'tags': [], 'AI': (p, min(1, p * 3))} for i, p in
+          enumerate([0.02, 0.1, 0.1, 0.3, 0.1, 0.1, 0.1, 0.18])]
+    out = banei.score(hs, ai=True)
+    assert out[0]['馬番'] == 4 and '⚠️AIが低い人気馬' in next(h for h in out if h['馬番'] == 1)['tags']
+    assert '💣AI上位の人気薄' in next(h for h in out if h['馬番'] == 8)['tags']
+
+
 def test_parse_baba_tenki():
     """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
     from bs4 import BeautifulSoup

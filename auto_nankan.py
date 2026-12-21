@@ -176,7 +176,7 @@ def run(date8=None, force=False, no_post=False):
     ai_any = any(r.get('ai') for r in races + graded)
     foot = (FOOTER_AI + ' ' if ai_any else '') + (FOOTER if races and not ai_any else '') + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else '') + \
         (f' {FOOTER_JPN}' if any(r.get('jpn') for r in races + graded) else '') + \
-        (f' {banei.FOOTER}' if braces else '')
+        (f' {banei.FOOTER_AI if any(r.get("ai") for r in braces) else banei.FOOTER}' if braces else '')
     blocks.append(f'-# {foot.strip()}')
     msgs = _chunks(blocks)
     for m in msgs:

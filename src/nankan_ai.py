@@ -17,8 +17,11 @@ import pandas as pd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_DIR = os.path.join(ROOT, 'nankan_ai')
+# 高知ファイナルは高知の馬柱だけで学習した別のモデル（research/nankan_ai_train.py final kochi_ai 0.75）
+MODEL_DIRS = {'nankan': MODEL_DIR, 'kochi': os.path.join(ROOT, 'kochi_ai')}
 NANKAN_CODE = {'42': '浦和', '43': '船橋', '44': '大井', '45': '川崎'}
 NANKAN_PL = set(NANKAN_CODE.values())
+PLACE_NAME = dict(NANKAN_CODE, **{'54': '高知'})   # 「前走と同じ場」を見るための場コード→場名（南関東の行は変わらない）
 JRA_PL = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
 BABA_IDX = {'良': 0, '稍': 1, '重': 2, '不': 3}
 CLS = {'C3': 1, 'C2': 2, 'C1': 3, 'B3': 4, 'B2': 5, 'B1': 6, 'A2': 7, 'A1': 8}
@@ -193,7 +196,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
         X[p + '格'] = d[p + '名'].map(cls_code)
         prev = date if k == 1 else pos[k - 1]
         X[p + '間隔'] = (prev - pd_).dt.days.astype(float)
-        X[p + '同場'] = (d[p + '場'] == d['place'].map(NANKAN_CODE)).astype(float).where(pd_.notna())
+        X[p + '同場'] = (d[p + '場'] == d['place'].map(PLACE_NAME)).astype(float).where(pd_.notna())
         X[p + '南関'] = d[p + '場'].isin(NANKAN_PL).astype(float).where(pd_.notna())
         X[p + '着'] = rk
         pos[k] = pd_
@@ -245,24 +248,26 @@ def race_softmax(logit, rid, a):
 _M = {}
 
 
-def load():
-    """モデル（無ければ None）。"""
-    if 'm' in _M:
-        return _M['m']
+def load(model: str = 'nankan'):
+    """モデル（無ければ None）。model は 'nankan'（南関東）か 'kochi'（高知ファイナル）。"""
+    if model in _M:
+        return _M[model]
     try:
         import lightgbm as lgb
-        meta = json.load(open(os.path.join(MODEL_DIR, 'meta.json'), encoding='utf-8'))
-        mw = lgb.Booster(model_file=os.path.join(MODEL_DIR, 'win.txt'))
-        m3 = lgb.Booster(model_file=os.path.join(MODEL_DIR, 'top3.txt'))
-        _M['m'] = (meta, mw, m3)
+        d = MODEL_DIRS[model]
+        meta = json.load(open(os.path.join(d, 'meta.json'), encoding='utf-8'))
+        mw = lgb.Booster(model_file=os.path.join(d, 'win.txt'))
+        m3 = lgb.Booster(model_file=os.path.join(d, 'top3.txt'))
+        _M[model] = (meta, mw, m3)
     except Exception:
-        _M['m'] = None
-    return _M['m']
+        _M[model] = None
+    return _M[model]
 
 
-def predict(html: str, rid: str) -> dict:
-    """馬柱ページ → {馬番: (AI勝率, AI複勝率)}。取消の馬は除いてレース内で足して1にそろえる。モデルが無ければ {}。"""
-    m = load()
+def predict(html: str, rid: str, model: str = 'nankan') -> dict:
+    """馬柱ページ → {馬番: (AI勝率, AI複勝率)}。取消の馬は除いてレース内で足して1にそろえる。モデルが無ければ {}。
+    meta に power があれば勝率を p^power でならす（高知ファイナルは学習外で勝率が高く出すぎたので 0.75）。"""
+    m = load(model)
     if m is None or not html:
         return {}
     meta, mw, m3 = m
@@ -275,7 +280,7 @@ def predict(html: str, rid: str) -> dict:
     X = to_cat(features(df), meta['cats'])[meta['feats']]
     lw = mw.predict(X, raw_score=True)
     l3 = m3.predict(X, raw_score=True)
-    pw = race_softmax(lw, df['rid'], meta['a_win'])
+    pw = race_softmax(lw, df['rid'], meta['a_win'] * meta.get('power', 1.0))
     p3 = 1 / (1 + np.exp(-l3))
     k = max(min(3, len(df)), 1)
     p3 = np.clip(p3 * k / max(p3.sum(), 1e-9), 0, 0.98)   # 3着内は頭数ぶん（3頭）に合わせる
