@@ -1017,6 +1017,26 @@ def test_kochi_final():
     assert tg[3] == ['🚚転入初戦（前走佐賀）'] and tg[9] == []
 
 
+def test_nankan_ai():
+    """2026-12-21: 南関東の AI。モデルが読めて、印・勝率・期待値が AI の順になる。"""
+    from src.nankan_ai import load, CAT_COLS, cls_code
+    m = load()
+    assert m is not None
+    meta = m[0]
+    assert all(c in meta['feats'] for c in CAT_COLS) and 0.5 < meta['a_win'] < 1.6
+    assert not any('人気' in f or 'オッズ' in f or '単勝' in f for f in meta['feats'])   # 人気・オッズは入れない
+    assert cls_code('サラ系一般 C2七') == 2 and cls_code('カムイユ(A2)') == 7 and cls_code('第27回クラウンC(重賞)') == 9
+    from src.nankan import score
+    ai = [(0.05, 0.2), (0.10, 0.3), (0.15, 0.4), (0.30, 0.6), (0.05, 0.2), (0.05, 0.2), (0.30, 0.5)]
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '年齢': 4, '所属': '浦和', 'AI': ai[i]} for i in range(7)]
+    r = score(hs, nankan=True, ai=True)
+    assert [h['馬番'] for h in r[:2]] == [4, 7] and r[0]['印'] == '◎'
+    assert abs(sum(h['目安勝率'] for h in r) - 1) < 1e-9
+    d = {h['馬番']: h for h in r}
+    assert abs(d[4]['期待値'] - d[4]['目安勝率'] * 5.0) < 1e-9
+    assert '💣AI上位の人気薄' in d[7]['tags'] and '💣AI上位の人気薄' not in d[4]['tags']
+
+
 def test_parse_baba_tenki():
     """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
     from bs4 import BeautifulSoup

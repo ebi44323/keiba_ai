@@ -27,7 +27,7 @@ import logging
 
 import requests
 
-from src.nankan import collect, format_race, FOOTER, FOOTER_OTHER, FOOTER_JPN, FOOTER_KOCHI, race_list, grade_ids, build_race, kochi_final
+from src.nankan import collect, format_race, FOOTER, FOOTER_AI, FOOTER_OTHER, FOOTER_JPN, FOOTER_KOCHI, race_list, grade_ids, build_race, kochi_final
 from src.nankan_html import build_html, build_meta
 from src import banei
 from src.discord_utils import posted_races_get, posted_races_mark
@@ -173,7 +173,8 @@ def run(date8=None, force=False, no_post=False):
         blocks += [f"🐴 **ばんえい {d.month}/{d.day}({wd}) 最終3レース**"] + [banei.format_race(r) for r in braces]
     if graded:
         blocks += [f"🏆 **地方の重賞 {d.month}/{d.day}({wd})**"] + [format_race(r) for r in graded]
-    foot = (FOOTER if races else '') + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else '') + \
+    ai_any = any(r.get('ai') for r in races + graded)
+    foot = (FOOTER_AI + ' ' if ai_any else '') + (FOOTER if races and not ai_any else '') + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else '') + \
         (f' {FOOTER_JPN}' if any(r.get('jpn') for r in races + graded) else '') + \
         (f' {banei.FOOTER}' if braces else '')
     blocks.append(f'-# {foot.strip()}')

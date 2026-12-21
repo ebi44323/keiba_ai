@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: 依存パッケージインストール
-        run: pip install --quiet requests==2.32.5 huggingface_hub==1.7.2
+        run: pip install --quiet requests==2.32.5 huggingface_hub==1.7.2 lightgbm==4.6.0 pandas==2.3.3 numpy==2.4.2
       - name: 南関東 夕方投稿
         env:
           HF_TOKEN:            ${{ secrets.HF_TOKEN }}

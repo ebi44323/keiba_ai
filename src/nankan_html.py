@@ -63,9 +63,9 @@ def _e(x):
 
 
 def _tag_cls(t):
-    if any(k in t for k in ('門別', 'ダート血統', '連闘', '斤量−', '🏅', '軽ハンデ')):
+    if any(k in t for k in ('門別', 'ダート血統', '連闘', '斤量−', '🏅', '軽ハンデ', '💣', '遠征', '前走大敗でも')):
         return 'p'
-    if any(k in t for k in ('JRA転入', '7歳', '芝血統', '体重+', '叩き2', '前走逃げ', '💤', '斤量+', '📉', '👎', '前走芝', '地方の1番人気', '5歳', '8歳', '9歳', '10歳', '11歳')):
+    if any(k in t for k in ('JRA転入', '7歳', '芝血統', '体重+', '叩き2', '前走逃げ', '💤', '斤量+', '📉', '👎', '前走芝', '地方の1番人気', 'AIが低い', '厩舎', '前走勝ち', '牝馬の人気', '5歳', '8歳', '9歳', '10歳', '11歳')):
         return 'n'
     return 'j'
 
@@ -83,6 +83,7 @@ def _race_html(info):
     if not hs:
         return f'<section class="race" id="r{_e(rid)}">{head}<div class="foot">オッズが取れませんでした</div></section>'
     mx = max(h['目安勝率'] for h in hs) or 1
+    ai = info.get('ai')
     rows = []
     for h in hs:
         tags = ''.join(f'<span class="tg {_tag_cls(t)}">{_e(t)}</span>' for t in h.get('tags', []))
@@ -94,13 +95,16 @@ def _race_html(info):
             f'<tr class="{"top" if h["印"] == "◎" else ""}"><td class="mk{" h" if h["印"] == "◎" else ""}">{_e(h["印"])}</td>'
             f'<td class="um">{h["馬番"]}</td><td>{_e(h["馬名"])}{kt}<div>{tags}</div></td>'
             f'<td class="od">{h["オッズ"]:.1f}<small>倍 {nk}</small></td>'
-            f'<td><div class="bar"><i style="width:{w*0.7:.0f}%"></i><span>{h["目安勝率"]*100:.0f}%</span></div></td></tr>')
+            f'<td><div class="bar"><i style="width:{w*0.7:.0f}%"></i><span>{h["目安勝率"]*100:.0f}%</span></div></td>'
+            + (f'<td class="od">{(h.get("AI複勝率") or 0)*100:.0f}%</td><td class="od">{h.get("期待値", 0):.2f}</td>' if ai else '')
+            + '</tr>')
     table = ('<div style="overflow-x:auto"><table><thead><tr><th>印</th><th>馬</th><th>馬名</th><th>単勝</th>'
-             '<th>目安勝率</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
+             + ('<th>AI勝率</th><th>AI複勝率</th><th>期待値</th>' if ai else '<th>目安勝率</th>')
+             + '</tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
     foot = []
     um = umatan(hs)
     if um:
-        foot.append('<div><span class="k">馬単（目安勝率から）</span> ' +
+        foot.append(f'<div><span class="k">馬単（{"AI勝率" if ai else "目安勝率"}から）</span> ' +
                     ' / '.join(f'<b>{a}→{b}</b> {p*100:.0f}%' for p, a, b in um) + '</div>')
     keep = [h for h in hs if any('門別' in t for t in h.get('tags', []))]
     drop = [h for h in hs if any(('JRA転入' in t or '7歳' in t or '💤' in t or '📉' in t or '前走芝' in t) for t in h.get('tags', []))]
@@ -132,7 +136,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <style>{_CSS}</style></head><body>
 <header class="band"><div class="wrap">
 <h1>地方 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
-<p class="lead">南関東の10〜12R・ばんえいの最終3レース・全場の重賞の、単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
+<p class="lead">南関東の10〜12R は 🤖AI の勝率・3着内率・期待値（人気とオッズは AI に入れていない）。ばんえい・ほかの重賞は単勝オッズからの目安勝率。{_e(made)}。</p>
 {gone_txt}<nav class="chips">{chips}</nav>
 </div></header>
 <main class="band"><div class="wrap">

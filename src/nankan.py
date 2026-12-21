@@ -366,7 +366,7 @@ def bad_trainers() -> set:
     return _TR_CACHE['ids']
 
 
-def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = False) -> list:
+def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = False, ai: bool = False) -> list:
     """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
     kochi=True（高知ファイナル）: 掛け算はしない（533R で 7歳以上は市場どおり・JRA所属はほぼ出ない）。
     タグは ⚖️体重+6〜11kg / 📉体重−10kg以下 だけ（kochi_tags）。
@@ -430,12 +430,24 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             # 南関東に所属する馬だけ（交流重賞の中央馬・門別からの遠征馬に「転入」は付けない）
             h['tags'] += h.get('転入', []) + h.get('仕上がり', [])
         h['_w'] = h['市場勝率'] * f
+    if ai and any(h.get('AI') for h in hs):
+        # 南関東の AI（src/nankan_ai.py）。勝率・印・期待値は AI だけで決める（人気・オッズは AI に入れていない）
+        for h in hs:
+            h['_w'] = h['AI'][0] if h.get('AI') else h['市場勝率'] * 0.5
     tot = sum(h['_w'] for h in hs)
     for h in hs:
         h['目安勝率'] = h['_w'] / tot
     hs.sort(key=lambda h: -h['目安勝率'])
     for i, h in enumerate(hs):
         h['印'] = '◎〇▲△△'[i] if i < 5 else ''
+    if ai and any(h.get('AI') for h in hs):
+        for i, h in enumerate(hs):
+            h['AI複勝率'] = max(h['AI'][1], h['目安勝率']) if h.get('AI') else None
+            h['期待値'] = h['目安勝率'] * h['オッズ']
+            if i < 5 and rank[id(h)] >= 6:
+                h['tags'].insert(0, '💣AI上位の人気薄')
+            elif i >= 8 and rank[id(h)] <= 3:
+                h['tags'].insert(0, '⚠️AIが低い人気馬')
     return hs
 
 
@@ -537,7 +549,18 @@ def build_race(race_id: str, grade: str = '') -> dict:
     info['nankan'] = race_id[4:6] in NANKAN
     info['R'] = int(race_id[10:12])
     info['kochi'] = race_id[4:6] == '54' and 'ファイナル' in info.get('name', '') and not grade
-    info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'])
+    info['ai'] = False
+    if info['nankan']:
+        try:
+            from src.nankan_ai import predict as _ai_predict
+            pr = _ai_predict(phtml, race_id)
+        except Exception:
+            pr = {}
+        for h in info['horses']:
+            h['AI'] = pr.get(h['馬番'])
+        info['ai'] = bool(pr)
+    info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'],
+                           ai=info['ai'])
     return info
 
 
@@ -561,15 +584,23 @@ def format_race(info: dict) -> str:
     if not hs:
         return head + '\nオッズが取れませんでした'
     lines = [head]
+    if info.get('ai'):
+        lines[0] += '　🤖AI'
     shown = hs if info.get('kochi') else \
-        hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t for t in h['tags'])]
+        hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t or 'AIが低い' in t
+                                           for t in h['tags'])]
     for h in shown:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
         tg = ' ' + ' '.join(h['tags']) if h['tags'] else ''
         kt = kin_txt(h)
         kt = f' {kt}' if kt else ''
-        lines.append(f"{mk} {h['馬番']:>2} {h['馬名']}{kt}　{h['オッズ']:.1f}倍({nk})　目安{h['目安勝率']*100:.0f}%{tg}")
+        if info.get('ai'):
+            fk = f" 複{h['AI複勝率']*100:.0f}%" if h.get('AI複勝率') else ''
+            ev = f" 期待値{h['期待値']:.2f}" if h.get('期待値') is not None else ''
+            lines.append(f"{mk} {h['馬番']:>2} {h['馬名']}{kt}　{h['オッズ']:.1f}倍({nk})　AI{h['目安勝率']*100:.0f}%{fk}{ev}{tg}")
+        else:
+            lines.append(f"{mk} {h['馬番']:>2} {h['馬名']}{kt}　{h['オッズ']:.1f}倍({nk})　目安{h['目安勝率']*100:.0f}%{tg}")
     um = umatan(hs)
     if um:
         lines.append('馬単: ' + ' / '.join(f"{a}→{b}({p*100:.0f}%)" for p, a, b in um))
@@ -586,6 +617,13 @@ FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（
                 '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
                 '🪫前走好走で4〜8番人気（複回60・見込み78）・🛌休み明け36日以上（53・83）・🚚転入初戦（高知全体で73・81）は5年でほぼ毎年マイナス（表示だけ）。'
                 'ファイナルの三連単は実際の払戻率が約80%（ほかのレース 72%）で、大穴の組でも取られ方が軽い。100%は超えない。')
+
+
+FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・期待値（AI勝率×単勝）。印は AI の順。'
+             'AI は南関東の 13,130R（2022-12〜2026-12）の馬柱で学習（前5走の着順・着差・上り・位置・騎手・厩舎・血統・斤量・体重など。人気とオッズは入れていない）。'
+             '学習外の年（2024〜2026）で ◎の勝率 34〜36%（1番人気は 41〜44%）・勝率の当たり具合は予測どおり。'
+             '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI9位以下。'
+             '市場（単勝オッズ）の方が正確で、AI の印も期待値も払戻は見込みどおり（100%は超えない）。タグは表示だけ。')
 
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
