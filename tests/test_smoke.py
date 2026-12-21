@@ -1182,5 +1182,22 @@ def test_formation_view():
     page = build_html([info], '20261221')
     assert 'kbfm' in page and 'テスト特別' in page and '前に行く馬 1頭' in page and 'kbrs' not in page
 
+
+def test_kouryu_ai():
+    """交流重賞 AI: 格の付け方・馬IDの読み取り・Harville の3着内・モデルの係数がそろっていること。"""
+    import numpy as np
+    from src import kouryu_ai as ka
+    assert ka.grade('かしわ記念 Jpn1', '船橋') == 9.5 and ka.grade('天王山S OP', '京都') == 8.5
+    assert ka.grade('岩鷲賞 重賞', '盛岡') == 6.5 and ka.grade('グランシャ 重賞', '門別') > ka.grade('岩鷲賞 重賞', '盛岡')
+    assert ka.grade('3勝クラス', '阪神') > ka.grade('1勝クラス', '阪神')
+    html = ('<tr class="HorseList"><td class="Waku4">4</td><td class="Waku">7</td>'
+            '<a href="https://db.netkeiba.com/horse/2018103508/">x</a></tr>')
+    assert ka.horse_ids(html) == {7: '2018103508'}
+    p3 = ka.harville_top3(np.array([.5, .3, .1, .1]))
+    assert abs(p3.sum() - 3) < 1e-6 and p3[0] > p3[1] > p3[2]
+    m = ka.load()
+    assert m is not None and set(m['coef']) == set(ka.FEATS) and set(m['mu']) == set(ka.FEATS)
+    assert m['coef']['jra'] > 0
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

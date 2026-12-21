@@ -38,6 +38,7 @@ OUT_SIRE = os.path.join(ROOT, 'sire_dirt_rate.csv')     # 南関東の父の型:
 OUT_SURF = os.path.join(ROOT, 'turf_only.csv')
 OUT_TR_COND = os.path.join(ROOT, 'trainer_cond.csv')  # 調教師ごとの得意・苦手な条件（芝→ダ・2歳・乗り替わり・ダート・5歳以上。2026-12-21）
 OUT_TRAINER = os.path.join(ROOT, 'last_trainer.csv')    # 🔀転厩・休み明け: 馬ごとの最後の調教師（2026-12-21）          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
+OUT_JRA_SI = os.path.join(ROOT, 'jra_si.csv')             # 交流重賞 AI: 中央馬の直近6走のスピード指数（2026-12-21）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値', 'タイム差']
@@ -372,7 +373,31 @@ def build_turf_only() -> None:
     print(f'turf_only.csv: {len(g)}頭')
 
 
+def build_jra_si() -> None:
+    """交流重賞 AI（src/kouryu_ai.py）用: 直近400日にダートを走った馬の、直近800日の中の最後の6走のスピード指数。
+    馬ID, 日付(YYYYMMDD), スピード指数。"""
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=['馬ID', '日付', '芝/ダート', 'スピード指数'], dtype=str, encoding='utf-8-sig')
+    df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    df['スピード指数'] = pd.to_numeric(df['スピード指数'], errors='coerce')
+    df = df[df['日付'].notna() & df['スピード指数'].notna()]
+    last = df['日付'].max()
+    df = df[df['日付'] >= last - pd.Timedelta(days=800)].sort_values('日付')
+    dirt = set(df[df['芝/ダート'].astype(str).str.startswith('ダ') & (df['日付'] >= last - pd.Timedelta(days=400))]['馬ID'])
+    df = df[df['馬ID'].isin(dirt)].groupby('馬ID').tail(6)
+    out = pd.DataFrame({'馬ID': df['馬ID'], '日付': df['日付'].dt.strftime('%Y%m%d'), 'スピード指数': df['スピード指数'].round(1)})
+    out.to_csv(OUT_JRA_SI, index=False)
+    print(f'jra_si.csv: {len(out)}行・{out["馬ID"].nunique()}頭')
+
+
 def main():
+    try:
+        build_jra_si()
+    except Exception as e:
+        print(f'jra_si.csv を作れなかった（スキップ）: {e}')
     try:
         build_trainer_cond()
     except Exception as e:

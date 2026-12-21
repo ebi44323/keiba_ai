@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-21ab`
+- 現在: `v2026-12-21ac`
 
 ---
 
@@ -32,7 +32,7 @@ fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる�
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        （jra_si.csv＝交流重賞AI用の中央馬の直近6走のスピード指数も作る）展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -52,6 +52,7 @@ src/
   nankan.py                南関東 10〜12R の出馬表・単勝オッズ（nar.netkeiba.com）。南関東は AI（nankan_ai.py）、ほかは単勝からの目安勝率
   nankan_ai.py             南関東の AI（馬柱ページ1枚から特徴量・LightGBM 1着/3着内・モデルは nankan_ai/ のテキスト。v2026-12-21z）
   banei.py                 ばんえいの最終3レース（夕方投稿・v2026-12-21aa から印・勝率は AI（banei_ai.py）。AI が無いときは単勝の勝率×前走大差負け0.77・タグは表示だけ）
+  kouryu_ai.py             交流重賞（Jpn・G）の AI（どの場でも。335R で学習した12項目の条件付きロジット・モデルは kouryu_ai/model.json・中央馬のスピード指数は jra_si.csv。v2026-12-21ac）
   banei_ai.py              ばんえいの AI（馬柱から前5走・LightGBM 1着/3着内・モデルは banei_ai/。学習は research/banei_ai_*.py）
   nankan_html.py           地方のアーティファクト用HTML（nankan-report ブランチ経由で定期タスクが差し替える・v2026-12-21ab から JRA の朝刊と同じカードの見た目＋隊列予想図）
   formation_view.py        隊列予想図（1角の想定隊列の静止画・SVG・JS なし。朝刊・アプリ・地方で共用。v2026-12-21ab でアニメーションのレースシミュレーターから置き換え）
@@ -445,6 +446,11 @@ git push origin main
   学習外の年（2024〜2026）: AUC 0.80〜0.81（市場 0.85〜0.86）・◎勝率 34〜36%（1番人気 41〜44%）・勝率は予測どおり・◎の複回 84.5（見込み85）。100%は超えない。
   モデル `nankan_ai/`（win.txt・top3.txt・meta.json）は**毎週は作り直さない**（作り直すなら南関東の馬柱を集め直して `research/nankan_ai_data.py` → `research/nankan_ai_train.py final`）。
   南関東以外の重賞は単勝からの目安勝率のまま。`docs/nankan_ai_2026-12-21.md`
+- **交流重賞にも AI（v2026-12-21ac・`src/kouryu_ai.py`）**: 南関東の AI を他場の重賞 915R に流用すると AUC 0.78（市場 0.88）・◎勝率32%（1番人気48%）・市場に足した重み −0.03 で使えなかった。
+  交流重賞 335R（2019〜2026）だけで 12 項目の条件付きロジット（前5走の格−着差・中央か地方か・年齢・斤量・前走芝・中央馬のスピード指数）。木のモデルは年ごとのぶれが大きく負けた。
+  学習外の6年 255R: AUC 0.835（市場 0.883）・◎勝率35%（予測33%・1番人気42%）・◎の複回87（1番人気89）。南関東の交流重賞 73R でも ◎勝率33%（南関東の AI 22%）なので、交流重賞はどの場でもこれ。
+  回り・小回り・直線・輸送距離・北海道越え・厩舎・騎手・中央の重賞実績も足したが学習外で良くならない。差は中央馬どうしの比べ（AUC 0.69 vs 市場 0.78）。
+  市場と比べると、同じ場・同じ回りで走れている馬と北海道越えの遠征馬はやや売れすぎ（各 95% 前後・20項目から探したので弱い）。毎週は作り直さない（`research/kouryu_ai_train.py`）。`docs/kouryu_ai_2026-12-21.md`
 - **高知ファイナルとばんえいにも AI（v2026-12-21aa）**: 高知は高知の馬柱 1,517R で学習した `kochi_ai/`（`nankan_ai.predict(model='kochi')`・勝率を p^0.75 でならす）。
   学習外のファイナル 317R で ◎勝率 17%（1番人気 25%）・AUC 0.65（市場 0.73）＝市場の方がはっきり正確。
   ばんえいは `src/banei_ai.py`・`banei_ai/`（結果の表から前5走を組み立てて学習・本番は馬柱から同じ列）。学習外 5,180R で ◎勝率 26%（1番人気 35%）・AUC 0.70（市場 0.79）・勝率は予測どおり。

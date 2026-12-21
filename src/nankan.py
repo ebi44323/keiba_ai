@@ -550,7 +550,18 @@ def build_race(race_id: str, grade: str = '') -> dict:
     info['R'] = int(race_id[10:12])
     info['kochi'] = race_id[4:6] == '54' and 'ファイナル' in info.get('name', '') and not grade
     info['ai'] = False
-    if info['nankan'] or info['kochi']:
+    if info.get('jpn'):
+        # 交流重賞（Jpn・G）はどの場でも交流重賞だけで学習した AI（src/kouryu_ai.py）。
+        # 南関東の交流重賞 73R（2024〜2026・学習外）でも ◎勝率 33%（南関東の AI は 22%・1番人気 38%）。
+        try:
+            from src.kouryu_ai import predict as _k_predict
+            pr = _k_predict(phtml, race_id)
+        except Exception:
+            pr = {}
+        for h in info['horses']:
+            h['AI'] = pr.get(h['馬番'])
+        info['ai'] = bool(pr)
+    elif info['nankan'] or info['kochi']:
         # 南関東は nankan_ai/、高知ファイナルは高知の馬柱で学習した kochi_ai/（勝率を p^0.75 でならす）
         try:
             from src.nankan_ai import predict as _ai_predict
