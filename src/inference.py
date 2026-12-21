@@ -903,7 +903,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 前走で何があったか（展開負け・不利・出遅れ…）。表示専用で勝率・◎には使わない（2026-12-19）
         try:
             from src.race_flags import attach_prev_flags, attach_today_flags
-            df_test = attach_prev_flags(df_test)
+            df_test = attach_prev_flags(df_test, race_date=race_date_str)
             df_test = attach_today_flags(df_test)   # 🏇騎手強化・⚖️軽量注意・🏅腕で人気薄・🚚関東馬の西遠征（表示専用）
         except Exception as _rfe:
             logger.warning(f'前走フラグの付与をスキップ: {_rfe}')

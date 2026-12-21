@@ -21,6 +21,8 @@ TAGS = {
     # 前走10着以下・勝ち馬から1.0秒以内。今走が芝のときだけ付ける（ダートは効かない）。
     # 複回 87（見込み71・95%区間 79〜95・見込み超の確率100%）・5年すべてプラス・100は超えない（docs/remeasure_2026-12-21.md）
     '着順負け': ('📏着順ほど負けてない', 'g'),
+    # いつも前なのに前走は1角で後ろ25%に下がって負けた（芝だけ・前走から120日以内）。複回115・見込み71・5年すべてプラス
+    '位置負け': ('🔙位置取り負け', 'g'),
     # 不利・出遅れは「起きた事実」として中立色。次走で買い材料になる裏付けは無い
     # （払戻を全部使って 被害馬 複回75・見込み73、被害で負けた馬 68・見込み69＝市場どおり。docs/remeasure_2026-12-21.md）
     '被害': ('🚧前走不利', 'n'),
@@ -58,8 +60,9 @@ def _load() -> pd.DataFrame:
     return _CACHE['df']
 
 
-def attach_prev_flags(df: pd.DataFrame) -> pd.DataFrame:
-    """df（馬ID・最新_日付 を持つ）に '前走フラグ'（'|'区切り）と '前走メモ' を足して返す。"""
+def attach_prev_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
+    """df（馬ID・最新_日付 を持つ）に '前走フラグ'（'|'区切り）と '前走メモ' を足して返す。
+    race_date があれば 🔙位置取り負け は前走から120日以内だけ（121日以上は効かない）。"""
     df = df.copy()
     df['前走フラグ'], df['前走メモ'] = '', ''
     if '馬ID' not in df.columns or '最新_日付' not in df.columns:
@@ -78,9 +81,14 @@ def attach_prev_flags(df: pd.DataFrame) -> pd.DataFrame:
         if '展開負け強' in fl and '展開負け' in fl:
             fl.remove('展開負け')
         memo = str(r['内容'])
-        if '着順負け' in fl and str(df.at[idx, '芝/ダート'] if '芝/ダート' in df.columns else '') != '芝':
+        turf = str(df.at[idx, '芝/ダート'] if '芝/ダート' in df.columns else '') == '芝'
+        if '着順負け' in fl and not turf:
             fl.remove('着順負け')   # 芝だけ（ダートは同じ型でも効かない）
             memo = ' / '.join(m for m in memo.split(' / ') if '勝ち馬から' not in m)
+        far = race_date is not None and (pd.Timestamp(race_date) - pd.Timestamp(d)).days > 120
+        if '位置負け' in fl and (not turf or far):
+            fl.remove('位置負け')   # 芝・120日以内だけ（ダートは逆向き 58/70）
+            memo = ' / '.join(m for m in memo.split(' / ') if 'いつもは前なのに' not in m)
         df.at[idx, '前走フラグ'] = '|'.join(fl)
         df.at[idx, '前走メモ'] = memo
     return df

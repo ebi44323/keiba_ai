@@ -113,6 +113,31 @@ def bias_flags(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+POS_HAB = 0.3        # 位置負け: 直前4走（2走以上）の1角の位置の平均がこれ以内（前から30%）
+POS_TEN = 0.75       # その走で1角が後ろから25%以内
+POS_FIN = 0.5        # 着順が後ろ半分
+
+
+def position_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """いつもの位置を取れずに負けた馬（2026-12-21）。pace_flags・bias_flags の後に呼ぶ（ten・fin を使う）。
+
+    ふだん1角で前30%以内の馬が、その走で1角が後ろ25%に下がり、着順が後ろ半分（8頭以上・障害を除く）。
+    次走が**芝**で前走から120日以内なら 複回 115（見込み71・95%区間 85〜147・100超の確率82%・2022〜2026 毎年プラス）・
+    単回 135〜146。近い閾値（普段25〜40%・1角60〜80%）でも見込み超の確率93〜100%。JRA の出遅れ記録が付いた馬はこのうち8頭だけで、
+    記録に残らない「位置取り負け」。次走ダートは 58（見込み70）で逆向き → 付け外しは src/race_flags.py: attach_prev_flags。
+    もとは 197通りの「前壁・軽い出遅れ」の探しで「上位5本を除くと消える」と片付けていた（docs/remeasure_2026-12-21.md）。
+    """
+    jump = df['芝/ダート'] == '障害'
+    s = df[~jump].sort_values(['馬ID', '日付'])
+    hab = s.groupby('馬ID')['ten'].transform(lambda x: x.shift(1).rolling(4, min_periods=2).mean())
+    hit = (hab <= POS_HAB) & (s['ten'] >= POS_TEN) & (s['fin'] >= POS_FIN) & (s['出走頭数'] >= 8)
+    df['flag_pos'] = ''
+    df.loc[hit[hit].index, 'flag_pos'] = '位置負け'
+    df['note_pos'] = [f'いつもは前なのに1角{int(round(t * n))}番手で{int(c)}着' if f and pd.notna(t) and pd.notna(c) else ''
+                      for f, t, n, c in zip(df['flag_pos'], df['ten'], df['出走頭数'], df['着順'])]
+    return df
+
+
 MARGIN_RANK = 10     # 着順負け: 10着以下
 MARGIN_SEC = 1.0     # かつ 勝ち馬から1.0秒以内
 
@@ -275,6 +300,7 @@ def main():
     df = pace_flags(df)  # ペースの平均・σは全期間で取る（直近だけだとコースごとの件数が足りない）
     df = bias_flags(df)
     df = margin_flags(df)
+    df = position_flags(df)
     df = df[df['日付'] >= df['日付'].max() - pd.Timedelta(days=KEEP_DAYS)].copy()
     df['flag_jra'], df['note_jra'] = '', ''
     if os.path.exists(JRA):
@@ -295,6 +321,8 @@ def main():
     df['note_pace'] = join(df['note_pace'], df['note_bias'], ' / ')
     df['flag_pace'] = join(df['flag_pace'], df['flag_margin'], '|')
     df['note_pace'] = join(df['note_pace'], df['note_margin'], ' / ')
+    df['flag_pace'] = join(df['flag_pace'], df['flag_pos'], '|')
+    df['note_pace'] = join(df['note_pace'], df['note_pos'], ' / ')
     df['フラグ'] = join(df['flag_pace'], df['flag_jra'], '|')
     df['note_jra'] = [_jra_note(f, n) for f, n in zip(df['flag_jra'], df['note_jra'])]
     df['内容'] = join(df['note_pace'], df['note_jra'], ' / ')
