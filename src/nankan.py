@@ -234,6 +234,10 @@ def sire_dirt_rate(name: str):
 # 21,345頭で 複回74（見込み79・見込み超0%）・単回72（見込み78）・前後半 −4/−5・5年すべてマイナス・4場とも。冬（12〜2月）は 72 vs 79。
 # 牡馬の1〜5番人気は市場どおり（80 vs 80）。JRA の冬の牝馬と同じ向きで、南関東は1年中（docs/more_2026-12-21.md）
 MARE_NINKI = 5
+# 南関で前走1着の馬が今回2〜8番人気（2026-12-21・表示だけ）。7,521頭で 複回70（見込み77・見込み超0%）・単回68（見込み78）・
+# 3着内 −2.3pt・前後半 −10/−6・5年すべてマイナス・10〜12R だけでも 71 vs 78。前走1着で今回1番人気は市場どおり（88 vs 89）。
+# 南関東は前走の好走を追いかけすぎる（前走2〜3着で4〜8番人気も −6。ただ10〜12R では薄まるので付けない）
+PREV_WIN_NINKI = (2, 8)
 FUNA_OUT_COURSES = ('ダ1000', 'ダ1200')
 FUNA_OUT_REL = 0.75
 BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
@@ -363,6 +367,8 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             h['tags'].append('🪶軽ハンデの人気馬')
         if h.get('船橋外'):
             h['tags'].append('🏁船橋短距離の外枠')
+        if nankan and h.get('前走南関勝ち') and PREV_WIN_NINKI[0] <= rank[id(h)] <= PREV_WIN_NINKI[1]:
+            h['tags'].append('🏆前走勝ち（1番人気でない）')
         if nankan and mixed and str(h.get('性齢', '')).startswith('牝') and h.get('年齢', 0) >= 3 \
                 and rank[id(h)] <= MARE_NINKI:
             h['tags'].append('🚺牝馬の人気馬')
@@ -469,6 +475,7 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
         h['前走芝'] = bool(runs) and len(runs[0]) > 4 and runs[0][4] == '芝'
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
+        h['前走南関勝ち'] = bool(runs) and runs[0][0] in NANKAN_PLACES and runs[0][1] == 1
     if race_id[4:6] == '43' and info.get('course') in FUNA_OUT_COURSES:
         nn = sum(1 for h in info['horses'] if not h.get('取消'))
         for h in info['horses']:

@@ -897,6 +897,14 @@ def test_nankan_mare():
     assert not any('🚺牝馬の人気馬' in h['tags'] for h in score(only, nankan=True))
 
 
+def test_nankan_prev_win():
+    """🏆前走勝ち（1番人気でない）: 南関で前走1着・今回2〜8番人気。"""
+    from src.nankan import score
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '性齢': '牡4', '年齢': 4, '所属': '大井', '前走南関勝ち': i in (0, 1, 8)} for i in range(10)]
+    r = {h['馬番']: h for h in score(hs, nankan=True)}
+    assert sorted(n for n in r if '🏆前走勝ち（1番人気でない）' in r[n]['tags']) == [2]
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan
