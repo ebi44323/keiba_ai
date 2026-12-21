@@ -1,4 +1,6 @@
-"""南関東 夕方投稿（10〜12R）と地方全場の重賞 → Discord。
+"""南関東 夕方投稿（10〜12R）・ばんえいの最終3レースと地方全場の重賞 → Discord。
+
+ばんえい（2026-12-21〜）: 16:45 の回に南関東と一緒に最終3レースを投稿する（src/banei.py）。投稿済みは 'banei'。
 
 地方全場の重賞（ばんえい以外・2026-12-21〜）: 16:30 より前に発走するものは、発走40分前以内になった回に
 1レースずつ投稿する（auto_predict.yml が 9:00〜16:45 の15分ごとに呼ぶ）。16:30 以降に発走するものは
@@ -25,6 +27,7 @@ import requests
 
 from src.nankan import collect, format_race, FOOTER, FOOTER_OTHER, race_list, grade_ids, build_race
 from src.nankan_html import build_html, build_meta
+from src import banei
 from src.discord_utils import posted_races_get, posted_races_mark
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -33,6 +36,7 @@ logger = logging.getLogger('nankan')
 JST = datetime.timezone(datetime.timedelta(hours=9))
 WEBHOOK = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
 MARK = 'nankan'
+BANEI = 'banei'
 EARLIEST = (16, 30)
 FIRST_HOUR = 9
 GRADE_LEAD = 40   # 16:30 より前の重賞は発走40分前から投稿（15分ごとの起動なので25〜40分前に1回）
@@ -103,11 +107,22 @@ def run(date8=None, force=False, no_post=False):
     races, gone = [], []
     if late and MARK not in posted:
         races, gone = collect(date8, now=now if today else None, lst=lst)
-    if not races and not graded:
+    braces = []
+    if late and BANEI not in posted:
+        try:
+            braces, bgone = banei.collect(date8, now=now if today else None, lst=lst)
+            if any(r['ranked'] for r in braces):
+                gone += bgone
+            else:
+                braces = []   # まだ発売前（オッズが全部0）。投稿済みにはしない
+                logger.info('ばんえいのオッズがまだ出ていないので載せない。')
+        except Exception as e:
+            logger.warning(f'ばんえいの取得に失敗: {e}')
+    if not races and not graded and not braces:
         logger.info('今回投稿するレースなし。終了。')
         return
 
-    allr = sorted(races + graded, key=lambda x: (x['time'], x['place']))
+    allr = sorted(races + graded + braces, key=lambda x: (x['time'], x['place']))
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(os.path.join(OUT_DIR, 'latest.html'), 'w', encoding='utf-8') as f:
         f.write(build_html(allr, date8, gone, made_at=now))
@@ -122,9 +137,13 @@ def run(date8=None, force=False, no_post=False):
         if gone:
             head += f"　※発走済み: {'・'.join(gone)}"
         blocks += [head] + [format_race(r) for r in races]
+    if braces:
+        blocks += [f"🐴 **ばんえい {d.month}/{d.day}({wd}) 最終3レース**"] + [banei.format_race(r) for r in braces]
     if graded:
         blocks += [f"🏆 **地方の重賞 {d.month}/{d.day}({wd})**"] + [format_race(r) for r in graded]
-    blocks.append(f'-# {FOOTER}' + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else ''))
+    foot = (FOOTER if races else '') + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else '') + \
+        (f' {banei.FOOTER}' if braces else '')
+    blocks.append(f'-# {foot.strip()}')
     msgs = _chunks(blocks)
     for m in msgs:
         print(m)
@@ -139,6 +158,8 @@ def run(date8=None, force=False, no_post=False):
         sys.exit(1)
     if races:
         posted_races_mark(MARK, date_hf)
+    if braces:
+        posted_races_mark(BANEI, date_hf)
     for r in graded:
         posted_races_mark(f"g:{r['race_id']}", date_hf)
 

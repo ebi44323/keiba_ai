@@ -62,9 +62,9 @@ def _e(x):
 
 
 def _tag_cls(t):
-    if any(k in t for k in ('門別', 'ダート血統', '連闘')):
+    if any(k in t for k in ('門別', 'ダート血統', '連闘', '斤量−', '🏅')):
         return 'p'
-    if any(k in t for k in ('JRA転入', '7歳', '芝血統', '体重+', '叩き2', '前走逃げ')):
+    if any(k in t for k in ('JRA転入', '7歳', '芝血統', '体重+', '叩き2', '前走逃げ', '💤', '斤量+', '📉', '👎', '5歳', '8歳', '9歳', '10歳', '11歳')):
         return 'n'
     return 'j'
 
@@ -100,7 +100,7 @@ def _race_html(info):
         foot.append('<div><span class="k">馬単（目安勝率から）</span> ' +
                     ' / '.join(f'<b>{a}→{b}</b> {p*100:.0f}%' for p, a, b in um) + '</div>')
     keep = [h for h in hs if any('門別' in t for t in h.get('tags', []))]
-    drop = [h for h in hs if any(('JRA転入' in t or '7歳' in t) for t in h.get('tags', []))]
+    drop = [h for h in hs if any(('JRA転入' in t or '7歳' in t or '💤' in t or '📉' in t) for t in h.get('tags', []))]
     if keep:
         foot.append('<div><span class="k">相手に入れたい</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in keep) + '</div>')
     if drop:
@@ -123,13 +123,13 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R）と全場の重賞の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@800&display=swap" rel="stylesheet">
 <style>{_CSS}</style></head><body>
 <header class="band"><div class="wrap">
 <h1>地方 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
-<p class="lead">南関東の10〜12R と全場の重賞の、単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
+<p class="lead">南関東の10〜12R・ばんえいの最終3レース・全場の重賞の、単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
 {gone_txt}<nav class="chips">{chips}</nav>
 </div></header>
 <main class="band"><div class="wrap">
@@ -145,6 +145,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>🔻JRA転入で凡走: JRA から来て南関1〜2戦目で4着以下。3着内 −5pt・複勝回収 54%。含むワイドは 64%。</li>
 <li>👴7歳以上: 含むワイドは 72%（目安勝率 ×0.8）。🐴JRA所属: 交流戦の中央馬（目安勝率 ×1.3）。</li>
 <li>南関東以外の重賞: 目安勝率は単勝オッズの勝率 × 7歳以上0.8 だけ（JRA所属は掛けない。交流重賞の中央馬は市場どおりに勝っている）。転入・仕上がりのタグは南関東で確かめたものなので出さない。</li>
+<li>ばんえい: 目安勝率は単勝オッズの勝率 × 💤前走大差負け0.77 だけ（前走で30秒以上負け・2〜3走前は5秒以内。「調教代わり」と見られて次も売れるが、3着内は同じ人気帯より −4.4pt・毎年）。⬇️斤量−10kg（1つ下の組へ・+2.2pt）、⬆️斤量+11〜29kg（−2.3pt）、📉体重−15kg以上（−4.3pt）、牡5歳・8歳以上（複勝回収 60台）、🏅/👎騎手（2023〜2026 毎年 上 / 下）は表示だけ。人気薄が売れすぎるので、穴より人気どうしの組がまし。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>
 <p>{_e(FOOTER)}</p>

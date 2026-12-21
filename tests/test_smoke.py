@@ -758,5 +758,20 @@ def test_ume():
         ume._CACHE.clear()
 
 
+
+def test_banei():
+    """ばんえい: 前走大差負けの判定・タグ・目安勝率（0.77 を掛けて合計1）。"""
+    from src.banei import big_loss, tags_of, score
+    assert big_loss([{'差': 78.0}, {'差': 42.8}, {'差': 0.2}])
+    assert not big_loss([{'差': 75.2}, {'差': 5.5}, {'差': 14.1}])
+    assert not big_loss([{'差': 10.0}, {'差': 0.0}])
+    h = {'斤量': 695.0, '性齢': 'セ5', '年齢': 5, '牝': False, '騎手': '金田利貴', '馬体重増減': -16}
+    t = tags_of(h, [{'差': 0.0, '斤量': 705.0}])
+    assert '⬇️斤量−10kg' in t and 'セ5歳' in t and '🏅金田利貴' in t and '📉体重-16kg' in t, t
+    hs = [{'馬番': 1, 'オッズ': 2.0, 'tags': ['💤前走40秒負け']}, {'馬番': 2, 'オッズ': 2.0, 'tags': []}]
+    r = score(hs)
+    assert r[0]['馬番'] == 2 and abs(sum(x['目安勝率'] for x in r) - 1) < 1e-9
+    assert abs(r[1]['目安勝率'] / r[0]['目安勝率'] - 0.77) < 1e-9
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)
