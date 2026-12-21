@@ -886,6 +886,17 @@ def test_prev_fav_lost():
     assert f == [False, True, False, False, True, True, False, False]
 
 
+def test_nankan_mare():
+    """🚺牝馬の人気馬: 南関東の混合戦で3歳以上の牝馬・1〜5番人気。牝馬限定戦と2歳は付けない。"""
+    from src.nankan import score
+    sa = ['牝4', '牡4', '牝2', '牝5', '牝3', '牝6', '牡5']
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '性齢': sa[i], '年齢': int(sa[i][1:]), '所属': '大井'} for i in range(7)]
+    r = {h['馬番']: h for h in score(hs, nankan=True)}
+    assert [n for n in r if '🚺牝馬の人気馬' in r[n]['tags']] == [1, 4, 5]
+    only = [dict(h, 性齢='牝4') for h in hs]
+    assert not any('🚺牝馬の人気馬' in h['tags'] for h in score(only, nankan=True))
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan

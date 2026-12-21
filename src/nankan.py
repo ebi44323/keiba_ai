@@ -230,6 +230,10 @@ def sire_dirt_rate(name: str):
 # 船橋ダ1000・1200 の外枠（馬番 / 頭数 > 0.75・2026-12-21・表示だけ）。全レース 4,950頭で 複回79（見込み72・見込み超100%）・
 # 3着内 +2.9pt・前後半 +8/+7・5年すべてプラス・1〜3番人気でも +4。内の1〜2番は 68 vs 68（1〜3番人気は 76 vs 82）。
 # ほかの距離（1500以上）と浦和・大井・川崎の枠は市場どおり（docs/more_2026-12-21.md）
+# 南関東の牡馬・セン馬と一緒のレースで、3歳以上の牝馬の1〜5番人気（2026-12-21・表示だけ）。
+# 21,345頭で 複回74（見込み79・見込み超0%）・単回72（見込み78）・前後半 −4/−5・5年すべてマイナス・4場とも。冬（12〜2月）は 72 vs 79。
+# 牡馬の1〜5番人気は市場どおり（80 vs 80）。JRA の冬の牝馬と同じ向きで、南関東は1年中（docs/more_2026-12-21.md）
+MARE_NINKI = 5
 FUNA_OUT_COURSES = ('ダ1000', 'ダ1200')
 FUNA_OUT_REL = 0.75
 BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
@@ -346,6 +350,8 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
     local = [h for h in hs if h.get('所属') and h.get('所属') not in jra]
     top_local = min(local, key=lambda h: h['オッズ']) if (jpn and local) else None
     light = light_fav(hs) if jpn else set()
+    mixed = any(not str(h.get('性齢', '')).startswith('牝') for h in hs)
+    rank = {id(h): k + 1 for k, h in enumerate(sorted(hs, key=lambda h: h['オッズ']))}
     for h in hs:
         h['市場勝率'] = (1 / h['オッズ']) / inv
         h['tags'] = []
@@ -357,6 +363,9 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             h['tags'].append('🪶軽ハンデの人気馬')
         if h.get('船橋外'):
             h['tags'].append('🏁船橋短距離の外枠')
+        if nankan and mixed and str(h.get('性齢', '')).startswith('牝') and h.get('年齢', 0) >= 3 \
+                and rank[id(h)] <= MARE_NINKI:
+            h['tags'].append('🚺牝馬の人気馬')
         f = 1.0
         if h.get('所属') in jra:
             f *= 1.0 if (nankan and jpn) else F_JRA
