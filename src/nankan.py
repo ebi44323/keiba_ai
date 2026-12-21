@@ -113,6 +113,8 @@ def parse_shutuba(html: str) -> dict:
     m = re.search(r'class="RaceData02">(.*?)</div>', html, re.S)
     info['data2'] = _txt(m.group(1)) if m else ''
     info['grade'] = bool(re.search(r'Icon_GradeType|Jpn|\bS[1-3]\b', raw))
+    # 交流重賞（Jpn・G）。南関東で JRA×1.3 を掛けない・前走芝のタグを出すのに使う
+    info['jpn'] = bool(re.search(r'Icon_GradeType(?:1|2|3|19|20|21)\b|Jpn', raw))
 
     horses = []
     for row in re.findall(r'<tr class="HorseList[^"]*".*?</tr>', html, re.S):
@@ -144,7 +146,7 @@ def parse_shutuba(html: str) -> dict:
 
 
 def parse_past(html: str) -> dict:
-    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置), ...]}（新しい順・最大5走）。
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ), ...]}（新しい順・最大5走）。
     父は parse_sires で別に取る。"""
     out = {}
     for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
@@ -166,7 +168,9 @@ def parse_past(html: str) -> dict:
             except ValueError:
                 dt = None
             c1 = re.search(r'class="Data06">\s*(\d+)', p)
-            runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None))
+            c5 = re.search(r'class="Data05">\s*(芝|ダ)', p)
+            runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None,
+                         c5.group(1) if c5 else None))
         out[um] = runs
     return out
 
@@ -262,22 +266,32 @@ def fetch_odds(race_id: str):
     return out, j.get('odds_status', '')
 
 
-def score(horses: list, nankan: bool = True) -> list:
+def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
     """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
-    nankan=False（南関東以外の重賞）は、そこで確かめた分だけ掛ける（docs/nar_grade_2026-12-21.md）:
-    JRA所属は掛けない（交流重賞の中央馬は市場どおり勝つ）・7歳以上 ×0.8・父の型（SIRE_OTHER が True のとき）。
-    転入・仕上がりのタグは南関東で確かめたものなので出さない。"""
+    JRA所属 ×1.3 は、南関東の交流重賞（Jpn・G）だけ掛けない（docs/kouryu_2026-12-21.md）:
+      南関東の ×1.3 は JRA交流の条件戦で出た数字。南関東の Jpn 重賞（183R）では ×0.88 で、掛けると前後半とも外れが増える。
+      南関東以外の重賞（152R）は ×1.3〜1.5（学習の切れ目を3通り変えても学習外で市場より当たる）。
+    nankan=False（南関東以外の重賞）は 7歳以上 ×0.8 も掛ける。父の型は SIRE_OTHER が True のときだけ。
+    転入・仕上がりのタグは南関東で確かめたものなので、南関東の開催で南関東に所属する馬だけ。
+    交流重賞のタグ（表示だけ）: 🔄前走芝（JRA所属で前走が芝）・🏠地方の1番人気（地方馬の中で一番売れている馬）。"""
     hs = [h for h in horses if h.get('オッズ') and h['オッズ'] > 0 and not h.get('取消')]
     if not hs:
         return []
     inv = sum(1 / h['オッズ'] for h in hs)
+    jra = ('栗東', '美浦')
+    local = [h for h in hs if h.get('所属') and h.get('所属') not in jra]
+    top_local = min(local, key=lambda h: h['オッズ']) if (jpn and local) else None
     for h in hs:
         h['市場勝率'] = (1 / h['オッズ']) / inv
         h['tags'] = []
         f = 1.0
-        if h.get('所属') in ('栗東', '美浦'):
-            f *= F_JRA if nankan else 1.0
+        if h.get('所属') in jra:
+            f *= 1.0 if (nankan and jpn) else F_JRA
             h['tags'].append(f'🐴JRA{h["所属"]}')
+            if jpn and h.get('前走芝'):
+                h['tags'].append('🔄前走芝')
+        if h is top_local:
+            h['tags'].append('🏠地方の1番人気')
         if h.get('年齢', 0) >= 7:
             f *= F_OLD
             h['tags'].append('👴7歳以上')
@@ -288,7 +302,8 @@ def score(horses: list, nankan: bool = True) -> list:
         elif r is not None and r < 0.5:
             f *= F_TURF_SIRE
             h['tags'].append('🌱芝血統')
-        if nankan:
+        if nankan and h.get('所属') in NANKAN_PLACES:
+            # 南関東に所属する馬だけ（交流重賞の中央馬・門別からの遠征馬に「転入」は付けない）
             h['tags'] += h.get('転入', []) + h.get('仕上がり', [])
         h['_w'] = h['市場勝率'] * f
     tot = sum(h['_w'] for h in hs)
@@ -338,12 +353,13 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['父'] = sires.get(h['馬番'], '')
         h['転入'] = transfer_tags(runs)
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
+        h['前走芝'] = bool(runs) and len(runs[0]) > 4 and runs[0][4] == '芝'
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
     info['nankan'] = race_id[4:6] in NANKAN
     info['R'] = int(race_id[10:12])
-    info['ranked'] = score(info['horses'], nankan=info['nankan'])
+    info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False))
     return info
 
 
@@ -359,7 +375,7 @@ def format_race(info: dict) -> str:
     if not hs:
         return head + '\nオッズが取れませんでした'
     lines = [head]
-    shown = hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t for t in h['tags'])]
+    shown = hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t for t in h['tags'])]
     for h in shown:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
@@ -373,13 +389,17 @@ def format_race(info: dict) -> str:
     return '\n'.join(lines)
 
 
-FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
+FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
           'ほかのタグは表示だけ（組み合わせの相手選びの目安）。'
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 
-FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × 7歳以上0.8 だけ（JRA所属は掛けない・'
-                '交流重賞の中央馬は市場どおりに勝つ。docs/nar_grade_2026-12-21.md）。')
+FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（父の型は掛けない。'
+                'docs/nar_grade_2026-12-21.md・docs/kouryu_2026-12-21.md）。')
+
+FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🔄前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
+              '🏠地方の1番人気＝地方馬で一番売れている馬。3着内 −5pt・複回53（8年中7年マイナス）。'
+              '地方馬をまとめて買っても市場どおりで、穴は「地方が強い」より「中央の芝帰りが売れすぎ」から出る。')
 
 
 def collect(date8: str, now=None, min_lead_min=3, lst=None):

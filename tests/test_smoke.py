@@ -686,6 +686,30 @@ def test_nankan():
     assert abs(p[2] / p[3] - 1.3 / 0.8) < 1e-9      # 同じオッズでも JRA所属 > 7歳以上
     assert hs[0]['印'] == '◎' and hs[0]['馬番'] == 1
     assert umatan(hs)[0][1:] == (1, 2)
+    # 交流重賞（Jpn）: 南関東では JRA×1.3 を掛けない・南関東以外では掛ける。前走芝と地方の1番人気のタグ
+    jhtml = html.replace('テスト賞(S2)', '帝王賞<span class="Icon_GradeType Icon_GradeType19">Jpn1</span>')
+    ji = parse_shutuba(jhtml)
+    assert ji['jpn'] and not info['jpn']
+    for h in ji['horses']:
+        h['前走芝'] = h['馬番'] == 2
+    hs = score(ji['horses'], nankan=True, jpn=True)
+    p = {h['馬番']: h['目安勝率'] for h in hs}
+    assert abs(p[2] / p[3] - 1.0 / 0.8) < 1e-9
+    tg = {h['馬番']: h['tags'] for h in hs}
+    assert '🔄前走芝' in tg[2] and '🏠地方の1番人気' in tg[1] and '🏠地方の1番人気' not in tg[3]
+    hs = score(ji['horses'], nankan=False, jpn=True)
+    p = {h['馬番']: h['目安勝率'] for h in hs}
+    assert abs(p[2] / p[3] - 1.3 / 0.8) < 1e-9
+
+
+def test_nankan_past_surface():
+    """馬柱の前走に芝/ダを持たせる（交流重賞の 🔄前走芝 用）。"""
+    from src.nankan import parse_past
+    cell = ('<td class="Past"><div class="Data01"><span>2026.11.30&nbsp;東京</span> <span class="Num">7</span></div>'
+            '<div class="Data05">芝1600 1:33.5<strong>良</strong></div><div class="Data06">5-5 (34.1) 480</div></td>')
+    html = '<tr class="HorseList"><td class="Waku1">1</td><td class="Waku">1</td>' + cell + '</tr>'
+    runs = parse_past(html)[1]
+    assert runs[0][0] == '東京' and runs[0][1] == 7 and runs[0][4] == '芝'
 
 
 def test_parse_baba_tenki():
