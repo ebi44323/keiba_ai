@@ -32,7 +32,11 @@ TAGS = {
     '騎手強化': ('🏇騎手強化', 'g'),   # 乗り替わりで大きく強い騎手に（複回80・見込み74・見込み超の確率99.6%・100未満）
     '軽量': ('⚖️軽量注意', 'w'),       # レース平均より2kg以上軽い（毎年 同じ人気帯より −2〜−12pt）
     '腕人気薄': ('🏅腕で人気薄', 'g'),  # 上位10%の騎手が8番人気以下に乗る（複回73・見込み67・見込み超の確率92%・100未満）
-    '西遠征': ('🚚関東馬の西遠征', 'w'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
+    '西遠征': ('🚚関東馬の西遠征', 'w'),
+    # 上位3頭の支持（単勝の勝率の上位3頭の合計）が45%以下の混戦で9番人気以下（2026-12-21・表示だけ）。
+    # 確定オッズで 複回102（見込み71・95%区間84〜126・5年すべてプラス）・芝1400以下 119。3着内は値段どおりで複勝の配当が膨らむ形。
+    # 朝のオッズで同じかは未確認（docs/remeasure_2026-12-21.md）
+    '混戦人気薄': ('🌪️混戦の人気薄', 'g'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -88,6 +92,21 @@ LIGHT_TH = -2.0      # レース平均からの斤量差（kg）
 JTOP_TH = 0.0097     # 騎手の残差の上位10%点（2023〜2026・騎乗100回以上・騎乗数で重み）
 JTOP_NINKI = 8       # 何番人気以下で 🏅腕で人気薄 を付けるか
 WEST3 = ('京都', '阪神', '中京')
+KONSEN_TOP3 = 0.45   # 上位3頭の支持がこれ以下なら混戦
+KONSEN_NINKI = 9     # 何番人気以下に 🌪️混戦の人気薄 を付けるか
+KONSEN_COVER = 0.8   # オッズが取れた馬がこの割合未満なら判定しない
+
+
+def konsen_share(odds, got=None):
+    """上位3頭の支持（1/オッズを合計1にして上位3頭を足したもの）。オッズが足りなければ None。"""
+    o = pd.to_numeric(pd.Series(list(odds)), errors='coerce')
+    if got is not None:
+        o = o.where(pd.Series(list(got)).fillna(False).astype(bool).values)
+    o = o[(o > 0)]
+    if len(o) < 5 or len(o) < KONSEN_COVER * len(list(odds)):
+        return None
+    q = (1 / o).sort_values(ascending=False)
+    return float(q.iloc[:3].sum() / q.sum())
 
 
 def _jkey(name) -> str:
@@ -177,7 +196,8 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
     騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ JCHG_TH。
     軽量: 斤量がレース平均より 2kg 以上軽い。
     腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
-    西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。"""
+    西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。
+    混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
         df['前走フラグ'], df['前走メモ'] = '', ''
@@ -189,6 +209,8 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
         ninki = pd.to_numeric(df['単勝オッズ'], errors='coerce').rank(method='min')
         if 'オッズ取得' in df.columns:
             ninki = ninki.where(df['オッズ取得'].fillna(False).astype(bool))
+    share = konsen_share(df['単勝オッズ'], df['オッズ取得'] if 'オッズ取得' in df.columns else None) \
+        if '単勝オッズ' in df.columns else None
     try:
         jf = jump_flags(df, ninki)
     except Exception as e:
@@ -205,6 +227,9 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
         if tb and ninki is not None and '騎手' in df.columns and pd.notna(ninki.iloc[i]) and ninki.iloc[i] >= JTOP_NINKI:
             if tb.get(_jkey(df.at[idx, '騎手']), -1) >= JTOP_TH:
                 add.append('腕人気薄')
+        if share is not None and share <= KONSEN_TOP3 and ninki is not None and pd.notna(ninki.iloc[i]) \
+                and ninki.iloc[i] >= KONSEN_NINKI:
+            add.append('混戦人気薄')
         if '所属' in df.columns and '競馬場' in df.columns:
             # 付けるのは買う候補になる馬だけ（1〜5番人気 か AI上位5頭＝行が勝率順の先頭5行）。全馬に付けると1日100頭近くなり読めない
             cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)

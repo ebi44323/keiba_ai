@@ -735,6 +735,22 @@ def test_nankan_kinryo():
     assert not any('🪶軽ハンデの人気馬' in h['tags'] for h in r)
 
 
+def test_konsen_tag():
+    """🌪️混戦の人気薄: 上位3頭の支持45%以下のレースで9番人気以下だけ。オッズが足りなければ付けない。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags, konsen_share
+    flat = [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0, 25.0]
+    df = pd.DataFrame({'単勝オッズ': flat, 'オッズ取得': [True] * 12, '斤量': [56.0] * 12})
+    assert konsen_share(df['単勝オッズ']) < 0.45
+    out = attach_today_flags(df)
+    tagged = [i for i, f in enumerate(out['前走フラグ']) if '混戦人気薄' in f]
+    assert tagged == [8, 9, 10, 11], tagged
+    fav = pd.DataFrame({'単勝オッズ': [1.5, 4.0, 6.0] + flat[3:], 'オッズ取得': [True] * 12, '斤量': [56.0] * 12})
+    assert not any('混戦人気薄' in f for f in attach_today_flags(fav)['前走フラグ'])
+    few = df.assign(オッズ取得=[True] * 6 + [False] * 6)
+    assert konsen_share(few['単勝オッズ'], few['オッズ取得']) is None
+
+
 def test_parse_baba_tenki():
     """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
     from bs4 import BeautifulSoup
