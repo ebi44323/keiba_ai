@@ -27,6 +27,11 @@ import datetime
 from src.config import http_get
 
 NANKAN = {'42': '浦和', '43': '船橋', '44': '大井', '45': '川崎'}
+# 南関東以外の地方（重賞だけ扱う）。ばんえい(65)は別の競技なので入れない。
+OTHER = {'30': '門別', '35': '盛岡', '36': '水沢', '46': '金沢', '47': '笠松', '48': '名古屋',
+         '50': '園田', '51': '姫路', '54': '高知', '55': '佐賀'}
+# 一覧の Icon_GradeTypeN: 1〜3=G1〜G3・19〜21=JpnI〜III・4=地方の重賞（5=OP は扱わない）
+GRADE_ICON = {'1': 'GI', '2': 'GII', '3': 'GIII', '19': 'JpnI', '20': 'JpnII', '21': 'JpnIII', '4': '重賞'}
 TARGET_R = (10, 11, 12)
 F_JRA = 1.3
 F_OLD = 0.8
@@ -34,6 +39,7 @@ F_DIRT_SIRE = 1.08   # 父の産駒が JRA でダートを70%以上
 F_TURF_SIRE = 0.91   # 50%未満
 _SIRE_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sire_dirt_rate.csv')
 _SIRE = None
+SIRE_OTHER = False   # 南関東以外の重賞にも父の型を掛けるか
 
 _BASE = 'https://nar.netkeiba.com'
 JRA_PLACES = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
@@ -48,11 +54,42 @@ def _get(url, retries=2):
     return r.text
 
 
-def race_ids(date8: str) -> list:
-    """その日の南関東 10〜12R の race_id（12桁: 年4 場2 月日4 R2）。"""
+def race_list(date8: str) -> list:
+    """その日の地方の全レース → [{rid, name, time, grade}]（grade は GRADE_ICON の名前か ''）。"""
     s = _get(f'{_BASE}/top/race_list_sub.html?kaisai_date={date8}')
-    ids = sorted(set(re.findall(r'race_id=(\d{12})', s)))
-    return [i for i in ids if i[4:6] in NANKAN and int(i[10:12]) in TARGET_R]
+    out, seen = [], set()
+    for m in re.finditer(r'<li class="RaceList_DataItem.*?</li>', s, re.S):
+        li = m.group(0)
+        r = re.search(r'race_id=(\d{12})', li)
+        if not r or r.group(1) in seen:
+            continue
+        seen.add(r.group(1))
+        nm = re.search(r'ItemTitle">(.*?)</span>', li, re.S)
+        tm = re.search(r'(\d\d:\d\d)', li)
+        ic = re.search(r'Icon_GradeType(\d+)', li)
+        out.append({'rid': r.group(1), 'name': _txt(nm.group(1)) if nm else '',
+                    'time': tm.group(1) if tm else '', 'grade': GRADE_ICON.get(ic.group(1), '') if ic else ''})
+    return out
+
+
+def race_ids(date8: str, lst=None) -> list:
+    """その日の南関東 10〜12R の race_id（12桁: 年4 場2 月日4 R2）。"""
+    lst = race_list(date8) if lst is None else lst
+    return sorted(x['rid'] for x in lst if x['rid'][4:6] in NANKAN and int(x['rid'][10:12]) in TARGET_R)
+
+
+def grade_ids(date8: str, lst=None) -> list:
+    """南関東 10〜12R 以外の重賞（地方全場・ばんえいは除く）→ [(rid, 発走時刻, グレード)]。"""
+    lst = race_list(date8) if lst is None else lst
+    out = []
+    for x in lst:
+        pl, rr = x['rid'][4:6], int(x['rid'][10:12])
+        if not x['grade'] or pl not in NANKAN and pl not in OTHER:
+            continue
+        if pl in NANKAN and rr in TARGET_R:
+            continue  # 南関東の夕方投稿に入る
+        out.append((x['rid'], x['time'], x['grade']))
+    return out
 
 
 def _txt(x):
@@ -225,8 +262,11 @@ def fetch_odds(race_id: str):
     return out, j.get('odds_status', '')
 
 
-def score(horses: list) -> list:
-    """目安勝率を付けて並べる。オッズの無い馬・取消は外す。"""
+def score(horses: list, nankan: bool = True) -> list:
+    """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
+    nankan=False（南関東以外の重賞）は、そこで確かめた分だけ掛ける（docs/nar_grade_2026-12-21.md）:
+    JRA所属は掛けない（交流重賞の中央馬は市場どおり勝つ）・7歳以上 ×0.8・父の型（SIRE_OTHER が True のとき）。
+    転入・仕上がりのタグは南関東で確かめたものなので出さない。"""
     hs = [h for h in horses if h.get('オッズ') and h['オッズ'] > 0 and not h.get('取消')]
     if not hs:
         return []
@@ -236,19 +276,20 @@ def score(horses: list) -> list:
         h['tags'] = []
         f = 1.0
         if h.get('所属') in ('栗東', '美浦'):
-            f *= F_JRA
+            f *= F_JRA if nankan else 1.0
             h['tags'].append(f'🐴JRA{h["所属"]}')
         if h.get('年齢', 0) >= 7:
             f *= F_OLD
             h['tags'].append('👴7歳以上')
-        r = sire_dirt_rate(h.get('父'))
+        r = sire_dirt_rate(h.get('父')) if (nankan or SIRE_OTHER) else None
         if r is not None and r >= 0.7:
             f *= F_DIRT_SIRE
             h['tags'].append('🟫ダート血統')
         elif r is not None and r < 0.5:
             f *= F_TURF_SIRE
             h['tags'].append('🌱芝血統')
-        h['tags'] += h.get('転入', []) + h.get('仕上がり', [])
+        if nankan:
+            h['tags'] += h.get('転入', []) + h.get('仕上がり', [])
         h['_w'] = h['市場勝率'] * f
     tot = sum(h['_w'] for h in hs)
     for h in hs:
@@ -272,12 +313,15 @@ def umatan(hs: list, k=3):
     return out[:k]
 
 
-def build_race(race_id: str) -> dict:
+def build_race(race_id: str, grade: str = '') -> dict:
     """1レース分を取ってきて整える。失敗したら None。"""
     html = _get(f'{_BASE}/race/shutuba.html?race_id={race_id}')
     if not html:
         return None
     info = parse_shutuba(html)
+    info['grade_name'] = grade
+    if grade:
+        info['grade'] = True
     odds, status = fetch_odds(race_id)
     for h in info['horses']:
         v = odds.get(f'{h["馬番"]:02d}') or odds.get(str(h['馬番'])) or odds.get(h['馬ID'])
@@ -296,15 +340,17 @@ def build_race(race_id: str) -> dict:
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
     info['odds_status'] = status
     info['race_id'] = race_id
-    info['place'] = NANKAN.get(race_id[4:6], '')
+    info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
+    info['nankan'] = race_id[4:6] in NANKAN
     info['R'] = int(race_id[10:12])
-    info['ranked'] = score(info['horses'])
+    info['ranked'] = score(info['horses'], nankan=info['nankan'])
     return info
 
 
 def format_race(info: dict) -> str:
     hs = info['ranked']
-    head = f"**{info['place']}{info['R']}R {info['time']}　{info['name']}**　{info['course']}"
+    gl = f"【{info['grade_name']}】" if info.get('grade_name') and info['grade_name'] not in info['name'] else ''
+    head = f"**{info['place']}{info['R']}R {info['time']}　{gl}{info['name']}**　{info['course']}"
     if info.get('baba'):
         head += f"・{info['baba']}"
     head += f"　{len(hs)}頭"
@@ -322,7 +368,7 @@ def format_race(info: dict) -> str:
     um = umatan(hs)
     if um:
         lines.append('馬単: ' + ' / '.join(f"{a}→{b}({p*100:.0f}%)" for p, a, b in um))
-    if info.get('grade'):
+    if info.get('grade') and info.get('nankan', True):
         lines.append('※ 重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）')
     return '\n'.join(lines)
 
@@ -332,10 +378,14 @@ FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3 × 7歳以上
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 
-def collect(date8: str, now=None, min_lead_min=3):
-    """その日の対象レースを集める → (発走前のレース, 発走済みの race_id)。"""
+FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × 7歳以上0.8 だけ（JRA所属は掛けない・'
+                '交流重賞の中央馬は市場どおりに勝つ。docs/nar_grade_2026-12-21.md）。')
+
+
+def collect(date8: str, now=None, min_lead_min=3, lst=None):
+    """その日の南関東 10〜12R を集める → (発走前のレース, 発走済みの race_id)。"""
     out, gone = [], []
-    for rid in race_ids(date8):
+    for rid in race_ids(date8, lst):
         info = build_race(rid)
         if info is None:
             continue

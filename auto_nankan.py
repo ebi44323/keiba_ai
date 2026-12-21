@@ -1,8 +1,12 @@
-"""南関東 夕方投稿（10〜12R）→ Discord。
+"""南関東 夕方投稿（10〜12R）と地方全場の重賞 → Discord。
+
+地方全場の重賞（ばんえい以外・2026-12-21〜）: 16:30 より前に発走するものは、発走40分前以内になった回に
+1レースずつ投稿する（auto_predict.yml が 9:00〜16:45 の15分ごとに呼ぶ）。16:30 以降に発走するものは
+16:45 の回に南関東と一緒に投稿する。投稿済みは posted_races.json の 'g:<race_id>'。
 
 JRA の朝刊とは別の投稿。南関東の開催がある日だけ、10〜12R の単勝オッズとタグを1回投稿する。
 - 起動: auto_predict.yml の最後の回（16:45 JST・外部クロック）と auto_nankan.yml（手動・保険の cron）。
-- 16:30 より前・21:00 以降は何もしない（--force で無視）。投稿済みなら何もしない（posted_races.json の 'nankan'）。
+- 南関東は 16:30 より前・21:00 以降は何もしない（--force で無視）。投稿済みなら何もしない（posted_races.json の 'nankan'）。
 - 南関東の開催が無い日は静かに終了する。
 中身は src/nankan.py。
 投稿と同時に nankan_out/latest.html と meta.json を書く（ワークフローが nankan-report ブランチへ置き、
@@ -19,7 +23,7 @@ import logging
 
 import requests
 
-from src.nankan import collect, format_race, FOOTER
+from src.nankan import collect, format_race, FOOTER, FOOTER_OTHER, race_list, grade_ids, build_race
 from src.nankan_html import build_html, build_meta
 from src.discord_utils import posted_races_get, posted_races_mark
 
@@ -30,6 +34,8 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 WEBHOOK = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
 MARK = 'nankan'
 EARLIEST = (16, 30)
+FIRST_HOUR = 9
+GRADE_LEAD = 40   # 16:30 より前の重賞は発走40分前から投稿（15分ごとの起動なので25〜40分前に1回）
 LATEST_HOUR = 21
 OUT_DIR = 'nankan_out'
 
@@ -57,6 +63,14 @@ def _chunks(blocks, limit=1900):
     return out
 
 
+def _start(now, hhmm):
+    try:
+        hh, mm = map(int, hhmm.split(':'))
+        return now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    except Exception:
+        return None
+
+
 def run(date8=None, force=False, no_post=False):
     now = datetime.datetime.now(JST)
     date8 = date8 or now.strftime('%Y%m%d')
@@ -64,32 +78,53 @@ def run(date8=None, force=False, no_post=False):
     date_hf = d.strftime('%Y-%m-%d')
     today = date8 == now.strftime('%Y%m%d')
 
-    if not force:
-        if (now.hour, now.minute) < EARLIEST or now.hour >= LATEST_HOUR:
-            logger.info('投稿の時間帯（16:30〜21:00）ではないので終了。')
-            return
-        if MARK in posted_races_get(date_hf):
-            logger.info('南関東は投稿済み。終了。')
-            return
+    if not force and (now.hour < FIRST_HOUR or now.hour >= LATEST_HOUR):
+        logger.info('投稿の時間帯（9:00〜21:00）ではないので終了。')
+        return
+    posted = set() if force else posted_races_get(date_hf)
+    lst = race_list(date8)
+    if not lst:
+        logger.info('地方の開催なし（または取得できず）。終了。')
+        return
+    late = force or (now.hour, now.minute) >= EARLIEST
 
-    races, gone = collect(date8, now=now if today else None)
-    if not races and not gone:
-        logger.info('南関東の開催なし（または取得できず）。終了。')
+    # 全場の重賞: 16:30 より前は発走 GRADE_LEAD 分前以内のものを1レースずつ、16:30 以降はまだのものを全部
+    gsel, ggone = [], []
+    for rid, tm, gr in grade_ids(date8, lst):
+        if f'g:{rid}' in posted:
+            continue
+        st = _start(now, tm) if today else None
+        if st is not None and st - now < datetime.timedelta(minutes=3):
+            continue
+        if late or (st is not None and st - now <= datetime.timedelta(minutes=GRADE_LEAD)):
+            gsel.append((rid, gr))
+    graded = [x for x in (build_race(rid, gr) for rid, gr in gsel) if x is not None]
+
+    races, gone = [], []
+    if late and MARK not in posted:
+        races, gone = collect(date8, now=now if today else None, lst=lst)
+    if not races and not graded:
+        logger.info('今回投稿するレースなし。終了。')
         return
 
-    if races:
-        os.makedirs(OUT_DIR, exist_ok=True)
-        with open(os.path.join(OUT_DIR, 'latest.html'), 'w', encoding='utf-8') as f:
-            f.write(build_html(races, date8, gone, made_at=now))
-        with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
-            f.write(build_meta(races, date8, made_at=now))
-        logger.info(f'{OUT_DIR}/latest.html を書いた（{len(races)}R）')
+    allr = sorted(races + graded, key=lambda x: (x['time'], x['place']))
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(os.path.join(OUT_DIR, 'latest.html'), 'w', encoding='utf-8') as f:
+        f.write(build_html(allr, date8, gone, made_at=now))
+    with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
+        f.write(build_meta(allr, date8, made_at=now))
+    logger.info(f'{OUT_DIR}/latest.html を書いた（{len(allr)}R）')
 
     wd = '月火水木金土日'[d.weekday()]
-    head = f"🌙 **南関東 {d.month}/{d.day}({wd}) 10〜12R**"
-    if gone:
-        head += f"　※発走済み: {'・'.join(gone)}"
-    blocks = [head] + [format_race(r) for r in races] + [f'-# {FOOTER}']
+    blocks = []
+    if races:
+        head = f"🌙 **南関東 {d.month}/{d.day}({wd}) 10〜12R**"
+        if gone:
+            head += f"　※発走済み: {'・'.join(gone)}"
+        blocks += [head] + [format_race(r) for r in races]
+    if graded:
+        blocks += [f"🏆 **地方の重賞 {d.month}/{d.day}({wd})**"] + [format_race(r) for r in graded]
+    blocks.append(f'-# {FOOTER}' + (f' {FOOTER_OTHER}' if any(not r['nankan'] for r in graded) else ''))
     msgs = _chunks(blocks)
     for m in msgs:
         print(m)
@@ -99,14 +134,13 @@ def run(date8=None, force=False, no_post=False):
     if not WEBHOOK:
         logger.error('DISCORD_WEBHOOK_URL が未設定です。')
         sys.exit(1)
-    if not races:
-        logger.info('対象レースはすべて発走済み。投稿しない。')
-        return
     ok = all([_post(m) for m in msgs])
-    if ok:
-        posted_races_mark(MARK, date_hf)
-    else:
+    if not ok:
         sys.exit(1)
+    if races:
+        posted_races_mark(MARK, date_hf)
+    for r in graded:
+        posted_races_mark(f"g:{r['race_id']}", date_hf)
 
 
 if __name__ == '__main__':

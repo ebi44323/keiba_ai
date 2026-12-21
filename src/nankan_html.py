@@ -72,7 +72,8 @@ def _tag_cls(t):
 def _race_html(info):
     hs = info.get('ranked') or []
     rid = info.get('race_id', '')
-    head = (f'<div class="rh"><h2><span class="no">{_e(info["place"])}{info["R"]}R</span> {_e(info["name"])}</h2>'
+    gl = f'【{info["grade_name"]}】' if info.get('grade_name') and info['grade_name'] not in info['name'] else ''
+    head = (f'<div class="rh"><h2><span class="no">{_e(info["place"])}{info["R"]}R</span> {_e(gl)}{_e(info["name"])}</h2>'
             f'<span class="meta">{_e(info["time"])}発走・{_e(info["course"])}'
             f'{"・" + _e(info["baba"]) if info.get("baba") else ""}・{len(hs)}頭</span>')
     if info.get('odds_status') == 'yoso':
@@ -104,7 +105,7 @@ def _race_html(info):
         foot.append('<div><span class="k">相手に入れたい</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in keep) + '</div>')
     if drop:
         foot.append('<div><span class="k">相手から外す候補</span> ' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in drop) + '</div>')
-    if info.get('grade'):
+    if info.get('grade') and info.get('nankan', True):
         foot.append('<div class="k">重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）</div>')
     return f'<section class="race" id="r{_e(rid)}">{head}{table}<div class="foot">{"".join(foot)}</div></section>'
 
@@ -112,8 +113,8 @@ def _race_html(info):
 def build_html(races, date8, gone=(), made_at=None):
     d = datetime.datetime.strptime(date8, '%Y%m%d')
     iso = d.strftime('%Y-%m-%d')
-    title = f'keiba-ebye 南関東 {iso}'
-    places = '・'.join(dict.fromkeys(r['place'] for r in races)) or '南関東'
+    title = f'keiba-ebye 地方 {iso}'
+    places = '・'.join(dict.fromkeys(r['place'] for r in races)) or '地方'
     chips = ''.join(f'<a href="#r{_e(r["race_id"])}"><b>{_e(r["place"])}{r["R"]}R</b>{_e(r["time"])}</a>' for r in races)
     made = f'{made_at:%H:%M} 時点のオッズ' if made_at else ''
     gone_txt = f'<p class="lead">発走済みで載せていないレース: {_e("・".join(gone))}</p>' if gone else ''
@@ -122,13 +123,13 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="南関東（浦和・船橋・大井・川崎）の夕方のレース 10〜12R の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R）と全場の重賞の一覧。各レースの単勝オッズ、目安勝率の棒、印、転入や年齢のタグ、馬単の上位の組を並べた暗い色のページ。競馬の出馬表・予想表に近いもの。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@800&display=swap" rel="stylesheet">
 <style>{_CSS}</style></head><body>
 <header class="band"><div class="wrap">
-<h1>南関東 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
-<p class="lead">10〜12R の単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
+<h1>地方 {d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</h1>
+<p class="lead">南関東の10〜12R と全場の重賞の、単勝オッズと目安勝率。{_e(made)}。AI は使っていない。</p>
 {gone_txt}<nav class="chips">{chips}</nav>
 </div></header>
 <main class="band"><div class="wrap">
@@ -143,6 +144,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>🐎門別から転入初戦: 同じ人気帯より3着内 +3pt（2022〜2026 毎年）。この馬を含むワイドは回収 85%（全体 77%）。</li>
 <li>🔻JRA転入で凡走: JRA から来て南関1〜2戦目で4着以下。3着内 −5pt・複勝回収 54%。含むワイドは 64%。</li>
 <li>👴7歳以上: 含むワイドは 72%（目安勝率 ×0.8）。🐴JRA所属: 交流戦の中央馬（目安勝率 ×1.3）。</li>
+<li>南関東以外の重賞: 目安勝率は単勝オッズの勝率 × 7歳以上0.8 だけ（JRA所属は掛けない。交流重賞の中央馬は市場どおりに勝っている）。転入・仕上がりのタグは南関東で確かめたものなので出さない。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>
 <p>{_e(FOOTER)}</p>
