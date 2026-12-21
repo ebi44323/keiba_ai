@@ -717,6 +717,29 @@ def test_nankan_past_surface():
     html = '<tr class="HorseList"><td class="Waku1">1</td><td class="Waku">1</td>' + cell + '</tr>'
     runs = parse_past(html)[1]
     assert runs[0][0] == '東京' and runs[0][1] == 7 and runs[0][4] == '芝' and runs[0][5] == 57.0
+    assert runs[0][6] is None
+
+
+def test_nankan_big_loss():
+    """💤前走大差負け: 南関で4秒以上、または3秒以上で2走前1秒以内。120日を超えたら付けない。"""
+    import datetime
+    from src.nankan import parse_past, form_tags
+    def cell(place, num, mg):
+        return ('<td class="Past"><div class="Data01"><span>2026.12.01&nbsp;' + place + '</span> <span class="Num">' + num +
+                '</span></div><div class="Data05">ダ1400 1:30.0</div><div class="Data03">12頭&nbsp;2番&nbsp;9人 X 56.0</div>'
+                '<div class="Data07"><a href="#">Y</a>(' + mg + ')</div></td>')
+    html = '<tr class="HorseList"><td class="Waku">1</td>' + cell('大井', '11', '3.4') + cell('川崎', '3', '0.5') + '</tr>'
+    runs = parse_past(html)[1]
+    assert runs[0][6] == 3.4 and runs[1][6] == 0.5
+    d = datetime.date(2026, 12, 21)
+    assert '💤前走3.4秒負け' in form_tags(runs, d, None)
+    runs2 = [runs[0], runs[1][:6] + (2.0,)]
+    assert not any(t.startswith('💤') for t in form_tags(runs2, d, None))          # 2走前も負けていて4秒未満
+    assert '💤前走4.5秒負け' in form_tags([runs[0][:6] + (4.5,)], d, None)
+    assert not any(t.startswith('💤') for t in form_tags(runs, datetime.date(2027, 5, 1), None))  # 120日超
+    assert not any(t.startswith('💤') for t in form_tags([('門別',) + runs[0][1:6] + (5.0,)], d, None))
+    w = '<td class="Past"><div class="Data01"><span>2026.12.01&nbsp;大井</span> <span class="Num">1</span></div><div class="Data07"><a>Z</a>(-0.3)</div></td>'
+    assert parse_past('<tr class="HorseList"><td class="Waku">2</td>' + w + '</tr>')[2][0][6] == -0.3
 
 
 def test_nankan_kinryo():

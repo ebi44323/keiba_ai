@@ -17,6 +17,9 @@ JRA の朝刊とは別。AI は使わない（南関東の馬ごとの過去走�
   - ⏱️連闘・中1週（前走から10日以内）: 3着内 +1〜+3pt・複回 80
   - 🔁叩き2戦目（前走が休み明け＝その前と63日以上空いた）: 3着内 −1〜−2pt・複回 66
   - 🐌前走逃げて1〜2着（南関で1角先頭）: 複回が同じオッズより −8〜−11
+  - 💤前走大差負け（南関で勝ち馬から4秒以上、または3秒以上で2走前は1秒以内・前走から120日以内）:
+    9,273頭で 複回50（見込み61・見込み超0%）・3着内 −1.8pt・2022〜2026 毎年マイナス。1〜5番人気でも 複回70（見込み77）。
+    大差が大きいほど悪い（3〜4秒 −3・4〜6秒 −12・6秒以上 −19）。「巻き返し」は売れすぎ（docs/nankan_data_2026-12-21.md）
 
 取得元は nar.netkeiba.com（レース一覧・出馬表・単勝オッズ API）。
 """
@@ -150,7 +153,8 @@ def parse_shutuba(html: str) -> dict:
 
 
 def parse_past(html: str) -> dict:
-    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ, 斤量), ...]}（新しい順・最大5走）。
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ, 斤量, 着差), ...]}（新しい順・最大5走）。
+    着差は勝ち馬からの秒（Data07 のかっこ。勝った走は2着との差でマイナス）。
     父は parse_sires で別に取る。"""
     out = {}
     for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
@@ -174,8 +178,13 @@ def parse_past(html: str) -> dict:
             c1 = re.search(r'class="Data06">\s*(\d+)', p)
             c5 = re.search(r'class="Data05">\s*(芝|ダ)', p)
             c3 = re.search(r'class="Data03">[^<]*?(\d{2}(?:\.\d)?)\s*</div>', p)
+            c7 = re.search(r'class="Data07">.*?\(([-\d.]+)\)', p, re.S)
+            try:
+                mg = float(c7.group(1)) if c7 else None
+            except ValueError:
+                mg = None
             runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None,
-                         c5.group(1) if c5 else None, float(c3.group(1)) if c3 else None))
+                         c5.group(1) if c5 else None, float(c3.group(1)) if c3 else None, mg))
         out[um] = runs
     return out
 
@@ -218,6 +227,10 @@ def sire_dirt_rate(name: str):
     return _SIRE.get(_sire_key(name)) if name else None
 
 
+BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
+BIG_LOSS2 = 3.0   # または3秒以上で2走前は1秒以内
+
+
 def form_tags(runs: list, race_date, weight_diff) -> list:
     """仕上がり・前走のタグ（表示専用）。runs は parse_past の1頭分。"""
     tags = []
@@ -233,6 +246,12 @@ def form_tags(runs: list, race_date, weight_diff) -> list:
             tags.append('🔁叩き2戦目')
     if runs and runs[0][0] in NANKAN_PLACES and runs[0][3] == 1 and runs[0][1] in (1, 2):
         tags.append(f'🐌前走逃げて{runs[0][1]}着')
+    m1 = runs[0][6] if runs and len(runs[0]) > 6 else None
+    m2 = runs[1][6] if len(runs) >= 2 and len(runs[1]) > 6 else None
+    near = race_date is None or d1 is None or (race_date - d1).days <= 120
+    if runs and runs[0][0] in NANKAN_PLACES and m1 is not None and near and \
+            (m1 >= BIG_LOSS or (m1 >= BIG_LOSS2 and m2 is not None and m2 <= 1.0)):
+        tags.append(f'💤前走{m1:.1f}秒負け')
     return tags
 
 
