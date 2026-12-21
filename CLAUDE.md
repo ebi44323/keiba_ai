@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-21w`
+- 現在: `v2026-12-21x`
 
 ---
 
@@ -32,7 +32,7 @@ fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる�
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、🏡/🏚️ 芝→ダの厩舎の表 trainer_shiba_da.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -399,7 +399,12 @@ git push origin main
 - **🏡/🏚️芝→ダの厩舎・🗓️半年ぶりの人気馬（v2026-12-21w・表示だけ）**: 調教師ごとの得意条件を「前の期間で選んで次の期間で測る」で調べた。
   続いたのは **芝→ダだけ**（得意の1〜6番人気 763頭 複回89 vs 81・4年すべてプラス／苦手の4番人気以下 1,867頭 55 vs 70・見込み超0.4%・4年すべてマイナス）。
   新馬（年ごとだと2/4）・休み明け・叩き2戦目・連闘・距離延長/短縮・ダ→芝・昇級初戦は厩舎の差が続かない。
-  180日以上の休み明けはどの厩舎でも売れすぎ（1〜6番人気 2,263頭 複回75 vs 81・単回69 vs 80・5年すべてマイナス）。表 `trainer_shiba_da.csv`。`docs/trainer_2026-12-21.md`
+  180日以上の休み明けはどの厩舎でも売れすぎ（1〜6番人気 2,263頭 複回75 vs 81・単回69 vs 80・5年すべてマイナス）。`docs/trainer_2026-12-21.md`
+- **厩舎×条件の追加（v2026-12-21x・表示だけ）**: 同じ作り方で JRA の条件を広げた。🧒2歳戦が得意な厩舎（4番人気以下 79 vs 71・4/4）／
+  🪢乗り替わりが苦手な厩舎（4番人気以下 63 vs 70・見込み超0%・0/4）／🏜️ダートが苦手な厩舎（4番人気以下 64 vs 70・0/4）／🍂5歳以上が苦手な厩舎（66 vs 73・0/4）。
+  表は `trainer_cond.csv`（条件, 調教師, 区分）に1本化（旧 trainer_shiba_da.csv）。厩舎の腕そのもの・人気・牝・馬場・芝・距離は値段に入っている。
+  **南関東は厩舎の「市場からのずれ」そのものが続く**: 🏚️人気が先行する厩舎（下位20%・1〜6番人気 72 vs 78・3年・4場すべてマイナス。表 `nankan_trainer.csv` は固定）／
+  🚌浦和へ遠征（船橋・大井・川崎の厩舎の馬が浦和で 85 vs 72・5年すべてプラス・10〜12Rも）。`src/nankan.py: bad_trainers`
 - 当日の馬場の偏り: 合う人気馬は市場どおり（前回は比べる相手を間違えていた）、逆らう人気馬は売れすぎ（見込み超0%・毎年）。
 
 ### ★👁うちの目（v2026-12-20e・表示専用・直前予想と Discord の直前投稿／v2026-12-20f から朝刊にも）

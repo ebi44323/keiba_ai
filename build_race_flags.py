@@ -36,7 +36,7 @@ OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コ�
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
 OUT_SIRE = os.path.join(ROOT, 'sire_dirt_rate.csv')     # 南関東の父の型: JRA で産駒がダートを走る割合（2026-12-21）
 OUT_SURF = os.path.join(ROOT, 'turf_only.csv')
-OUT_TR_SD = os.path.join(ROOT, 'trainer_shiba_da.csv')  # 🏡/🏚️ 芝→ダの得意・苦手な厩舎（2026-12-21）
+OUT_TR_COND = os.path.join(ROOT, 'trainer_cond.csv')  # 調教師ごとの得意・苦手な条件（芝→ダ・2歳・乗り替わり・ダート・5歳以上。2026-12-21）
 OUT_TRAINER = os.path.join(ROOT, 'last_trainer.csv')    # 🔀転厩・休み明け: 馬ごとの最後の調教師（2026-12-21）          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
@@ -300,17 +300,18 @@ def build_last_trainer() -> None:
     print(f'last_trainer.csv: {len(df)}頭')
 
 
-def build_trainer_shiba_da() -> None:
-    """🏡芝→ダが得意な厩舎 / 🏚️苦手な厩舎（表示専用・docs/trainer_2026-12-21.md）。
-    前走芝→今走ダートの馬だけで、調教師ごとに (3着内 − 単勝オッズから見た3着内の見込み) を足し、(頭数+30) で割る。
+def build_trainer_cond() -> None:
+    """調教師ごとの得意・苦手な条件（表示専用・docs/trainer_2026-12-21.md）。
+    条件ごとに、その条件の出走だけで (3着内 − 単勝オッズから見た3着内の見込み) を足し、(頭数+30) で割る。
     10頭以上の調教師の上位20%を「得意」・下位20%を「苦手」とする。
     見込み: レース内で正規化した単勝の勝率を40の帯に分け、帯ごとの3着内率（全レース）。
-    出力: 調教師, 区分(得意/苦手), 頭数, 残差。"""
+    条件: 芝ダ（前走芝→今走ダート）/ 2歳 / 乗り替わり（前走と騎手が違う）/ ダ（ダート）/ 5歳+。
+    出力 trainer_cond.csv: 条件, 調教師, 区分(得意/苦手), 頭数, 残差。"""
     with zipfile.ZipFile(ZIP) as z:
         name = [n for n in z.namelist() if n.endswith('.csv')][0]
         with z.open(name) as f:
-            df = pd.read_csv(f, usecols=['馬ID', '日付', 'レースID', '着順', '単勝', '調教師', '芝/ダート'],
-                             dtype=str, encoding='utf-8-sig')
+            df = pd.read_csv(f, usecols=['馬ID', '日付', 'レースID', '着順', '単勝', '調教師', '芝/ダート', '性齢',
+                                         '騎手ID', '前走騎手ID'], dtype=str, encoding='utf-8-sig')
     df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
     df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
     df['着順'] = pd.to_numeric(df['着順'], errors='coerce')
@@ -323,18 +324,31 @@ def build_trainer_shiba_da() -> None:
     df['top3'] = (df['着順'] <= 3).astype(float)
     df['bin'] = pd.qcut(df['p'].rank(method='first'), 40, labels=False)
     df['e3'] = df.groupby('bin')['top3'].transform('mean')
-    x = df[(df['前芝ダ'] == '芝') & (df['芝/ダート'] == 'ダート')].copy()
-    x['調教師'] = x['調教師'].astype(str).str.replace(r'\[.\]', '', regex=True).str.replace(r'\s', '', regex=True)
-    x = x[~x['調教師'].isin(['', 'nan'])]
-    g = x.assign(r=x['top3'] - x['e3']).groupby('調教師').agg(頭数=('r', 'size'), s=('r', 'sum'))
-    g = g[g['頭数'] >= 10]
-    g['残差'] = (g['s'] / (g['頭数'] + 30)).round(4)
-    lo, hi = g['残差'].quantile(0.2), g['残差'].quantile(0.8)
-    g['区分'] = np.where(g['残差'] >= hi, '得意', np.where(g['残差'] <= lo, '苦手', ''))
-    g = g[g['区分'] != ''].reset_index()[['調教師', '区分', '頭数', '残差']].sort_values('残差', ascending=False)
-    g.to_csv(OUT_TR_SD, index=False)
-    print(f'trainer_shiba_da.csv: 得意 {int((g["区分"] == "得意").sum())}人・苦手 {int((g["区分"] == "苦手").sum())}人')
-
+    df['r'] = df['top3'] - df['e3']
+    df['調教師'] = df['調教師'].astype(str).str.replace(r'\[.\]', '', regex=True).str.replace(r'\s', '', regex=True)
+    df = df[~df['調教師'].isin(['', 'nan'])]
+    age = pd.to_numeric(df['性齢'].astype(str).str.extract(r'(\d+)')[0], errors='coerce')
+    j1 = df['騎手ID'].astype(str).str.replace(r'\.0$', '', regex=True).str.lstrip('0')
+    j0 = df['前走騎手ID'].astype(str).str.replace(r'\.0$', '', regex=True).str.lstrip('0')
+    conds = {
+        '芝ダ': (df['前芝ダ'] == '芝') & (df['芝/ダート'] == 'ダート'),
+        '2歳': age == 2,
+        '乗り替わり': df['騎手ID'].notna() & df['前走騎手ID'].notna() & (j1 != j0) & ~j0.isin(['', 'nan']),
+        'ダ': df['芝/ダート'] == 'ダート',
+        '5歳+': age >= 5,
+    }
+    out = []
+    for cname, m in conds.items():
+        g = df[m.fillna(False)].groupby('調教師').agg(頭数=('r', 'size'), s=('r', 'sum'))
+        g = g[g['頭数'] >= 10]
+        g['残差'] = (g['s'] / (g['頭数'] + 30)).round(4)
+        lo, hi = g['残差'].quantile(0.2), g['残差'].quantile(0.8)
+        g['区分'] = np.where(g['残差'] >= hi, '得意', np.where(g['残差'] <= lo, '苦手', ''))
+        g = g[g['区分'] != ''].reset_index()
+        g.insert(0, '条件', cname)
+        out.append(g[['条件', '調教師', '区分', '頭数', '残差']])
+        print(f'trainer_cond {cname}: 得意 {int((g["区分"] == "得意").sum())}人・苦手 {int((g["区分"] == "苦手").sum())}人')
+    pd.concat(out).sort_values(['条件', '残差'], ascending=[True, False]).to_csv(OUT_TR_COND, index=False)
 
 def build_turf_only() -> None:
     """🌱芝血統の初ダート用（表示専用・docs/sire_2026-12-21.md）。直近2年に走った馬のうち
@@ -360,9 +374,9 @@ def build_turf_only() -> None:
 
 def main():
     try:
-        build_trainer_shiba_da()
+        build_trainer_cond()
     except Exception as e:
-        print(f'trainer_shiba_da.csv を作れなかった（スキップ）: {e}')
+        print(f'trainer_cond.csv を作れなかった（スキップ）: {e}')
     try:
         build_last_trainer()
     except Exception as e:

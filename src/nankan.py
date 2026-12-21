@@ -42,6 +42,7 @@ LIGHT_KG = 4.0       # 🪶軽ハンデの人気馬: 一番重い馬との差（
 LIGHT_ODDS = 5.0
 F_DIRT_SIRE = 1.08   # 父の産駒が JRA でダートを70%以上
 F_TURF_SIRE = 0.91   # 50%未満
+_TRAINER_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'nankan_trainer.csv')
 _SIRE_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sire_dirt_rate.csv')
 _SIRE = None
 SIRE_OTHER = False   # 南関東以外の重賞にも父の型を掛けるか
@@ -140,6 +141,8 @@ def parse_shutuba(html: str) -> dict:
         h['騎手'] = m.group(1) if m else ''
         m = re.search(r'class="Trainer">\s*<span class="Label[A-Za-z]*">([^<]*)<', row)
         h['所属'] = m.group(1).strip() if m else ''
+        m = re.search(r'class="Trainer">.*?/trainer/(?:result/recent/)?([0-9a-z]+)', row, re.S)
+        h['調教師ID'] = m.group(1) if m else ''
         m = re.search(r'class="Popular Txt_R">\s*([\d.]+)', row)
         h['オッズ'] = float(m.group(1)) if m else None
         m = re.search(r'class="Popular Txt_C[^"]*">\s*<span>(\d+)', row)
@@ -243,6 +246,12 @@ PREV_WIN_NINKI = (2, 8)
 PREV_LOST_RANK = 7
 FUNA_OUT_COURSES = ('ダ1000', 'ダ1200')
 FUNA_OUT_REL = 0.75
+# 🏚️人気が先行する厩舎: 南関東の厩舎のうち、馬が単勝オッズほど3着に来ない下位20%（2026-12-21・表示だけ）。
+# 前の年だけで選んで次の年で測る（2024〜2026 の3回）: 1〜6番人気 10,464頭で 複回72（見込み78・見込み超0%）・単回68（78）・
+# 3年すべて・4場すべてマイナス。上位20%は 75 vs 72 と薄い（付けない）。表 nankan_trainer.csv は 2022-12〜2026-12 で選んだもの（docs/trainer_2026-12-21.md）
+TRAINER_BAD_NINKI = 6
+# 🚌浦和へ遠征: 浦和の開催に他の南関3場の厩舎の馬（2026-12-21・表示だけ）。5,849頭で 複回85（見込み72・見込み超100%）・
+# 3着内 +2.8pt・5年すべてプラス・10〜12R も 82 vs 72。船橋・川崎の厩舎どちらも。ほかの場への遠征は割れる（大井へは −10）
 BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
 BIG_LOSS2 = 3.0   # または3秒以上で2走前は1秒以内
 
@@ -339,6 +348,22 @@ def kin_txt(h: dict) -> str:
     return t
 
 
+_TR_CACHE = {}
+
+
+def bad_trainers() -> set:
+    """nankan_trainer.csv の調教師ID（人気が先行する厩舎）。無ければ空。"""
+    mt = os.path.getmtime(_TRAINER_CSV) if os.path.exists(_TRAINER_CSV) else None
+    if _TR_CACHE.get('mt') != mt:
+        ids = set()
+        if mt:
+            with open(_TRAINER_CSV, encoding='utf-8') as f:
+                next(f, None)
+                ids = {line.split(',')[0].strip() for line in f if line.strip()}
+        _TR_CACHE.update(mt=mt, ids=ids)
+    return _TR_CACHE['ids']
+
+
 def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = False) -> list:
     """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
     kochi=True（高知ファイナル）: 掛け算はしない（533R で 7歳以上は市場どおり・JRA所属はほぼ出ない）。
@@ -372,6 +397,10 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             h['tags'].append('🏁船橋短距離の外枠')
         if nankan and h.get('前走南関勝ち') and PREV_WIN_NINKI[0] <= rank[id(h)] <= PREV_WIN_NINKI[1]:
             h['tags'].append('🏆前走勝ち（1番人気でない）')
+        if nankan and h.get('調教師ID') and h['調教師ID'] in bad_trainers() and rank[id(h)] <= TRAINER_BAD_NINKI:
+            h['tags'].append('🏚️人気が先行する厩舎')
+        if h.get('浦和遠征'):
+            h['tags'].append('🚌浦和へ遠征')
         if nankan and 2 <= rank[id(h)] <= 3 and (h.get('前走南関着') or 0) >= PREV_LOST_RANK:
             h['tags'].append('💪前走大敗でも人気')
         if nankan and mixed and str(h.get('性齢', '')).startswith('牝') and h.get('年齢', 0) >= 3 \
@@ -486,6 +515,9 @@ def build_race(race_id: str, grade: str = '') -> dict:
         nn = sum(1 for h in info['horses'] if not h.get('取消'))
         for h in info['horses']:
             h['船橋外'] = bool(nn) and h['馬番'] / nn > FUNA_OUT_REL
+    if race_id[4:6] == '42':
+        for h in info['horses']:
+            h['浦和遠征'] = h.get('所属') in NANKAN_PLACES and h.get('所属') != '浦和'
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
@@ -544,6 +576,8 @@ FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
           'ほかのタグは表示だけ（組み合わせの相手選びの目安）。🏁船橋短距離の外枠＝ダ1000・1200で外から25%の馬番（3着内 +3pt・5年すべてプラス）。'
+          '🚌浦和へ遠征＝他の南関3場の厩舎の馬（複勝回収85%・同じオッズなら72%・5年すべてプラス）。'
+          '🏚️人気が先行する厩舎＝前の年まで馬がオッズほど来ていない厩舎の1〜6番人気（72%・78%・3年すべてマイナス）。'
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 

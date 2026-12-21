@@ -872,12 +872,10 @@ def test_trainer_shiba_da_and_long_rest():
     """🏡/🏚️ 芝→ダの得意・苦手な厩舎（名前は頭一致も可）と 🗓️半年ぶりの人気馬。"""
     import pandas as pd
     import src.race_flags as rf
-    rf._CACHE.update(sdmt='x', sdtb={'得意太郎': '得意', '苦手次郎': '苦手'})
     old = rf._SD_PATH
     rf._SD_PATH = '/nonexistent'
-    rf._CACHE['sdmt'] = None
+    rf._CACHE.update(sdmt=None, sdtb={'芝ダ': {'得意太郎': '得意', '苦手次郎': '苦手'}})
     try:
-        rf._CACHE['sdtb'] = {'得意太郎': '得意', '苦手次郎': '苦手'}
         df = pd.DataFrame({'調教師': ['得意太郎', '得意太', '得意太郎', '苦手次郎', '苦手次郎', '苦手次郎', '他', '得意太郎'],
                            '芝/ダート': ['ダート'] * 7 + ['芝'],
                            '最新_芝ダート': ['芝', '芝', 'ダート', '芝', '芝', '芝', '芝', '芝'],
@@ -891,6 +889,49 @@ def test_trainer_shiba_da_and_long_rest():
         rf._SD_PATH = old
         rf._CACHE.pop('sdmt', None)
 
+
+def test_trainer_cond_tags():
+    """🧒2歳戦が得意（4番人気以下）/ 🍂5歳以上が苦手 / 🪢乗り替わりが苦手（4番人気以下）/ 🏜️ダートが苦手（4番人気以下）。"""
+    import pandas as pd
+    import src.race_flags as rf
+    old = rf._SD_PATH
+    rf._SD_PATH = '/nonexistent'
+    rf._CACHE.update(sdmt=None, sdtb={'2歳': {'甲': '得意'}, '5歳+': {'乙': '苦手'},
+                                      '乗り替わり': {'丙': '苦手'}, 'ダ': {'丁': '苦手'}})
+    try:
+        df = pd.DataFrame({'調教師': ['甲', '甲', '乙', '乙', '丙', '丙', '丁', '丁'],
+                           '性齢': ['牡2', '牡2', '牡5', '牡4', '牡3', '牡3', '牡3', '牡3'],
+                           '騎手': ['A', 'A', 'A', 'A', 'B', 'B', 'A', 'A'],
+                           '最新_騎手': ['A', 'A', 'A', 'A', 'C', 'C', 'A', 'A'],
+                           '芝/ダート': ['芝'] * 6 + ['ダート', 'ダート'],
+                           '単勝オッズ': [2.0, 9.0, 3.0, 10.0, 4.0, 11.0, 5.0, 12.0], 'オッズ取得': [True] * 8})
+        out = rf.attach_today_flags(df)['前走フラグ'].astype(str)
+        assert ['2歳得意厩舎' in x for x in out] == [False, True, False, False, False, False, False, False]
+        assert ['古馬苦手厩舎' in x for x in out] == [False, False, True, False, False, False, False, False]
+        assert ['乗替苦手厩舎' in x for x in out] == [False, False, False, False, False, True, False, False]
+        assert ['ダ苦手厩舎' in x for x in out] == [False, False, False, False, False, False, True, True]
+    finally:
+        rf._SD_PATH = old
+        rf._CACHE.pop('sdmt', None)
+
+
+def test_nankan_trainer_and_urawa():
+    """🏚️人気が先行する厩舎（1〜6番人気）と 🚌浦和へ遠征。"""
+    import src.nankan as nk
+    nk._TR_CACHE.update(mt=nk._TR_CACHE.get('mt', 'x'), ids={'X1'})
+    old = nk._TRAINER_CSV
+    nk._TRAINER_CSV = '/nonexistent'
+    nk._TR_CACHE.update(mt=None, ids={'X1'})
+    try:
+        hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '年齢': 4, '性齢': '牡4', '所属': '浦和',
+               '調教師ID': 'X1' if i in (0, 7) else 'Y'} for i in range(8)]
+        hs[2]['浦和遠征'] = True
+        r = {h['馬番']: h for h in nk.score(hs, nankan=True)}
+        assert [n for n in r if '🏚️人気が先行する厩舎' in r[n]['tags']] == [1]
+        assert [n for n in r if '🚌浦和へ遠征' in r[n]['tags']] == [3]
+    finally:
+        nk._TRAINER_CSV = old
+        nk._TR_CACHE.clear()
 
 def test_funabashi_outside():
     """🏁船橋短距離の外枠: 船橋ダ1000・1200 で 馬番/頭数 > 0.75 の馬にタグ。"""
