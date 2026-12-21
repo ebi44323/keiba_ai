@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-21l`
+- 現在: `v2026-12-21m`
 
 ---
 
@@ -32,7 +32,7 @@ fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる�
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -385,6 +385,9 @@ git push origin main
 - **🔙位置取り負け（v2026-12-21l・表示だけ）**: ふだん1角で前30%以内の馬が前走1角で後ろ25%に下がって負けた → 次走が芝・120日以内で
   複回115（見込み71・95%区間85〜147・100超82%・毎年プラス）・単回135。ダートは逆向き（58）。JRA の出遅れ記録が付くのは8頭だけ＝記録に残らない位置取りの失敗。
   197通りの「前壁・軽い出遅れ」を片側の物差しで捨てていた中から出た（`build_race_flags.py: position_flags`）。
+- **🌱芝血統の初ダート（v2026-12-21m・表示だけ・注意）**: 父の産駒のダ率<50%で芝しか走っていない馬が初めてダート → 複回57（見込み72・見込み超0%・4年すべてマイナス・どの人気帯もマイナス・1〜5番人気で複回70・見込み81・3着内 −7.5pt）。
+  父の型を2022年だけで決めても同じ。1〜5番人気かAI上位5頭に付ける（`turf_only.csv` を build_race_flags.py が毎週作る）。
+  父・母父ごとの「市場からのずれ」そのものは続かない（3着内は続くが値段に入っている）。`docs/sire_2026-12-21.md`
 - 当日の馬場の偏り: 合う人気馬は市場どおり（前回は比べる相手を間違えていた）、逆らう人気馬は売れすぎ（見込み超0%・毎年）。
 
 ### ★👁うちの目（v2026-12-20e・表示専用・直前予想と Discord の直前投稿／v2026-12-20f から朝刊にも）

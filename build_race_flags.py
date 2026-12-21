@@ -35,6 +35,7 @@ OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以
 OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
 OUT_SIRE = os.path.join(ROOT, 'sire_dirt_rate.csv')     # 南関東の父の型: JRA で産駒がダートを走る割合（2026-12-21）
+OUT_SURF = os.path.join(ROOT, 'turf_only.csv')          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値', 'タイム差']
@@ -279,7 +280,33 @@ def build_sire_dirt_rate() -> None:
     print(f'sire_dirt_rate.csv: {len(g)}頭（ダ率0.7以上 {int((g["ダ率"] >= 0.7).sum())}・0.5未満 {int((g["ダ率"] < 0.5).sum())}）')
 
 
+def build_turf_only() -> None:
+    """🌱芝血統の初ダート用（表示専用・docs/sire_2026-12-21.md）。直近2年に走った馬のうち
+    平地の芝しか走っていない馬だけ: 馬ID, 芝走数, 最終日付。障害は数えない。"""
+    sys.path.insert(0, ROOT)
+    from src.config import is_jump_race
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=['馬ID', '日付', '芝/ダート', 'レース名', '距離'], dtype=str, encoding='utf-8-sig')
+    df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    jump = np.array([is_jump_race(t, n, d) for t, n, d in zip(df['芝/ダート'], df['レース名'], df['距離'])])
+    df = df[~jump]
+    df['t'] = (df['芝/ダート'] == '芝').astype(int)
+    df['d'] = (df['芝/ダート'] == 'ダート').astype(int)
+    g = df.groupby('馬ID').agg(芝走数=('t', 'sum'), ダ走数=('d', 'sum'), 最終日付=('日付', 'max'))
+    g = g[(g['ダ走数'] == 0) & (g['芝走数'] >= 1) & (g['最終日付'] >= df['日付'].max() - pd.Timedelta(days=730))]
+    g['最終日付'] = g['最終日付'].dt.strftime('%Y-%m-%d')
+    g.reset_index()[['馬ID', '芝走数', '最終日付']].to_csv(OUT_SURF, index=False)
+    print(f'turf_only.csv: {len(g)}頭')
+
+
 def main():
+    try:
+        build_turf_only()
+    except Exception as e:
+        print(f'turf_only.csv を作れなかった（スキップ）: {e}')
     try:
         build_sire_dirt_rate()
     except Exception as e:

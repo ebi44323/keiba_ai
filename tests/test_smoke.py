@@ -757,6 +757,35 @@ def test_konsen_tag():
     assert konsen_share(few['単勝オッズ'], few['オッズ取得']) is None
 
 
+def test_turf_sire_first_dirt():
+    """🌱芝血統の初ダート: 今走ダート・芝しか走っていない・父のダ率<0.5。表より後にダートを走った馬と人気薄は外す。"""
+    import os, tempfile
+    import pandas as pd
+    import src.race_flags as rf
+    d = tempfile.mkdtemp()
+    old = rf._TURF_PATH, rf._SIRE_PATH
+    try:
+        rf._TURF_PATH, rf._SIRE_PATH = os.path.join(d, 't.csv'), os.path.join(d, 's.csv')
+        pd.DataFrame({'馬ID': ['0000000001', '0000000002', '0000000003', '0000000004'],
+                      '芝走数': [2, 3, 1, 1], '最終日付': ['2026-11-01'] * 4}).to_csv(rf._TURF_PATH, index=False)
+        pd.DataFrame({'父': ['シバ', 'ダトー'], 'JRA出走数': [500, 500], 'ダ率': [0.3, 0.8]}).to_csv(rf._SIRE_PATH, index=False)
+        rf._CACHE.pop('turfmt', None)
+        df = pd.DataFrame({'馬ID': ['0000000001', '0000000002', '0000000003', '0000000004', '0000000005'],
+                           '父': ['シバ', 'ダトー', 'シバ', 'シバ', 'シバ'], '芝/ダート': ['ダート'] * 5,
+                           '最新_芝ダート': ['芝', '芝', 'ダート', '芝', '芝'],
+                           '最新_日付': ['2026-11-01', '2026-11-01', '2026-12-13', '2026-11-01', '2026-11-01'],
+                           '単勝オッズ': [3.0, 4.0, 5.0, 6.0, 50.0], 'オッズ取得': [True] * 5, '斤量': [56.0] * 5})
+        assert rf.turf_sire_first_dirt(df) == [True, False, False, True, False]
+        df = pd.concat([df] + [df.iloc[[4]].assign(馬ID='0000000009', 単勝オッズ=60.0 + k) for k in range(3)], ignore_index=True)
+        out = rf.attach_today_flags(df)
+        tagged = [i for i, f in enumerate(out['前走フラグ']) if '芝血統初ダ' in f]
+        assert tagged == [0, 3], tagged    # 4番(index3)は AI上位5頭・4番人気。index4以降はリスト外
+        assert not any('芝血統初ダ' in f for f in rf.attach_today_flags(df.assign(**{'芝/ダート': '芝'}))['前走フラグ'])
+    finally:
+        rf._TURF_PATH, rf._SIRE_PATH = old
+        rf._CACHE.pop('turfmt', None)
+
+
 def test_parse_baba_tenki():
     """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
     from bs4 import BeautifulSoup

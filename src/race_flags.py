@@ -38,7 +38,11 @@ TAGS = {
     # 上位3頭の支持（単勝の勝率の上位3頭の合計）が45%以下の混戦で9番人気以下（2026-12-21・表示だけ）。
     # 確定オッズで 複回102（見込み71・95%区間84〜126・5年すべてプラス）・芝1400以下 119。3着内は値段どおりで複勝の配当が膨らむ形。
     # 朝のオッズで同じかは未確認（docs/remeasure_2026-12-21.md）
-    '混戦人気薄': ('🌪️混戦の人気薄', 'g'),  # 美浦の馬が京都・阪神・中京（毎年 同じ人気帯より −7〜−16pt）
+    '混戦人気薄': ('🌪️混戦の人気薄', 'g'),
+    # 父の産駒がダートを走る割合が50%未満（芝の血統）で、芝しか走っていない馬が初めてダートに出る（2026-12-21・表示だけ）。
+    # 2023〜2026 の 5,271頭で 複回57（見込み72・95%区間52〜63・見込み超の確率0%）・4年すべてマイナス・どの人気帯もマイナス。
+    # 1〜5番人気で 3着内 −7.5pt・複回70（見込み81）。父の型を2022年だけで決めても同じ（docs/sire_2026-12-21.md）
+    '芝血統初ダ': ('🌱芝血統の初ダート', 'w'),
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -137,6 +141,48 @@ def _jockey_table() -> dict:
 
 
 _JUMP_PATH = os.path.join(os.path.dirname(_PATH), 'jump_history.csv')
+_TURF_PATH = os.path.join(os.path.dirname(_PATH), 'turf_only.csv')
+_SIRE_PATH = os.path.join(os.path.dirname(_PATH), 'sire_dirt_rate.csv')
+SIRE_TURF_TH = 0.5   # 父の産駒のダ率がこれ未満なら芝の血統
+
+
+def _turf_tables():
+    """(芝しか走っていない馬 {馬ID: 最終日付}, 父 → ダ率)。ファイルが無ければ空。"""
+    mt = tuple(os.path.getmtime(p) if os.path.exists(p) else None for p in (_TURF_PATH, _SIRE_PATH))
+    if _CACHE.get('turfmt') != mt:
+        turf, sire = {}, {}
+        if mt[0]:
+            t = pd.read_csv(_TURF_PATH, dtype=str)
+            turf = dict(zip(t['馬ID'].str.zfill(10), t['最終日付']))
+        if mt[1]:
+            r = pd.read_csv(_SIRE_PATH)
+            sire = dict(zip(r['父'].astype(str), r['ダ率']))
+        _CACHE.update(turfmt=mt, turftb=(turf, sire))
+    return _CACHE['turftb']
+
+
+def turf_sire_first_dirt(df: pd.DataFrame) -> list:
+    """🌱芝血統の初ダート（行ごとの True/False）。今走がダートで、芝しか走っていない馬（turf_only.csv）、
+    父のダ率 < SIRE_TURF_TH。表より後にダートを走った馬（馬柱の前走がダートで表の最終日付より新しい）は外す。"""
+    out = [False] * len(df)
+    if '芝/ダート' not in df.columns or '馬ID' not in df.columns or '父' not in df.columns:
+        return out
+    turf, sire = _turf_tables()
+    if not turf or not sire:
+        return out
+    for i, idx in enumerate(df.index):
+        if str(df.at[idx, '芝/ダート']) != 'ダート':
+            continue
+        last = turf.get(str(df.at[idx, '馬ID']).zfill(10))
+        dr = sire.get(str(df.at[idx, '父']))
+        if last is None or dr is None or dr >= SIRE_TURF_TH:
+            continue
+        prev_t = str(df.at[idx, '最新_芝ダート']) if '最新_芝ダート' in df.columns else ''
+        prev_d = pd.to_datetime(str(df.at[idx, '最新_日付']), errors='coerce') if '最新_日付' in df.columns else pd.NaT
+        if prev_t == 'ダート' and pd.notna(prev_d) and prev_d > pd.to_datetime(last):
+            continue
+        out[i] = True
+    return out
 
 
 def _jump_table() -> dict:
@@ -205,7 +251,8 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
     軽量: 斤量がレース平均より 2kg 以上軽い。
     腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
     西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。
-    混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。"""
+    混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。
+    芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
         df['前走フラグ'], df['前走メモ'] = '', ''
@@ -224,6 +271,11 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
     except Exception as e:
         logger.warning(f'障害のタグをスキップ: {e}')
         jf = [[] for _ in range(len(df))]
+    try:
+        fd = turf_sire_first_dirt(df)
+    except Exception as e:
+        logger.warning(f'芝血統の初ダートをスキップ: {e}')
+        fd = [False] * len(df)
     for i, idx in enumerate(df.index):
         add = list(jf[i])
         if tb and '騎手' in df.columns and '最新_騎手' in df.columns:
@@ -243,6 +295,8 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
             cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)
             if cand and str(df.at[idx, '所属']) == '美浦' and str(df.at[idx, '競馬場']) in WEST3:
                 add.append('西遠征')
+        if fd[i] and (i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)):
+            add.append('芝血統初ダ')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)
