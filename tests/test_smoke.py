@@ -876,6 +876,16 @@ def test_funabashi_outside():
     assert [n for n in r if '🏁船橋短距離の外枠' in r[n]['tags']] == [7, 8]
 
 
+def test_prev_fav_lost():
+    """👎前走1番人気で負け: 前走1番人気・4着以下・今回2〜6番人気。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags
+    df = pd.DataFrame({'前走人気': [1, 1, 1, 2, 1, 1, 1, 1], '最新_着順': [5, 5, 3, 5, 9, 4, 6, 7],
+                       '単勝オッズ': [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 30.0, 40.0], 'オッズ取得': [True] * 8})
+    f = ['前走1人気負け' in str(x) for x in attach_today_flags(df)['前走フラグ']]
+    assert f == [False, True, False, False, True, True, False, False]
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan
