@@ -868,6 +868,14 @@ def test_stay_favorite():
     assert not any('滞在人気' in str(x) for x in attach_today_flags(df)['前走フラグ'])
 
 
+def test_funabashi_outside():
+    """🏁船橋短距離の外枠: 船橋ダ1000・1200 で 馬番/頭数 > 0.75 の馬にタグ。"""
+    from src.nankan import score
+    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '年齢': 4, '所属': '船橋', '船橋外': (i + 1) / 8 > 0.75} for i in range(8)]
+    r = {h['馬番']: h for h in score(hs, nankan=True)}
+    assert [n for n in r if '🏁船橋短距離の外枠' in r[n]['tags']] == [7, 8]
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan

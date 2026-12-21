@@ -227,6 +227,11 @@ def sire_dirt_rate(name: str):
     return _SIRE.get(_sire_key(name)) if name else None
 
 
+# 船橋ダ1000・1200 の外枠（馬番 / 頭数 > 0.75・2026-12-21・表示だけ）。全レース 4,950頭で 複回79（見込み72・見込み超100%）・
+# 3着内 +2.9pt・前後半 +8/+7・5年すべてプラス・1〜3番人気でも +4。内の1〜2番は 68 vs 68（1〜3番人気は 76 vs 82）。
+# ほかの距離（1500以上）と浦和・大井・川崎の枠は市場どおり（docs/more_2026-12-21.md）
+FUNA_OUT_COURSES = ('ダ1000', 'ダ1200')
+FUNA_OUT_REL = 0.75
 BIG_LOSS = 4.0    # 💤前走大差負け: 勝ち馬から4秒以上
 BIG_LOSS2 = 3.0   # または3秒以上で2走前は1秒以内
 
@@ -350,6 +355,8 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             continue
         if id(h) in light:
             h['tags'].append('🪶軽ハンデの人気馬')
+        if h.get('船橋外'):
+            h['tags'].append('🏁船橋短距離の外枠')
         f = 1.0
         if h.get('所属') in jra:
             f *= 1.0 if (nankan and jpn) else F_JRA
@@ -453,6 +460,10 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
         h['前走芝'] = bool(runs) and len(runs[0]) > 4 and runs[0][4] == '芝'
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
+    if race_id[4:6] == '43' and info.get('course') in FUNA_OUT_COURSES:
+        nn = sum(1 for h in info['horses'] if not h.get('取消'))
+        for h in info['horses']:
+            h['船橋外'] = bool(nn) and h['馬番'] / nn > FUNA_OUT_REL
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
@@ -510,7 +521,7 @@ FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（
 
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
-          'ほかのタグは表示だけ（組み合わせの相手選びの目安）。'
+          'ほかのタグは表示だけ（組み合わせの相手選びの目安）。🏁船橋短距離の外枠＝ダ1000・1200で外から25%の馬番（3着内 +3pt・5年すべてプラス）。'
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 
