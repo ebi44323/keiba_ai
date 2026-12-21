@@ -8,6 +8,7 @@ import logging
 import os
 import re
 
+import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,11 @@ TAGS = {
     '乗替苦手厩舎': ('🪢乗り替わりが苦手な厩舎', 'w'),
     'ダ苦手厩舎': ('🏜️ダートが苦手な厩舎', 'w'),
     '古馬苦手厩舎': ('🍂5歳以上が苦手な厩舎', 'w'),
+    # 不良馬場（予想した時点の馬場）で、ベスト3走のスピード指数がメンバーの上位半分 かつ AI上位5頭（2026-12-21・表示だけ・人気/オッズは条件に使わない）。
+    # 2024〜2026（AIは学習外）805頭で 複回88（見込み82・見込み超96%・3年すべてプラス）。AIを外しても 3,412頭で 85.8 vs 77.4・5年すべてプラス。
+    # 渋った馬場ほど能力の差が値段に入りきらない（良 +0.9 → 不良 +8.4。下半分は逆に −7.7）。重はほとんど差がないので付けない。
+    # 見込みは確定オッズ・馬場はレース時のもの。朝の馬場・朝のオッズでは未確認（docs/floor_2026-12-21.md）
+    '不良能力': ('💧不良で能力上位', 'g'),
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -384,6 +390,7 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     半年休み人気: 平地で休養日数 180日以上・1〜6番人気。
     2歳得意厩舎（2歳・4番人気以下）/ 古馬苦手厩舎（5歳以上）/ 乗替苦手厩舎（騎手が前走と違う・4番人気以下）/
     ダ苦手厩舎（ダート・4番人気以下・芝ダ苦手厩舎と重ねない）: trainer_cond.csv の条件ごとの区分。
+    不良能力: 馬場が不良・平地・ベスト3走のスピード指数がメンバー上位半分・AI上位5頭（人気・オッズは使わない）。
     冬の牝馬: race_date が12〜2月・牡馬かセン馬もいるレース・3歳以上の牝馬・1〜5番人気。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
@@ -424,8 +431,19 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
                     winter_mare = list((sex == '牝') & (age >= 3) & (ninki <= 5).fillna(False))
         except Exception as e:
             logger.warning(f'冬の牝馬をスキップ: {e}')
+    heavy_able = [False] * len(df)
+    try:
+        if '馬場' in df.columns and 'ベスト3走_中央値スピード指数' in df.columns and '芝/ダート' in df.columns:
+            si = pd.to_numeric(df['ベスト3走_中央値スピード指数'], errors='coerce')
+            rk = si.rank(ascending=False, method='min')
+            half = (rk <= np.ceil(len(df) / 2)).fillna(False)
+            heavy_able = list((df['馬場'].astype(str) == '不良') & df['芝/ダート'].isin(['芝', 'ダート']) & half)
+    except Exception as e:
+        logger.warning(f'不良で能力上位をスキップ: {e}')
     for i, idx in enumerate(df.index):
         add = list(jf[i])
+        if heavy_able[i] and i < 5:   # 行は勝率順＝先頭5行が AI上位5頭
+            add.append('不良能力')
         if tb and '騎手' in df.columns and '最新_騎手' in df.columns:
             now, prev = _jkey(df.at[idx, '騎手']), _jkey(df.at[idx, '最新_騎手'])
             if now and prev and now != prev and now in tb and prev in tb and tb[now] - tb[prev] >= JCHG_TH:

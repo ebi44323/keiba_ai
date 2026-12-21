@@ -1199,5 +1199,19 @@ def test_kouryu_ai():
     assert m is not None and set(m['coef']) == set(ka.FEATS) and set(m['mu']) == set(ka.FEATS)
     assert m['coef']['jra'] > 0
 
+
+def test_heavy_able_tag():
+    """💧不良で能力上位: 不良・平地・スピード指数がメンバー上位半分・AI上位5頭（先頭5行）だけ。人気は見ない。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags
+    n = 10
+    df = pd.DataFrame({'馬番': range(1, n + 1), '芝/ダート': ['ダート'] * n, '馬場': ['不良'] * n,
+                       'ベスト3走_中央値スピード指数': [60, 40, 58, 30, 55, 70, 20, 50, 45, 35]})
+    f = ['不良能力' in str(x) for x in attach_today_flags(df)['前走フラグ']]
+    # 上位半分（5頭）= 70,60,58,55,50 → 行 5,0,2,4,7。そのうち先頭5行は 0,2,4
+    assert f == [True, False, True, False, True, False, False, False, False, False], f
+    assert not any('不良能力' in str(x) for x in attach_today_flags(df.assign(馬場='重'))['前走フラグ'])
+    assert not any('不良能力' in str(x) for x in attach_today_flags(df.assign(**{'芝/ダート': '障害'}))['前走フラグ'])
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)
