@@ -4,15 +4,23 @@ JRA の朝刊とは別。AI は使わない（南関東の馬ごとの過去走�
 単勝オッズから出した勝率に、4年分の検証で効いた2つだけを掛けて「目安勝率」にする:
   - JRA所属の馬（栗東・美浦）×1.3  … 前半 1.15 / 後半 1.71（条件付きロジット・2,853R）
   - 7歳以上 ×0.8                    … 前半 0.70 / 後半 0.82
+  - 父の型（JRA で産駒がダートを走る割合・sire_dirt_rate.csv）: 70%以上 ×1.08 / 50%未満 ×0.91
+    … 前半 1.05・0.88 / 後半 1.12・0.94、2023〜2026 毎年同じ向き（docs/nankan_data_2026-12-21.md）
 それ以外（場・枠・距離・馬場・騎手・馬体重など）は市場に入っている（docs/nankan_2026-12-19.md）。
 100% を超える条件は無いので、あくまで楽しむための目安。
 
 表示だけのタグ（目安勝率には入れない・馬柱ページから前走の場を読む。docs/nankan_transfer_2026-12-20.md）:
   - 🐎門別から転入初戦: 前走が門別。同じオッズ・頭数の馬より3着内 +3pt（前後半とも）・組み合わせの回収 +10pt
   - 🔻JRA転入で凡走: JRA→南関の1〜2戦目で前走4着以下。3着内 −5pt・複回 −20（毎年）・組み合わせ −12pt
+表示だけのタグ（docs/nankan_data_2026-12-21.md・2023〜2026 毎年同じ向き）:
+  - ⚖️体重+6〜11kg: 3着内 −1〜−2pt・複回 64
+  - ⏱️連闘・中1週（前走から10日以内）: 3着内 +1〜+3pt・複回 80
+  - 🔁叩き2戦目（前走が休み明け＝その前と63日以上空いた）: 3着内 −1〜−2pt・複回 66
+  - 🐌前走逃げて1〜2着（南関で1角先頭）: 複回が同じオッズより −8〜−11
 
 取得元は nar.netkeiba.com（レース一覧・出馬表・単勝オッズ API）。
 """
+import os
 import re
 import datetime
 
@@ -22,6 +30,10 @@ NANKAN = {'42': '浦和', '43': '船橋', '44': '大井', '45': '川崎'}
 TARGET_R = (10, 11, 12)
 F_JRA = 1.3
 F_OLD = 0.8
+F_DIRT_SIRE = 1.08   # 父の産駒が JRA でダートを70%以上
+F_TURF_SIRE = 0.91   # 50%未満
+_SIRE_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sire_dirt_rate.csv')
+_SIRE = None
 
 _BASE = 'https://nar.netkeiba.com'
 JRA_PLACES = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
@@ -86,6 +98,8 @@ def parse_shutuba(html: str) -> dict:
         h['オッズ'] = float(m.group(1)) if m else None
         m = re.search(r'class="Popular Txt_C[^"]*">\s*<span>(\d+)', row)
         h['人気'] = int(m.group(1)) if m else None
+        m = re.search(r'class="Weight">\s*(\d+)\s*<small>\(([+-]?\d+)\)', row)
+        h['馬体重増減'] = int(m.group(2)) if m else None
         h['取消'] = bool(re.search(r'Cancel|取消|除外', row))
         horses.append(h)
     info['horses'] = horses
@@ -93,7 +107,8 @@ def parse_shutuba(html: str) -> dict:
 
 
 def parse_past(html: str) -> dict:
-    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順), ...]}（新しい順・最大5走）。"""
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置), ...]}（新しい順・最大5走）。
+    父は parse_sires で別に取る。"""
     out = {}
     for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
         um = None
@@ -105,13 +120,74 @@ def parse_past(html: str) -> dict:
             continue
         runs = []
         for p in re.findall(r'<td class="Past[^"]*"[^>]*>(.*?)</td>', row, re.S)[:5]:
-            m = re.search(r'class="Data01">\s*<span>[\d.]+&nbsp;(\S+?)</span>\s*<span class="Num">([^<]*)</span>', p)
+            m = re.search(r'class="Data01">\s*<span>([\d.]+)&nbsp;(\S+?)</span>\s*<span class="Num">([^<]*)</span>', p)
             if not m:
                 continue
-            t = re.sub(r'\D', '', m.group(2))
-            runs.append((m.group(1), int(t) if t else None))
+            t = re.sub(r'\D', '', m.group(3))
+            try:
+                dt = datetime.datetime.strptime(m.group(1), '%Y.%m.%d').date()
+            except ValueError:
+                dt = None
+            c1 = re.search(r'class="Data06">\s*(\d+)', p)
+            runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None))
         out[um] = runs
     return out
+
+
+def parse_sires(html: str) -> dict:
+    """馬柱ページ → {馬番: 父}。"""
+    out = {}
+    for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
+        um = None
+        for c, v in re.findall(r'<td class="([^"]*)"[^>]*>(.*?)</td>', row, re.S):
+            if c == 'Waku':
+                t = re.sub(r'\D', '', _txt(v))
+                um = int(t) if t else None
+        m = re.search(r'<dt class="Horse01[^"]*">(.*?)</dt>', row, re.S)
+        if um and m:
+            out[um] = _txt(m.group(1))
+    return out
+
+
+def _sire_key(s: str) -> str:
+    """'パイロPyro(米)' と 'パイロ' をそろえる。"""
+    s = re.sub(r'[\(（].*?[\)）]', '', str(s)).strip()
+    t = re.sub(r"[A-Za-z][A-Za-z\s'.\-]*$", '', s).strip()
+    return t or s
+
+
+def sire_dirt_rate(name: str):
+    """父の産駒が JRA でダートを走る割合（JRA で200走以上の父だけ・無ければ None）。"""
+    global _SIRE
+    if _SIRE is None:
+        _SIRE = {}
+        try:
+            import csv
+            with open(_SIRE_CSV, encoding='utf-8') as f:
+                rows = sorted(csv.DictReader(f), key=lambda r: int(r['JRA出走数']))
+            for r in rows:  # 同じ名前は出走数の多い方
+                _SIRE[_sire_key(r['父'])] = float(r['ダ率'])
+        except Exception:
+            _SIRE = {}
+    return _SIRE.get(_sire_key(name)) if name else None
+
+
+def form_tags(runs: list, race_date, weight_diff) -> list:
+    """仕上がり・前走のタグ（表示専用）。runs は parse_past の1頭分。"""
+    tags = []
+    if weight_diff is not None and 6 <= weight_diff <= 11:
+        tags.append(f'⚖️体重+{weight_diff}kg')
+    d1 = runs[0][2] if runs else None
+    if race_date and d1:
+        gap = (race_date - d1).days
+        if 0 < gap <= 10:
+            tags.append('⏱️連闘・中1週')
+        d2 = runs[1][2] if len(runs) >= 2 else None
+        if gap < 63 and d2 and (d1 - d2).days >= 63:
+            tags.append('🔁叩き2戦目')
+    if runs and runs[0][0] in NANKAN_PLACES and runs[0][3] == 1 and runs[0][1] in (1, 2):
+        tags.append(f'🐌前走逃げて{runs[0][1]}着')
+    return tags
 
 
 def transfer_tags(runs: list) -> list:
@@ -165,7 +241,14 @@ def score(horses: list) -> list:
         if h.get('年齢', 0) >= 7:
             f *= F_OLD
             h['tags'].append('👴7歳以上')
-        h['tags'] += h.get('転入', [])
+        r = sire_dirt_rate(h.get('父'))
+        if r is not None and r >= 0.7:
+            f *= F_DIRT_SIRE
+            h['tags'].append('🟫ダート血統')
+        elif r is not None and r < 0.5:
+            f *= F_TURF_SIRE
+            h['tags'].append('🌱芝血統')
+        h['tags'] += h.get('転入', []) + h.get('仕上がり', [])
         h['_w'] = h['市場勝率'] * f
     tot = sum(h['_w'] for h in hs)
     for h in hs:
@@ -200,9 +283,17 @@ def build_race(race_id: str) -> dict:
         v = odds.get(f'{h["馬番"]:02d}') or odds.get(str(h['馬番'])) or odds.get(h['馬ID'])
         if v:
             h['オッズ'], h['人気'] = v
-    past = parse_past(_get(f'{_BASE}/race/shutuba_past.html?race_id={race_id}', retries=1))
+    phtml = _get(f'{_BASE}/race/shutuba_past.html?race_id={race_id}', retries=1)
+    past, sires = parse_past(phtml), parse_sires(phtml)
+    try:
+        rdate = datetime.date(int(race_id[:4]), int(race_id[6:8]), int(race_id[8:10]))
+    except ValueError:
+        rdate = None
     for h in info['horses']:
-        h['転入'] = transfer_tags(past.get(h['馬番'], []))
+        runs = past.get(h['馬番'], [])
+        h['父'] = sires.get(h['馬番'], '')
+        h['転入'] = transfer_tags(runs)
+        h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6], '')
@@ -236,8 +327,8 @@ def format_race(info: dict) -> str:
     return '\n'.join(lines)
 
 
-FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（南関東4年・2,853Rで当てはめ）。'
-          '🐎門別から転入初戦・🔻JRA転入で凡走は表示だけ（組み合わせの相手選びの目安）。'
+FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
+          'ほかのタグは表示だけ（組み合わせの相手選びの目安）。'
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 

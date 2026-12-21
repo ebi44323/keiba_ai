@@ -34,6 +34,7 @@ OUT_JOCKEY = os.path.join(ROOT, 'jockey_power.csv')
 OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以上の過去の上位3頭（2026-12-19）
 OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
+OUT_SIRE = os.path.join(ROOT, 'sire_dirt_rate.csv')     # 南関東の父の型: JRA で産駒がダートを走る割合（2026-12-21）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値', 'タイム差']
@@ -239,7 +240,25 @@ def build_jump_history() -> None:
     print(f'jump_history.csv: {len(g)}頭（障害経験 {int((g["障害数"] >= 1).sum())}頭）')
 
 
+def build_sire_dirt_rate() -> None:
+    """南関東の目安勝率・タグ用（docs/nankan_data_2026-12-21.md）。JRA で産駒が200走以上の父だけ:
+    父, JRA出走数, ダ率（芝・ダートのうちダートの割合）。南関東の成績を見ずに決まる型。"""
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=['父', '芝/ダート'], dtype=str, encoding='utf-8-sig')
+    df = df[df['芝/ダート'].isin(['芝', 'ダート']) & df['父'].notna()]
+    g = df.groupby('父')['芝/ダート'].agg(JRA出走数='size', ダ率=lambda s: (s == 'ダート').mean())
+    g = g[g['JRA出走数'] >= 200].round({'ダ率': 3})
+    g.reset_index().to_csv(OUT_SIRE, index=False)
+    print(f'sire_dirt_rate.csv: {len(g)}頭（ダ率0.7以上 {int((g["ダ率"] >= 0.7).sum())}・0.5未満 {int((g["ダ率"] < 0.5).sum())}）')
+
+
 def main():
+    try:
+        build_sire_dirt_rate()
+    except Exception as e:
+        print(f'sire_dirt_rate.csv を作れなかった（スキップ）: {e}')
     try:
         build_jump_history()
     except Exception as e:
