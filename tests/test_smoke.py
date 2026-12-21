@@ -809,6 +809,50 @@ def test_turf_sire_first_dirt():
         rf._CACHE.pop('turfmt', None)
 
 
+def test_tenkyu_flags():
+    """🔀転厩・休み明け: 調教師が違い・90日以上・9番人気以下・表の最終日付が前走と同じ。"""
+    import os, tempfile
+    import pandas as pd
+    import src.race_flags as rf
+    d = tempfile.mkdtemp()
+    old = rf._TR_PATH
+    try:
+        rf._TR_PATH = os.path.join(d, 'tr.csv')
+        pd.DataFrame({'馬ID': ['0000000001', '0000000002', '0000000003', '0000000004'],
+                      '調教師': ['尾形和幸', '尾形和幸', '尾形和幸', '尾形和幸'],
+                      '最終日付': ['2026-08-01'] * 4}).to_csv(rf._TR_PATH, index=False)
+        rf._CACHE.pop('trmt', None)
+        n = 12
+        df = pd.DataFrame({'馬ID': [f'{i:010d}' for i in range(1, n + 1)],
+                           '調教師': ['田中博康', '尾形和', '田中博康', '田中博康'] + ['x'] * (n - 4),
+                           '最新_日付': ['2026-08-01', '2026-08-01', '2026-10-01', '2026-08-01'] + ['2026-08-01'] * (n - 4),
+                           '休養日数': [140, 140, 80, 140] + [140] * (n - 4),
+                           '単勝オッズ': [60.0, 61.0, 62.0, 2.0] + [10.0 + k for k in range(n - 4)],
+                           'オッズ取得': [True] * n, '斤量': [56.0] * n})   # 先頭3頭は10〜12番人気・4番目は1番人気
+        ninki = df['単勝オッズ'].rank(method='min')
+        assert rf.tenkyu_flags(df, ninki)[:4] == [True, False, False, False]
+        out = rf.attach_today_flags(df)
+        assert '転厩休み明け' in out.loc[0, '前走フラグ'] and '転厩休み明け' not in out.loc[1, '前走フラグ']
+    finally:
+        rf._TR_PATH = old
+        rf._CACHE.pop('trmt', None)
+
+
+def test_winter_mare():
+    """❄️冬の牝馬: 12〜2月・牡馬もいるレース・3歳以上の牝馬・1〜5番人気。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags
+    df = pd.DataFrame({'性齢': ['牝4', '牝2', '牡3', '牝5', '牝3', 'セ6', '牡4'],
+                       '単勝オッズ': [2.0, 3.0, 4.0, 50.0, 5.0, 6.0, 7.0], 'オッズ取得': [True] * 7})
+    out = attach_today_flags(df, race_date='2026-12-27')
+    f = ['冬の牝馬' in str(x) for x in out['前走フラグ']]
+    assert f == [True, False, False, False, True, False, False]
+    assert not any('冬の牝馬' in str(x) for x in attach_today_flags(df, race_date='2026-07-05')['前走フラグ'])
+    only = df[df['性齢'].str.startswith('牝')]
+    assert not any('冬の牝馬' in str(x) for x in attach_today_flags(only, race_date='2026-12-27')['前走フラグ'])
+    assert not any('冬の牝馬' in str(x) for x in attach_today_flags(df)['前走フラグ'])
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan

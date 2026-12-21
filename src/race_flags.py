@@ -6,6 +6,7 @@
 """
 import logging
 import os
+import re
 
 import pandas as pd
 
@@ -43,6 +44,13 @@ TAGS = {
     # 2023〜2026 の 5,271頭で 複回57（見込み72・95%区間52〜63・見込み超の確率0%）・4年すべてマイナス・どの人気帯もマイナス。
     # 1〜5番人気で 3着内 −7.5pt・複回70（見込み81）。父の型を2022年だけで決めても同じ（docs/sire_2026-12-21.md）
     '芝血統初ダ': ('🌱芝血統の初ダート', 'w'),
+    # 調教師が前走と違い、前走から90日以上あいた馬の9番人気以下（2026-12-21・表示だけ）。
+    # 1,150頭で 複回34（見込み59・見込み超0.1%）・3着内 −1.8pt・5年すべてマイナス。人気馬（1〜8番人気）は市場どおり（docs/more_2026-12-21.md）
+    '転厩休み明け': ('🔀転厩・休み明け', 'w'),
+    # 12〜2月の牡馬・セン馬と一緒のレースに出る3歳以上の牝馬で1〜5番人気（2026-12-21・表示だけ）。
+    # 2,877頭で 複回70（見込み81・95%区間 66〜75・見込み超0%）・3着内 −4.7pt・前後半 −14/−9・5年すべてマイナス。12・1・2月どれも。
+    # 6〜8月は逆に少し走る（複回 81〜86）。牝馬限定戦は付けない（docs/more_2026-12-21.md）
+    '冬の牝馬': ('❄️冬の牝馬', 'w'),
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -142,6 +150,59 @@ def _jockey_table() -> dict:
 
 _JUMP_PATH = os.path.join(os.path.dirname(_PATH), 'jump_history.csv')
 _TURF_PATH = os.path.join(os.path.dirname(_PATH), 'turf_only.csv')
+_TR_PATH = os.path.join(os.path.dirname(_PATH), 'last_trainer.csv')
+WINTER_MONTHS = (12, 1, 2)
+TENKYU_DAYS = 90
+TENKYU_NINKI = 9
+
+
+def _trainer_table() -> dict:
+    mt = os.path.getmtime(_TR_PATH) if os.path.exists(_TR_PATH) else None
+    if _CACHE.get('trmt') != mt:
+        tb = {}
+        if mt:
+            t = pd.read_csv(_TR_PATH, dtype=str).fillna('')
+            tb = dict(zip(t['馬ID'].str.zfill(10), zip(t['調教師'], t['最終日付'])))
+        _CACHE.update(trmt=mt, trtb=tb)
+    return _CACHE['trtb']
+
+
+def _tr_norm(x) -> str:
+    return re.sub(r'\[.\]|[\s　]|美浦|栗東', '', str(x or ''))
+
+
+def tenkyu_flags(df: pd.DataFrame, ninki=None) -> list:
+    """🔀転厩・休み明け（行ごとの True/False）。表の最後の出走が馬柱の前走と同じ日で、調教師が違い、
+    前走から TENKYU_DAYS 日以上、TENKYU_NINKI 番人気以下。名前は短縮されることがあるので頭が一致すれば同じ人とみる。"""
+    out = [False] * len(df)
+    if '調教師' not in df.columns or '馬ID' not in df.columns or ninki is None:
+        return out
+    tb = _trainer_table()
+    if not tb:
+        return out
+    rest = pd.to_numeric(df['休養日数'], errors='coerce') if '休養日数' in df.columns else None
+    for i, idx in enumerate(df.index):
+        if pd.isna(ninki.iloc[i]) or ninki.iloc[i] < TENKYU_NINKI:
+            continue
+        hit = tb.get(str(df.at[idx, '馬ID']).zfill(10))
+        if not hit:
+            continue
+        prev_tr, last = hit
+        if '最新_日付' in df.columns:
+            pd_ = pd.to_datetime(str(df.at[idx, '最新_日付']), errors='coerce')
+            if pd.notna(pd_) and pd_.strftime('%Y-%m-%d') != last:
+                continue   # 表より後に走っている（その走の調教師は分からない）
+        if rest is not None and pd.notna(rest.iloc[i]):
+            days = rest.iloc[i]
+        else:
+            days = None
+        if days is None or days < TENKYU_DAYS:
+            continue
+        now, prev = _tr_norm(df.at[idx, '調教師']), _tr_norm(prev_tr)
+        if not now or now == '不明' or not prev or now.startswith(prev) or prev.startswith(now):
+            continue
+        out[i] = True
+    return out
 _SIRE_PATH = os.path.join(os.path.dirname(_PATH), 'sire_dirt_rate.csv')
 SIRE_TURF_TH = 0.5   # 父の産駒のダ率がこれ未満なら芝の血統
 
@@ -245,14 +306,16 @@ def jump_flags(df: pd.DataFrame, ninki=None) -> list:
     return out
 
 
-def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
+def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     """今走の材料のタグを '前走フラグ' に足す。表示専用（docs/jockey_weight / trainer_jockey_2026-12-19.md）。
     騎手強化: 前走と騎手が違い、新騎手の残差 − 前走騎手の残差 ≥ JCHG_TH。
     軽量: 斤量がレース平均より 2kg 以上軽い。
     腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
     西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。
     混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。
-    芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。"""
+    芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。
+    転厩休み明け: tenkyu_flags（9番人気以下だけ）。
+    冬の牝馬: race_date が12〜2月・牡馬かセン馬もいるレース・3歳以上の牝馬・1〜5番人気。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
         df['前走フラグ'], df['前走メモ'] = '', ''
@@ -272,10 +335,26 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
         logger.warning(f'障害のタグをスキップ: {e}')
         jf = [[] for _ in range(len(df))]
     try:
+        tk = tenkyu_flags(df, ninki)
+    except Exception as e:
+        logger.warning(f'転厩・休み明けをスキップ: {e}')
+        tk = [False] * len(df)
+    try:
         fd = turf_sire_first_dirt(df)
     except Exception as e:
         logger.warning(f'芝血統の初ダートをスキップ: {e}')
         fd = [False] * len(df)
+    winter_mare = [False] * len(df)
+    if race_date is not None and ninki is not None and '性齢' in df.columns:
+        try:
+            if pd.Timestamp(race_date).month in WINTER_MONTHS:
+                sa = df['性齢'].astype(str)
+                sex = sa.str.extract(r'([牡牝セ])')[0]
+                age = pd.to_numeric(sa.str.extract(r'(\d+)')[0], errors='coerce')
+                if (sex.isin(['牡', 'セ'])).any():
+                    winter_mare = list((sex == '牝') & (age >= 3) & (ninki <= 5).fillna(False))
+        except Exception as e:
+            logger.warning(f'冬の牝馬をスキップ: {e}')
     for i, idx in enumerate(df.index):
         add = list(jf[i])
         if tb and '騎手' in df.columns and '最新_騎手' in df.columns:
@@ -295,8 +374,12 @@ def attach_today_flags(df: pd.DataFrame) -> pd.DataFrame:
             cand = i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)
             if cand and str(df.at[idx, '所属']) == '美浦' and str(df.at[idx, '競馬場']) in WEST3:
                 add.append('西遠征')
+        if tk[i]:
+            add.append('転厩休み明け')
         if fd[i] and (i < 5 or (ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= 5)):
             add.append('芝血統初ダ')
+        if winter_mare[i]:
+            add.append('冬の牝馬')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)

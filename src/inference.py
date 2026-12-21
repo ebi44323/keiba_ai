@@ -904,7 +904,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         try:
             from src.race_flags import attach_prev_flags, attach_today_flags
             df_test = attach_prev_flags(df_test, race_date=race_date_str)
-            df_test = attach_today_flags(df_test)   # 🏇騎手強化・⚖️軽量注意・🏅腕で人気薄・🚚関東馬の西遠征（表示専用）
+            df_test = attach_today_flags(df_test, race_date=race_date_str)   # ❄️冬の牝馬もここ・ 🏇騎手強化・⚖️軽量注意・🏅腕で人気薄・🚚関東馬の西遠征（表示専用）
         except Exception as _rfe:
             logger.warning(f'前走フラグの付与をスキップ: {_rfe}')
         # 👁うちの目（2026-12-20・表示専用）: 市場の勝率を1.15倍以上に見直した単勝1〜5倍の馬。勝率・◎・EVには使わない

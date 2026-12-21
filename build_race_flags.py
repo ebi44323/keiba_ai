@@ -35,7 +35,8 @@ OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以
 OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
 OUT_SIRE = os.path.join(ROOT, 'sire_dirt_rate.csv')     # 南関東の父の型: JRA で産駒がダートを走る割合（2026-12-21）
-OUT_SURF = os.path.join(ROOT, 'turf_only.csv')          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
+OUT_SURF = os.path.join(ROOT, 'turf_only.csv')
+OUT_TRAINER = os.path.join(ROOT, 'last_trainer.csv')    # 🔀転厩・休み明け: 馬ごとの最後の調教師（2026-12-21）          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値', 'タイム差']
@@ -280,6 +281,24 @@ def build_sire_dirt_rate() -> None:
     print(f'sire_dirt_rate.csv: {len(g)}頭（ダ率0.7以上 {int((g["ダ率"] >= 0.7).sum())}・0.5未満 {int((g["ダ率"] < 0.5).sum())}）')
 
 
+def build_last_trainer() -> None:
+    """🔀転厩・休み明け用（表示専用・docs/more_2026-12-21.md）。最後の出走が 80日〜3年前の馬だけ:
+    馬ID, 調教師（[東]/[西] とスペースを除いた名前）, 最終日付。"""
+    with zipfile.ZipFile(ZIP) as z:
+        name = [n for n in z.namelist() if n.endswith('.csv')][0]
+        with z.open(name) as f:
+            df = pd.read_csv(f, usecols=['馬ID', '日付', '調教師'], dtype=str, encoding='utf-8-sig')
+    df['馬ID'] = df['馬ID'].str.replace(r'\.0$', '', regex=True).str.zfill(10)
+    df['日付'] = pd.to_datetime(df['日付'], errors='coerce')
+    df = df.sort_values('日付').groupby('馬ID').tail(1)
+    mx = df['日付'].max()
+    df = df[(df['日付'] <= mx - pd.Timedelta(days=80)) & (df['日付'] >= mx - pd.Timedelta(days=365 * 3))]
+    df['調教師'] = df['調教師'].astype(str).str.replace(r'\[.\]', '', regex=True).str.replace(r'\s', '', regex=True)
+    df['最終日付'] = df['日付'].dt.strftime('%Y-%m-%d')
+    df[['馬ID', '調教師', '最終日付']].to_csv(OUT_TRAINER, index=False)
+    print(f'last_trainer.csv: {len(df)}頭')
+
+
 def build_turf_only() -> None:
     """🌱芝血統の初ダート用（表示専用・docs/sire_2026-12-21.md）。直近2年に走った馬のうち
     平地の芝しか走っていない馬だけ: 馬ID, 芝走数, 最終日付。障害は数えない。"""
@@ -303,6 +322,10 @@ def build_turf_only() -> None:
 
 
 def main():
+    try:
+        build_last_trainer()
+    except Exception as e:
+        print(f'last_trainer.csv を作れなかった（スキップ）: {e}')
     try:
         build_turf_only()
     except Exception as e:
