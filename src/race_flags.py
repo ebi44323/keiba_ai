@@ -64,6 +64,15 @@ TAGS = {
     # 芝・ダ・クラス・前走の人気・間隔・頭数のどこで分けてもプラス（2番人気 92 vs 82）。1番人気と4〜5番人気は市場どおり。
     # 確定オッズでの数字で、朝のオッズの人気では未確認（docs/more_2026-12-21.md）
     '前走負け人気': ('💪前走大敗でも人気', 'g'),
+    # 前走芝→今走ダートで、その乗せ替えの成績が良い／悪い調教師（2026-12-21・表示だけ・docs/trainer_2026-12-21.md）。
+    # 調教師は過去の年だけで選び、次の年で確かめた（2023〜2026 の4回）。
+    # 得意（上位20%）の1〜6番人気: 763頭で 複回89（見込み81・見込み超96%）・4年すべてプラス。
+    # 苦手（下位20%）の4番人気以下: 1,867頭で 複回55（見込み70・見込み超0.4%）・3着内 −3.0pt・4年すべてマイナス。
+    '芝ダ得意厩舎': ('🏡芝→ダが得意な厩舎', 'g'),
+    '芝ダ苦手厩舎': ('🏚️芝→ダが苦手な厩舎', 'w'),
+    # 前走から180日以上あいた1〜6番人気（平地・2026-12-21・表示だけ）。調教師で分けても差は続かない（どの厩舎でも売れすぎ）。
+    # 2,263頭で 複回75（見込み81・見込み超1%）・単回69（見込み80）・3着内 −5.9pt・5年すべてマイナス。
+    '半年休み人気': ('🗓️半年ぶりの人気馬', 'w'),
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -168,6 +177,10 @@ WINTER_MONTHS = (12, 1, 2)
 STAY_VENUES = ('札幌', '函館', '小倉')
 STAY_DAYS, STAY_NINKI = 60, 6
 TENKYU_DAYS = 90
+SD_GOOD_NINKI = 6      # 🏡 は1〜6番人気
+SD_BAD_NINKI = 4       # 🏚️ は4番人気以下
+REST_LONG_DAYS, REST_LONG_NINKI = 180, 6
+_SD_PATH = os.path.join(os.path.dirname(_PATH), 'trainer_shiba_da.csv')
 TENKYU_NINKI = 9
 
 
@@ -180,6 +193,29 @@ def _trainer_table() -> dict:
             tb = dict(zip(t['馬ID'].str.zfill(10), zip(t['調教師'], t['最終日付'])))
         _CACHE.update(trmt=mt, trtb=tb)
     return _CACHE['trtb']
+
+
+def _sd_table() -> dict:
+    mt = os.path.getmtime(_SD_PATH) if os.path.exists(_SD_PATH) else None
+    if _CACHE.get('sdmt') != mt:
+        tb = {}
+        if mt:
+            t = pd.read_csv(_SD_PATH, dtype=str).fillna('')
+            tb = dict(zip(t['調教師'], t['区分']))
+        _CACHE.update(sdmt=mt, sdtb=tb)
+    return _CACHE['sdtb']
+
+
+def _sd_kind(trainer) -> str:
+    """調教師名 → '得意' / '苦手' / ''。出馬表の名前が短いことがあるので、完全一致が無ければ頭が一致する1人だけ。"""
+    tb = _sd_table()
+    name = _tr_norm(trainer)
+    if not tb or not name or name == '不明':
+        return ''
+    if name in tb:
+        return tb[name]
+    hits = [k for k in tb if k.startswith(name) or name.startswith(k)]
+    return tb[hits[0]] if len(hits) == 1 else ''
 
 
 def _tr_norm(x) -> str:
@@ -333,6 +369,8 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     滞在人気: 札幌・函館・小倉で 前走場 が同じ・休養日数 60日以内・1〜6番人気。
     前走負け人気: 最新_着順 が7以下・今回2〜3番人気。
     前走1人気負け: 前走人気 が1・最新_着順 が4以下・今回2〜6番人気。
+    芝ダ得意厩舎 / 芝ダ苦手厩舎: 最新_芝ダート が芝で今走ダート・trainer_shiba_da.csv の区分（得意は1〜6番人気・苦手は4番人気以下）。
+    半年休み人気: 平地で休養日数 180日以上・1〜6番人気。
     冬の牝馬: race_date が12〜2月・牡馬かセン馬もいるレース・3歳以上の牝馬・1〜5番人気。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
@@ -410,6 +448,19 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
             pc = pd.to_numeric(df.at[idx, '最新_着順'], errors='coerce')
             if pn == 1 and pd.notna(pc) and pc >= 4:
                 add.append('前走1人気負け')
+        nk = ninki.iloc[i] if ninki is not None and pd.notna(ninki.iloc[i]) else None
+        surf = str(df.at[idx, '芝/ダート']) if '芝/ダート' in df.columns else ''
+        if nk is not None and surf == 'ダート' and '調教師' in df.columns \
+                and str(df.at[idx, '最新_芝ダート'] if '最新_芝ダート' in df.columns else '') == '芝':
+            kind = _sd_kind(df.at[idx, '調教師'])
+            if kind == '得意' and nk <= SD_GOOD_NINKI:
+                add.append('芝ダ得意厩舎')
+            elif kind == '苦手' and nk >= SD_BAD_NINKI:
+                add.append('芝ダ苦手厩舎')
+        if nk is not None and nk <= REST_LONG_NINKI and surf in ('芝', 'ダート') and '休養日数' in df.columns:
+            gap = pd.to_numeric(df.at[idx, '休養日数'], errors='coerce')
+            if pd.notna(gap) and gap >= REST_LONG_DAYS:
+                add.append('半年休み人気')
         if ninki is not None and pd.notna(ninki.iloc[i]) and 2 <= ninki.iloc[i] <= 3 and '最新_着順' in df.columns:
             pc = pd.to_numeric(df.at[idx, '最新_着順'], errors='coerce')
             if pd.notna(pc) and pc >= 7:

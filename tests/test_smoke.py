@@ -868,6 +868,30 @@ def test_stay_favorite():
     assert not any('滞在人気' in str(x) for x in attach_today_flags(df)['前走フラグ'])
 
 
+def test_trainer_shiba_da_and_long_rest():
+    """🏡/🏚️ 芝→ダの得意・苦手な厩舎（名前は頭一致も可）と 🗓️半年ぶりの人気馬。"""
+    import pandas as pd
+    import src.race_flags as rf
+    rf._CACHE.update(sdmt='x', sdtb={'得意太郎': '得意', '苦手次郎': '苦手'})
+    old = rf._SD_PATH
+    rf._SD_PATH = '/nonexistent'
+    rf._CACHE['sdmt'] = None
+    try:
+        rf._CACHE['sdtb'] = {'得意太郎': '得意', '苦手次郎': '苦手'}
+        df = pd.DataFrame({'調教師': ['得意太郎', '得意太', '得意太郎', '苦手次郎', '苦手次郎', '苦手次郎', '他', '得意太郎'],
+                           '芝/ダート': ['ダート'] * 7 + ['芝'],
+                           '最新_芝ダート': ['芝', '芝', 'ダート', '芝', '芝', '芝', '芝', '芝'],
+                           '休養日数': [200, 14, 14, 14, 14, 14, 14, 200],
+                           '単勝オッズ': [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 30.0, 40.0], 'オッズ取得': [True] * 8})
+        out = rf.attach_today_flags(df)['前走フラグ'].astype(str)
+        assert ['芝ダ得意厩舎' in x for x in out] == [True, True, False, False, False, False, False, False]
+        assert ['芝ダ苦手厩舎' in x for x in out] == [False, False, False, True, True, True, False, False]
+        assert ['半年休み人気' in x for x in out] == [True, False, False, False, False, False, False, False]
+    finally:
+        rf._SD_PATH = old
+        rf._CACHE.pop('sdmt', None)
+
+
 def test_funabashi_outside():
     """🏁船橋短距離の外枠: 船橋ダ1000・1200 で 馬番/頭数 > 0.75 の馬にタグ。"""
     from src.nankan import score

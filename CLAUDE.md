@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-21v`
+- 現在: `v2026-12-21w`
 
 ---
 
@@ -32,7 +32,7 @@ fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる�
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
-build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv を作る（weekly_update.yml・表示専用）
+build_race_flags.py        展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、🏡/🏚️ 芝→ダの厩舎の表 trainer_shiba_da.csv を作る（weekly_update.yml・表示専用）
 
 src/
   __init__.py              パッケージ宣言（HuggingFace Linux環境に必須）
@@ -396,6 +396,10 @@ git push origin main
 - **👎前走1番人気で負け（v2026-12-21s・表示だけ）**: 前走1番人気で4着以下・今回2〜6番人気 → 3,526頭で 複回76（見込み81・見込み超0.5%・5年すべてマイナス）。前走の人気は馬柱から（`前走人気` 列）。
 - **💪前走大敗でも人気（v2026-12-21v・JRA の朝刊と南関東の投稿・良い方のタグ・表示だけ）**: 前走7着以下で今回2〜3番人気。JRA 5,428頭で 複回88（見込み81・見込み超100%・単回85/79・5年すべてプラス・どう分けてもプラス）。
   南関東（前走も南関東）は 3,949頭で 82 vs 78。市場は前走の着順を追いかけすぎる（前走好走の2〜8番人気は売れすぎ・前走大敗の2〜3番人気は嫌われすぎ）。
+- **🏡/🏚️芝→ダの厩舎・🗓️半年ぶりの人気馬（v2026-12-21w・表示だけ）**: 調教師ごとの得意条件を「前の期間で選んで次の期間で測る」で調べた。
+  続いたのは **芝→ダだけ**（得意の1〜6番人気 763頭 複回89 vs 81・4年すべてプラス／苦手の4番人気以下 1,867頭 55 vs 70・見込み超0.4%・4年すべてマイナス）。
+  新馬（年ごとだと2/4）・休み明け・叩き2戦目・連闘・距離延長/短縮・ダ→芝・昇級初戦は厩舎の差が続かない。
+  180日以上の休み明けはどの厩舎でも売れすぎ（1〜6番人気 2,263頭 複回75 vs 81・単回69 vs 80・5年すべてマイナス）。表 `trainer_shiba_da.csv`。`docs/trainer_2026-12-21.md`
 - 当日の馬場の偏り: 合う人気馬は市場どおり（前回は比べる相手を間違えていた）、逆らう人気馬は売れすぎ（見込み超0%・毎年）。
 
 ### ★👁うちの目（v2026-12-20e・表示専用・直前予想と Discord の直前投稿／v2026-12-20f から朝刊にも）
