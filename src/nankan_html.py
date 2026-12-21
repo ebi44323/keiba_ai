@@ -8,7 +8,7 @@ import html
 import json
 import datetime
 
-from src.nankan import umatan, FOOTER
+from src.nankan import umatan, kin_txt, FOOTER
 
 _WD = '月火水木金土日'
 
@@ -39,6 +39,7 @@ td.mk.h{color:var(--acc)}
 td.um{width:2.4em;text-align:center;font-weight:700}
 td.od{white-space:nowrap;text-align:right;width:6.5em}
 td.od small{color:var(--sub)}
+small.kin{color:var(--sub);font-size:.8em;margin-left:.3em}
 .bar{display:flex;align-items:center;gap:8px}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--sup)}
 .bar span{font-variant-numeric:tabular-nums;width:3em;text-align:right}
@@ -62,7 +63,7 @@ def _e(x):
 
 
 def _tag_cls(t):
-    if any(k in t for k in ('門別', 'ダート血統', '連闘', '斤量−', '🏅')):
+    if any(k in t for k in ('門別', 'ダート血統', '連闘', '斤量−', '🏅', '軽ハンデ')):
         return 'p'
     if any(k in t for k in ('JRA転入', '7歳', '芝血統', '体重+', '叩き2', '前走逃げ', '💤', '斤量+', '📉', '👎', '前走芝', '地方の1番人気', '5歳', '8歳', '9歳', '10歳', '11歳')):
         return 'n'
@@ -87,9 +88,11 @@ def _race_html(info):
         tags = ''.join(f'<span class="tg {_tag_cls(t)}">{_e(t)}</span>' for t in h.get('tags', []))
         w = h['目安勝率'] / mx * 100
         nk = f"{h['人気']}人" if h.get('人気') else ''
+        kt = '' if info.get('banei') else kin_txt(h)
+        kt = f' <small class="kin">{_e(kt)}</small>' if kt else ''
         rows.append(
             f'<tr class="{"top" if h["印"] == "◎" else ""}"><td class="mk{" h" if h["印"] == "◎" else ""}">{_e(h["印"])}</td>'
-            f'<td class="um">{h["馬番"]}</td><td>{_e(h["馬名"])}<div>{tags}</div></td>'
+            f'<td class="um">{h["馬番"]}</td><td>{_e(h["馬名"])}{kt}<div>{tags}</div></td>'
             f'<td class="od">{h["オッズ"]:.1f}<small>倍 {nk}</small></td>'
             f'<td><div class="bar"><i style="width:{w*0.7:.0f}%"></i><span>{h["目安勝率"]*100:.0f}%</span></div></td></tr>')
     table = ('<div style="overflow-x:auto"><table><thead><tr><th>印</th><th>馬</th><th>馬名</th><th>単勝</th>'
@@ -146,6 +149,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>👴7歳以上: 含むワイドは 72%（目安勝率 ×0.8）。🐴JRA所属: 中央の馬（目安勝率 ×1.3。ただし南関東の交流重賞は掛けない。南関東の Jpn 重賞 183R では中央馬が市場より少し勝てていない ×0.88）。</li>
 <li>南関東以外の重賞: 目安勝率は単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（152R・学習の切れ目を3通り変えても学習外で市場より当たる）。転入・仕上がりのタグは南関東で確かめたものなので出さない。</li>
 <li>交流重賞（2019〜2026・335R）: 🔄前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt（前半 −16・後半 −14）・複勝回収 41%。過去5走にダートが無いと −18pt。🏠地方の1番人気＝地方馬の中で一番売れている馬。−5pt・複勝回収 53%（8年中7年マイナス）。どちらも表示だけ。地方馬をまとめると市場どおり（3着内 −0.7pt）で、「地方馬が穴をあける」は既に売れている。</li>
+<li>斤量（馬名の横・かっこは前走からの増減）: 重い・軽い・前走からの増減は、JRA・南関東・地方重賞・交流のどこでも市場に入っていた（同じオッズの馬と比べて ±2pt 以内）。トップハンデも売れすぎていない。🪶軽ハンデの人気馬＝牡に換算して（牝+2kg・古馬と走る3歳+1kg）一番重い馬より4kg以上軽く、単勝5倍以下。ハンデキャッパーは軽く見たのに市場は買っている馬で、JRA のハンデ戦で3着内 +9 / +7pt（前半 / 後半・5年中4年プラス・122頭）、交流重賞で +9pt（24頭）。南関東の自場のハンデ戦では逆向き（25頭）なので交流重賞だけに付ける。表示だけ。</li>
 <li>ばんえい: 目安勝率は単勝オッズの勝率 × 💤前走大差負け0.77 だけ（前走で30秒以上負け・2〜3走前は5秒以内。「調教代わり」と見られて次も売れるが、3着内は同じ人気帯より −4.4pt・毎年）。⬇️斤量−10kg（1つ下の組へ・+2.2pt）、⬆️斤量+11〜29kg（−2.3pt）、📉体重−15kg以上（−4.3pt）、牡5歳・8歳以上（複勝回収 60台）、🏅/👎騎手（2023〜2026 毎年 上 / 下）は表示だけ。人気薄が売れすぎるので、穴より人気どうしの組がまし。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>

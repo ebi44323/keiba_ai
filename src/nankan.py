@@ -35,6 +35,8 @@ GRADE_ICON = {'1': 'GI', '2': 'GII', '3': 'GIII', '19': 'JpnI', '20': 'JpnII', '
 TARGET_R = (10, 11, 12)
 F_JRA = 1.3
 F_OLD = 0.8
+LIGHT_KG = 4.0       # 🪶軽ハンデの人気馬: 一番重い馬との差（牡換算）
+LIGHT_ODDS = 5.0
 F_DIRT_SIRE = 1.08   # 父の産駒が JRA でダートを70%以上
 F_TURF_SIRE = 0.91   # 50%未満
 _SIRE_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sire_dirt_rate.csv')
@@ -129,6 +131,8 @@ def parse_shutuba(html: str) -> dict:
         h['性齢'] = m.group(1) if m else ''
         m = re.search(r'(\d+)', h['性齢'])
         h['年齢'] = int(m.group(1)) if m else 0
+        m = re.search(r'<td class="Txt_C">\s*(\d{2}(?:\.\d)?)\s*</td>', row)
+        h['斤量'] = float(m.group(1)) if m else None
         m = re.search(r'class="Jockey">.*?title="([^"]+)"', row, re.S)
         h['騎手'] = m.group(1) if m else ''
         m = re.search(r'class="Trainer">\s*<span class="Label[A-Za-z]*">([^<]*)<', row)
@@ -146,7 +150,7 @@ def parse_shutuba(html: str) -> dict:
 
 
 def parse_past(html: str) -> dict:
-    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ), ...]}（新しい順・最大5走）。
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ, 斤量), ...]}（新しい順・最大5走）。
     父は parse_sires で別に取る。"""
     out = {}
     for row in re.findall(r'<tr class="HorseList.*?</tr>', html, re.S):
@@ -169,8 +173,9 @@ def parse_past(html: str) -> dict:
                 dt = None
             c1 = re.search(r'class="Data06">\s*(\d+)', p)
             c5 = re.search(r'class="Data05">\s*(芝|ダ)', p)
+            c3 = re.search(r'class="Data03">[^<]*?(\d{2}(?:\.\d)?)\s*</div>', p)
             runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None,
-                         c5.group(1) if c5 else None))
+                         c5.group(1) if c5 else None, float(c3.group(1)) if c3 else None))
         out[um] = runs
     return out
 
@@ -266,6 +271,39 @@ def fetch_odds(race_id: str):
     return out, j.get('odds_status', '')
 
 
+def light_fav(hs: list) -> set:
+    """🪶軽ハンデの人気馬（表示だけ）: 牡馬に換算した斤量（牝+2・古馬と走る3歳+1）が一番重い馬より
+    LIGHT_KG 以上軽く、単勝 LIGHT_ODDS 倍以下。ハンデキャッパーは軽く見たのに市場は買っている馬。
+    JRA のハンデ戦（減量を戻して 4.5kg 以上軽い・5倍以下・122頭）で 3着内が同じオッズより 前半+9/後半+7pt・5年中4年プラス、
+    交流重賞（24頭）も +9。南関東の自場のハンデ戦（25頭）は逆向きなので交流重賞だけに付ける（docs/kinryo_2026-12-21.md）。"""
+    amax = max((h.get('年齢') or 0) for h in hs)
+    def eff(h):
+        k = h.get('斤量')
+        if not k:
+            return None
+        return k + (2 if str(h.get('性齢', '')).startswith('牝') else 0) + (1 if h.get('年齢') == 3 and amax > 3 else 0)
+    ef = {id(h): eff(h) for h in hs}
+    vals = [v for v in ef.values() if v is not None]
+    if len(vals) < 5:
+        return set()
+    top = max(vals)
+    return {id(h) for h in hs if ef[id(h)] is not None and top - ef[id(h)] >= LIGHT_KG and h['オッズ'] <= LIGHT_ODDS}
+
+
+def kin_txt(h: dict) -> str:
+    """'59kg(+1)' の形。前走の斤量が無ければ増減は出さない。"""
+    k = h.get('斤量')
+    if not k:
+        return ''
+    t = f'{k:g}kg'
+    p = h.get('前走斤量')
+    if p:
+        dlt = k - p
+        if abs(dlt) >= 0.5:
+            t += f'({dlt:+g})'
+    return t
+
+
 def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
     """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
     JRA所属 ×1.3 は、南関東の交流重賞（Jpn・G）だけ掛けない（docs/kouryu_2026-12-21.md）:
@@ -281,9 +319,12 @@ def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
     jra = ('栗東', '美浦')
     local = [h for h in hs if h.get('所属') and h.get('所属') not in jra]
     top_local = min(local, key=lambda h: h['オッズ']) if (jpn and local) else None
+    light = light_fav(hs) if jpn else set()
     for h in hs:
         h['市場勝率'] = (1 / h['オッズ']) / inv
         h['tags'] = []
+        if id(h) in light:
+            h['tags'].append('🪶軽ハンデの人気馬')
         f = 1.0
         if h.get('所属') in jra:
             f *= 1.0 if (nankan and jpn) else F_JRA
@@ -354,6 +395,7 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['転入'] = transfer_tags(runs)
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
         h['前走芝'] = bool(runs) and len(runs[0]) > 4 and runs[0][4] == '芝'
+        h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
     info['odds_status'] = status
     info['race_id'] = race_id
     info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
@@ -380,7 +422,9 @@ def format_race(info: dict) -> str:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
         tg = ' ' + ' '.join(h['tags']) if h['tags'] else ''
-        lines.append(f"{mk} {h['馬番']:>2} {h['馬名']}　{h['オッズ']:.1f}倍({nk})　目安{h['目安勝率']*100:.0f}%{tg}")
+        kt = kin_txt(h)
+        kt = f' {kt}' if kt else ''
+        lines.append(f"{mk} {h['馬番']:>2} {h['馬名']}{kt}　{h['オッズ']:.1f}倍({nk})　目安{h['目安勝率']*100:.0f}%{tg}")
     um = umatan(hs)
     if um:
         lines.append('馬単: ' + ' / '.join(f"{a}→{b}({p*100:.0f}%)" for p, a, b in um))
@@ -399,7 +443,9 @@ FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × JRA所�
 
 FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🔄前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
               '🏠地方の1番人気＝地方馬で一番売れている馬。3着内 −5pt・複回53（8年中7年マイナス）。'
-              '地方馬をまとめて買っても市場どおりで、穴は「地方が強い」より「中央の芝帰りが売れすぎ」から出る。')
+              '地方馬をまとめて買っても市場どおりで、穴は「地方が強い」より「中央の芝帰りが売れすぎ」から出る。'
+              '🪶軽ハンデの人気馬＝牡に換算した斤量が一番重い馬より4kg以上軽く5倍以下。JRAのハンデ戦で3着内 +7〜9pt（前後半とも）・交流 +9（24頭）。'
+              '斤量そのもの（重い・軽い・前走からの増減）は市場に入っている。')
 
 
 def collect(date8: str, now=None, min_lead_min=3, lst=None):

@@ -706,10 +706,33 @@ def test_nankan_past_surface():
     """馬柱の前走に芝/ダを持たせる（交流重賞の 🔄前走芝 用）。"""
     from src.nankan import parse_past
     cell = ('<td class="Past"><div class="Data01"><span>2026.11.30&nbsp;東京</span> <span class="Num">7</span></div>'
-            '<div class="Data05">芝1600 1:33.5<strong>良</strong></div><div class="Data06">5-5 (34.1) 480</div></td>')
+            '<div class="Data05">芝1600 1:33.5<strong>良</strong></div>'
+            '<div class="Data03">9頭&nbsp;2番&nbsp;3人 丸野勝虎 57.0</div><div class="Data06">5-5 (34.1) 480</div></td>')
     html = '<tr class="HorseList"><td class="Waku1">1</td><td class="Waku">1</td>' + cell + '</tr>'
     runs = parse_past(html)[1]
-    assert runs[0][0] == '東京' and runs[0][1] == 7 and runs[0][4] == '芝'
+    assert runs[0][0] == '東京' and runs[0][1] == 7 and runs[0][4] == '芝' and runs[0][5] == 57.0
+
+
+def test_nankan_kinryo():
+    """斤量の表示（前走からの増減）と 🪶軽ハンデの人気馬（交流重賞だけ・牡換算で一番重い馬より4kg以上軽く5倍以下）。"""
+    from src.nankan import parse_shutuba, kin_txt, score
+    row = ('<tr class="HorseList"><td class="Umaban1">1</td><td class="HorseInfo"><span class="HorseName">'
+           '<a href="https://db.netkeiba.com/horse/2020100001" title="A">A</a></span></td>'
+           '<td> <span class="Age">牡5</span> </td> <td class="Txt_C"> 59.0 </td> <td class="Jockey"></td></tr>')
+    h = parse_shutuba('<div class="RaceName">X</div>' + row)['horses'][0]
+    assert h['斤量'] == 59.0
+    assert kin_txt({'斤量': 59.0, '前走斤量': 58.0}) == '59kg(+1)'
+    assert kin_txt({'斤量': 57.5, '前走斤量': 57.5}) == '57.5kg'
+    assert kin_txt({'斤量': 54.0}) == '54kg' and kin_txt({}) == ''
+    def hs():
+        base = [('牡5', 5, 59.0, 2.0), ('牡5', 5, 57.0, 6.0), ('牝4', 4, 53.0, 4.0),   # 牝53 = 牡55 → 4kg 軽い・4倍
+                ('牡4', 4, 54.0, 9.0), ('牡6', 6, 56.0, 20.0), ('牝3', 3, 51.0, 30.0)]  # 牝3歳51 = 54 → 軽いが30倍
+        return [{'馬番': i + 1, '性齢': s, '年齢': a, '斤量': k, 'オッズ': o, '所属': '栗東'} for i, (s, a, k, o) in enumerate(base)]
+    r = score(hs(), nankan=False, jpn=True)
+    tagged = {h['馬番'] for h in r if '🪶軽ハンデの人気馬' in h['tags']}
+    assert tagged == {3}, tagged
+    r = score(hs(), nankan=True, jpn=False)
+    assert not any('🪶軽ハンデの人気馬' in h['tags'] for h in r)
 
 
 def test_parse_baba_tenki():
