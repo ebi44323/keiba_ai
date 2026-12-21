@@ -51,6 +51,10 @@ TAGS = {
     # 2,877頭で 複回70（見込み81・95%区間 66〜75・見込み超0%）・3着内 −4.7pt・前後半 −14/−9・5年すべてマイナス。12・1・2月どれも。
     # 6〜8月は逆に少し走る（複回 81〜86）。牝馬限定戦は付けない（docs/more_2026-12-21.md）
     '冬の牝馬': ('❄️冬の牝馬', 'w'),
+    # 札幌・函館・小倉で、前走も同じ場（60日以内）の1〜6番人気＝滞在組の人気馬（2026-12-21・表示だけ）。
+    # 5,418頭で 複回75（見込み81・見込み超0%）・単回67（見込み80）・前後半 −6/−6・5年すべてマイナス。4〜6番人気は 70 vs 79。
+    # よそから移ってきた人気馬は市場どおり（83 vs 81）。新潟・福島・中央4場の同じ場は −2 前後で付けない（docs/more_2026-12-21.md）
+    '滞在人気': ('🏨滞在の人気馬', 'w'),
     # 障害レースだけ（2026-12-19・docs/shogai_2026-12-19.md）。同じ人気帯との複回差・前後半とも同じ向き
     # 2026-12-19 追記: コースで分かれる（docs/shogai_2026-12-19.md「コース別」）
     '障害2〜3戦目': ('🪜障害2〜3戦目', 'g'),  # 中山・京都・阪神・小倉だけ: 複回112%（見込み78・95%区間93〜135・100超の確率88%・5年すべてプラス）。他の4場は86（見込み77）で付けない
@@ -152,6 +156,8 @@ _JUMP_PATH = os.path.join(os.path.dirname(_PATH), 'jump_history.csv')
 _TURF_PATH = os.path.join(os.path.dirname(_PATH), 'turf_only.csv')
 _TR_PATH = os.path.join(os.path.dirname(_PATH), 'last_trainer.csv')
 WINTER_MONTHS = (12, 1, 2)
+STAY_VENUES = ('札幌', '函館', '小倉')
+STAY_DAYS, STAY_NINKI = 60, 6
 TENKYU_DAYS = 90
 TENKYU_NINKI = 9
 
@@ -315,6 +321,7 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。
     芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。
     転厩休み明け: tenkyu_flags（9番人気以下だけ）。
+    滞在人気: 札幌・函館・小倉で 前走場 が同じ・休養日数 60日以内・1〜6番人気。
     冬の牝馬: race_date が12〜2月・牡馬かセン馬もいるレース・3歳以上の牝馬・1〜5番人気。"""
     df = df.copy()
     if '前走フラグ' not in df.columns:
@@ -380,6 +387,12 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
             add.append('芝血統初ダ')
         if winter_mare[i]:
             add.append('冬の牝馬')
+        if ninki is not None and pd.notna(ninki.iloc[i]) and ninki.iloc[i] <= STAY_NINKI \
+                and '前走場' in df.columns and '競馬場' in df.columns and '休養日数' in df.columns:
+            ven, pv = str(df.at[idx, '競馬場']), str(df.at[idx, '前走場'])
+            gap = pd.to_numeric(df.at[idx, '休養日数'], errors='coerce')
+            if ven in STAY_VENUES and pv == ven and pd.notna(gap) and gap <= STAY_DAYS:
+                add.append('滞在人気')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)

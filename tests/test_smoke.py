@@ -853,6 +853,21 @@ def test_winter_mare():
     assert not any('冬の牝馬' in str(x) for x in attach_today_flags(df)['前走フラグ'])
 
 
+def test_stay_favorite():
+    """🏨滞在の人気馬: 札幌・函館・小倉で前走も同じ場・60日以内・1〜6番人気。"""
+    import pandas as pd
+    from src.race_flags import attach_today_flags
+    n = 8
+    df = pd.DataFrame({'競馬場': ['小倉'] * n,
+                       '前走場': ['小倉', '小倉', '中京', '小倉', '小倉', '小倉', '小倉', '小倉'],
+                       '休養日数': [14, 90, 14, 21, 14, 14, 14, 14],
+                       '単勝オッズ': [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 30.0, 40.0], 'オッズ取得': [True] * n})
+    f = ['滞在人気' in str(x) for x in attach_today_flags(df)['前走フラグ']]
+    assert f == [True, False, False, True, True, True, False, False]
+    df['競馬場'] = '中山'; df['前走場'] = '中山'
+    assert not any('滞在人気' in str(x) for x in attach_today_flags(df)['前走フラグ'])
+
+
 def test_kochi_final():
     """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
     from src.nankan import kochi_final, score, sanrentan

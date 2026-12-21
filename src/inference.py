@@ -454,6 +454,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 if '前走芝ダート' in prev: df_test.at[idx, '最新_芝ダート'] = prev['前走芝ダート']
                 if '前走騎手'   in prev: df_test.at[idx, '最新_騎手']     = prev['前走騎手']
                 if '前走着順'   in prev: df_test.at[idx, '最新_着順']     = prev['前走着順']
+                if prev.get('前走場'): df_test.at[idx, '前走場'] = prev['前走場']   # 表示専用（🏨滞在の人気馬）
                 # 前走のクラス。過去走テーブルの '前走_レースクラスコード' は「最新走の1つ前」
                 # ＝今回から見て2走前のクラスなので、格上挑戦フラグが2走前と比べていた（2026-12-18 修正）
                 if '前走クラス名' in prev:

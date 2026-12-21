@@ -510,6 +510,7 @@ def fetch_past_races(race_id: str) -> dict:
             res = {k: v for k, v in races[0].items() if not k.startswith('_')}
             overseas = races[0]['_venue'] not in _JAPAN_VENUES
             res['海外帰りフラグ'] = overseas
+            res['前走場'] = races[0]['_venue']   # 表示専用（🏨滞在の人気馬・src/race_flags.py）
             if overseas:
                 # 従来の fetch_horse_last_race と同じ扱い: 日付は最終走のまま、
                 # 着順・コース・騎手は直近の JRA のレースで上書き
