@@ -210,6 +210,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     X['3着内数'] = sum((X[f'p{k}_着'] <= 3).astype(float) for k in range(1, NPAST + 1))
     X['走数'] = sum(pos[k].notna().astype(float) for k in range(1, NPAST + 1))
     X['格差'] = X['cls'] - X['p1_格']
+    G = pd.concat([X[f'p{k}_格'] for k in range(1, NPAST + 1)], axis=1)
+    X['格最高差'] = G.max(axis=1) - X['cls']      # 正 = 前の5走で今より上のクラスを走っている（降級・格下げ）
+    X['格平均差'] = G.mean(axis=1) - X['cls']
     X['斤量前走差'] = X['斤量'] - pd.to_numeric(d['p1_斤量'], errors='coerce')
     j0 = d['騎手'].astype(str).str[:3]
     j1 = d['p1_騎手'].astype(str).str[:3]
