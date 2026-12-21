@@ -1,6 +1,8 @@
 """南関東 夕方投稿（10〜12R）・ばんえいの最終3レースと地方全場の重賞 → Discord。
 
 ばんえい（2026-12-21〜）: 16:45 の回に南関東と一緒に最終3レースを投稿する（src/banei.py）。投稿済みは 'banei'。
+高知ファイナル（2026-12-21〜）: 発走の55〜10分前に起動された回で1通（20:50 発走なら 20:15 の外部クロック）。投稿済みは 'kochi_final'。
+  この回は南関東のページ（nankan_out）を書き換えない。目安勝率は単勝の勝率のまま（docs/kochi_final_2026-12-21.md）。
 
 地方全場の重賞（ばんえい以外・2026-12-21〜）: 16:30 より前に発走するものは、発走40分前以内になった回に
 1レースずつ投稿する（auto_predict.yml が 9:00〜16:45 の15分ごとに呼ぶ）。16:30 以降に発走するものは
@@ -25,7 +27,7 @@ import logging
 
 import requests
 
-from src.nankan import collect, format_race, FOOTER, FOOTER_OTHER, FOOTER_JPN, race_list, grade_ids, build_race
+from src.nankan import collect, format_race, FOOTER, FOOTER_OTHER, FOOTER_JPN, FOOTER_KOCHI, race_list, grade_ids, build_race, kochi_final
 from src.nankan_html import build_html, build_meta
 from src import banei
 from src.discord_utils import posted_races_get, posted_races_mark
@@ -37,6 +39,8 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 WEBHOOK = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
 MARK = 'nankan'
 BANEI = 'banei'
+KOCHI = 'kochi_final'
+KOCHI_WIN = (10, 55)   # 高知ファイナルは発走の55〜10分前に起動された回で投稿（20:50 発走なら 19:55〜20:40）
 EARLIEST = (16, 30)
 FIRST_HOUR = 9
 GRADE_LEAD = 40   # 16:30 より前の重賞は発走40分前から投稿（15分ごとの起動なので25〜40分前に1回）
@@ -75,6 +79,24 @@ def _start(now, hhmm):
         return None
 
 
+def _post_kochi(rid, d, date_hf, no_post):
+    info = build_race(rid)
+    if info is None or not info['ranked']:
+        logger.info('高知ファイナル: 出馬表かオッズが取れないので載せない。')
+        return
+    wd = '月火水木金土日'[d.weekday()]
+    msg = f"🌃 **高知ファイナルレース {d.month}/{d.day}({wd})**\n\n{format_race(info)}\n\n-# {FOOTER_KOCHI}"
+    print(msg)
+    print('-' * 40)
+    if no_post:
+        return
+    if not WEBHOOK:
+        logger.error('DISCORD_WEBHOOK_URL が未設定です。')
+        sys.exit(1)
+    if _post(msg[:1990]):
+        posted_races_mark(KOCHI, date_hf)
+
+
 def run(date8=None, force=False, no_post=False):
     now = datetime.datetime.now(JST)
     date8 = date8 or now.strftime('%Y%m%d')
@@ -82,11 +104,21 @@ def run(date8=None, force=False, no_post=False):
     date_hf = d.strftime('%Y-%m-%d')
     today = date8 == now.strftime('%Y%m%d')
 
+    lst = None
+    # 高知ファイナル（夜・2026-12-21〜）: 南関東とは別の1通。ページ（nankan_out）は書き換えない
+    if today or force:
+        lst = race_list(date8)
+        kf = kochi_final(lst)
+        if kf and (force or KOCHI not in posted_races_get(date_hf)):
+            st = _start(now, kf[1]) if today else None
+            left = (st - now).total_seconds() / 60 if st is not None else None
+            if force or (left is not None and KOCHI_WIN[0] <= left <= KOCHI_WIN[1]):
+                _post_kochi(kf[0], d, date_hf, no_post)
     if not force and (now.hour < FIRST_HOUR or now.hour >= LATEST_HOUR):
         logger.info('投稿の時間帯（9:00〜21:00）ではないので終了。')
         return
     posted = set() if force else posted_races_get(date_hf)
-    lst = race_list(date8)
+    lst = race_list(date8) if lst is None else lst
     if not lst:
         logger.info('地方の開催なし（または取得できず）。終了。')
         return

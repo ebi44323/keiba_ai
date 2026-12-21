@@ -809,6 +809,25 @@ def test_turf_sire_first_dirt():
         rf._CACHE.pop('turfmt', None)
 
 
+def test_kochi_final():
+    """高知ファイナル: レースの見つけ方・掛け算なし・体重タグ・三連単の確率。"""
+    from src.nankan import kochi_final, score, sanrentan
+    lst = [{'rid': '202654122010', 'name': 'ターコイズ特別(A)', 'time': '20:20'},
+           {'rid': '202654122011', 'name': 'ファイナルレース(C3)', 'time': '20:50'},
+           {'rid': '202655122012', 'name': 'ファイナル特別', 'time': '20:00'}]
+    assert kochi_final(lst) == ('202654122011', '20:50')
+    assert kochi_final(lst[:1]) is None
+    hs = [{'馬番': i + 1, 'オッズ': o, '年齢': 8, '所属': '高知', '馬体重増減': w}
+          for i, (o, w) in enumerate([(2.0, 8), (4.0, -12), (8.0, 0), (16.0, None)])]
+    r = score(hs, nankan=False, kochi=True)
+    p = {h['馬番']: h['目安勝率'] for h in r}
+    assert abs(p[1] / p[2] - 2.0) < 1e-9          # 7歳以上でも掛けない
+    tg = {h['馬番']: h['tags'] for h in r}
+    assert tg[1] == ['⚖️体重+8kg'] and tg[2] == ['📉体重-12kg'] and tg[3] == [] and tg[4] == []
+    st = sanrentan(r, k=24)
+    assert len(st) == 24 and abs(sum(x[0] for x in st) - 1.0) < 1e-9 and st[0][1:] == (1, 2, 3)
+
+
 def test_parse_baba_tenki():
     """2026-12-20: 出馬表の馬場は略記の span（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった。"""
     from bs4 import BeautifulSoup

@@ -6,6 +6,8 @@ name: 南関東 夕方投稿 → Discord
 # このワークフローは手動実行用と、外部クロックが止まったときの保険（cron は数時間遅れることがある。
 # 21:00 JST を過ぎたら投稿しない・投稿済みなら何もしない）。
 # 開催が無い日は静かに終了する。中身は src/nankan.py。
+# 高知ファイナル（20:50 発走）: 発走の55〜10分前に起動された回で1通投稿する。外部クロック（cron-job.org）から
+# 20:15 JST にこのワークフローを workflow_dispatch で起動する（下の cron 20:15 は保険。GitHub の cron は遅れがち）。
 #
 # 【必要な GitHub Secrets】 HF_TOKEN / HF_REPO_ID（投稿済みの記録）/ DISCORD_WEBHOOK_URL
 # ================================================================
@@ -13,6 +15,7 @@ name: 南関東 夕方投稿 → Discord
 on:
   schedule:
     - cron: '20 8 * * *'   # 17:20 JST（保険）
+    - cron: '15 11 * * *'  # 20:15 JST（高知ファイナルの保険）
   workflow_dispatch:
     inputs:
       date:

@@ -323,8 +323,10 @@ def kin_txt(h: dict) -> str:
     return t
 
 
-def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
+def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = False) -> list:
     """目安勝率を付けて並べる。オッズの無い馬・取消は外す。
+    kochi=True（高知ファイナル）: 掛け算はしない（533R で 7歳以上は市場どおり・JRA所属はほぼ出ない）。
+    タグは ⚖️体重+6〜11kg / 📉体重−10kg以下 だけ（kochi_tags）。
     JRA所属 ×1.3 は、南関東の交流重賞（Jpn・G）だけ掛けない（docs/kouryu_2026-12-21.md）:
       南関東の ×1.3 は JRA交流の条件戦で出た数字。南関東の Jpn 重賞（183R）では ×0.88 で、掛けると前後半とも外れが増える。
       南関東以外の重賞（152R）は ×1.3〜1.5（学習の切れ目を3通り変えても学習外で市場より当たる）。
@@ -342,6 +344,10 @@ def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
     for h in hs:
         h['市場勝率'] = (1 / h['オッズ']) / inv
         h['tags'] = []
+        if kochi:
+            h['tags'] = kochi_tags(h)
+            h['_w'] = h['市場勝率']
+            continue
         if id(h) in light:
             h['tags'].append('🪶軽ハンデの人気馬')
         f = 1.0
@@ -373,6 +379,38 @@ def score(horses: list, nankan: bool = True, jpn: bool = False) -> list:
     for i, h in enumerate(hs):
         h['印'] = '◎〇▲△△'[i] if i < 5 else ''
     return hs
+
+
+def kochi_tags(h: dict) -> list:
+    """高知ファイナルのタグ（表示だけ・docs/kochi_final_2026-12-21.md）。
+    ⚖️体重+6〜11kg: 532頭 複回64（見込み82・見込み超0.2%）・3着内 −3.5pt（南関東と同じ向き）。
+    📉体重−10kg以下: 129頭 複回65（見込み82）・5年すべてマイナス。"""
+    w = h.get('馬体重増減')
+    if w is None:
+        return []
+    if 6 <= w <= 11:
+        return [f'⚖️体重+{w}kg']
+    if w <= -10:
+        return [f'📉体重{w}kg']
+    return []
+
+
+def sanrentan(hs: list, k=6):
+    """三連単の上位k組（Harville・目安勝率から）→ [(確率, a, b, c)]。"""
+    out = []
+    top = hs[:7]
+    for a in top:
+        for b in top:
+            if b is a:
+                continue
+            for c in top:
+                if c is a or c is b:
+                    continue
+                pa, pb, pc = a['目安勝率'], b['目安勝率'], c['目安勝率']
+                p = pa * pb / (1 - pa) * pc / (1 - pa - pb)
+                out.append((p, a['馬番'], b['馬番'], c['馬番']))
+    out.sort(reverse=True)
+    return out[:k]
 
 
 def umatan(hs: list, k=3):
@@ -420,8 +458,17 @@ def build_race(race_id: str, grade: str = '') -> dict:
     info['place'] = NANKAN.get(race_id[4:6]) or OTHER.get(race_id[4:6], '')
     info['nankan'] = race_id[4:6] in NANKAN
     info['R'] = int(race_id[10:12])
-    info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False))
+    info['kochi'] = race_id[4:6] == '54' and 'ファイナル' in info.get('name', '') and not grade
+    info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'])
     return info
+
+
+def kochi_final(lst: list):
+    """その日の高知の「ファイナルレース」→ (race_id, 発走時刻) か None。"""
+    for x in lst or []:
+        if x['rid'][4:6] == '54' and 'ファイナル' in x.get('name', ''):
+            return x['rid'], x['time']
+    return None
 
 
 def format_race(info: dict) -> str:
@@ -436,7 +483,8 @@ def format_race(info: dict) -> str:
     if not hs:
         return head + '\nオッズが取れませんでした'
     lines = [head]
-    shown = hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t for t in h['tags'])]
+    shown = hs if info.get('kochi') else \
+        hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t for t in h['tags'])]
     for h in shown:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
@@ -449,7 +497,16 @@ def format_race(info: dict) -> str:
         lines.append('馬単: ' + ' / '.join(f"{a}→{b}({p*100:.0f}%)" for p, a, b in um))
     if info.get('grade') and info.get('nankan', True):
         lines.append('※ 重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）')
+    if info.get('kochi'):
+        st = sanrentan(hs)
+        if st:
+            lines.append('三連単（オッズから見た的中率）: ' + ' / '.join(f"{a}→{b}→{c}({p*100:.1f}%)" for p, a, b, c in st))
     return '\n'.join(lines)
+
+
+FOOTER_KOCHI = ('高知ファイナルは単勝オッズの勝率そのまま（533R で年齢・性別・人気帯は市場どおり。掛け算はしない）。'
+                '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
+                'ファイナルの三連単は実際の払戻率が約80%（ほかのレース 72%）で、大穴の組でも取られ方が軽い。100%は超えない。')
 
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'
