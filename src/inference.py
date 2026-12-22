@@ -755,6 +755,9 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                                .map({uban: v.get('評価', '') for uban, v in _oikiri_data.items()})
                                .fillna(''))
 
+        df_test['短評'] = (df_test['馬番'].astype(int)
+                          .map({uban: v.get('短評', '') for uban, v in _oikiri_data.items()}).fillna(''))
+
         # Temperature Scaling + Isotonic Calibration
         # 学習時と共有する温度をbundleから取得（絶対スコア化に伴いcalibrator主導へ）。
         # 旧bundle(softmax_temperature=None)では従来値1.5でレース内min-maxと整合させる。
@@ -847,7 +850,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 df_test['兄姉'] = _r['兄姉'].tolist()
                 if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
                     from src.pedigree import memo as _pm
-                    df_test['血統メモ'] = [_pm(a, b, c) for a, b, c in zip(df_test['父'], df_test['母父'], df_test['兄姉'])]
+                    df_test['血統メモ'] = [_pm(*q) for q in zip(df_test['父'], df_test['母父'], df_test['兄姉'], df_test['短評'])]
                 df_test['AIの版'] = '新'
                 # 想定隊列とペースも、1角の位置を当てるモデルの予想に置き換える（v2026-12-22e）。前走の位置が無い馬が多いレースは出さない
                 if _r['pp'].notna().all() and _r['known'].sum() >= 5:

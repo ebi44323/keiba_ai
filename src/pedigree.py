@@ -29,10 +29,10 @@ def names_map(names) -> dict:
     return out
 
 
-def memo(sire, bms, sib='') -> str:
+def memo(sire, bms, sib='', comment='') -> str:
     """新馬戦のカードに出す1行。"""
     p = [a + key(b) for a, b in (('父', sire), ('母父', bms)) if str(b) not in UNKNOWN]
-    return '・'.join(p + ([sib] if isinstance(sib, str) and sib else []))
+    return '・'.join(p + [x for x in (sib, f'調教「{comment}」' if comment else '') if isinstance(x, str) and x])
 
 
 def parse_card(html: str) -> dict:

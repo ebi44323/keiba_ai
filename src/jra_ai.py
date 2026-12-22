@@ -14,6 +14,7 @@
 学習と本番の値のずれを防ぐため、馬ごとの特徴量（horse_features）とレース内の比較（race_features）は
 学習・本番とも同じ関数を通す。本番に要るのは build_state() が作る表（state）だけで、毎週作り直す。
 """
+import functools
 import re
 
 import numpy as np
@@ -848,7 +849,19 @@ def explain(models, X: pd.DataFrame, k: float) -> list:
     return [sorted(((a, round(float(b), 3)) for a, b in r.items()), key=lambda q: -q[1]) for _, r in t.iterrows()]
 
 
-SIB_K, SIB_C = 4.0, 1.7      # 学習外の新馬戦 902R で当てはめ（年ごとに 2.0 / 1.7 / 1.4）
+SIB_K, SIB_C, COM_C = 4.0, 1.6, 2.1      # 学習外の新馬戦 902R で当てはめ
+
+
+@functools.lru_cache(maxsize=1)
+def debut_comments() -> dict:
+    """netkeiba の調教の短評 → その短評の馬がデビュー戦で3着内に来た割合（頭数から見た見込みとの差・なまし付き）。2022〜2026 の新馬 1,505R。"""
+    import json
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'debut_comment.json'), encoding='utf-8') as f:
+            return json.load(f)['comment']
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def siblings(state: dict, dams, ids, date) -> pd.DataFrame:
@@ -866,12 +879,16 @@ def siblings(state: dict, dams, ids, date) -> pd.DataFrame:
 
 
 def debut_shift(e: pd.DataFrame, x: pd.DataFrame, state: dict, date):
-    """全馬が初出走のレースだけ、兄姉のデビュー戦の成績で勝率を動かす（docs/debut_2026-12-22.md）。それ以外のレースは None。
+    """全馬が初出走のレースだけ、兄姉のデビュー戦の成績と調教の短評で勝率を動かす（docs/debut_2026-12-22.md）。それ以外のレースは None。
     2戦目以降は本人の走りの方がずっと確かで、兄姉を足しても当たりは良くならなかった。"""
-    if int(x['sf'].iloc[0]) > 1 or '母' not in e.columns or x['cn'].fillna(0).max() > 0:
+    if int(x['sf'].iloc[0]) > 1 or x['cn'].fillna(0).max() > 0:
         return None
-    s = siblings(state, e['母'].astype(str).tolist(), e['馬ID'].astype(str).tolist(), date)
-    return s.assign(dv=SIB_C * s['s'].astype(float)) if s['n'].sum() else None
+    n = len(e)
+    s = siblings(state, e['母'].astype(str).tolist() if '母' in e.columns else [''] * n, e['馬ID'].astype(str).tolist(), date)
+    tb = debut_comments()
+    c = e['短評'].map(lambda v: tb.get(v, 0.0)).astype(float).values if '短評' in e.columns else np.zeros(n)
+    s = s.assign(d_sib=SIB_C * s['s'].astype(float), d_com=COM_C * c)
+    return s if (s['d_sib'] != 0).any() or (c != 0).any() else None
 
 
 def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None) -> pd.DataFrame:
@@ -900,10 +917,12 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     p0 = p = race_softmax(z, s, n)
     sb = debut_shift(entries.reset_index(drop=True), x, state, date)
     if sb is not None:
-        dv = sb['dv'].values - float(p0 @ sb['dv'].values)
-        p0 = p0 * np.exp(dv)
+        q0 = p0
+        p0 = p0 * np.exp(sb['d_sib'].values + sb['d_com'].values)
         p0 = p = p0 / p0.sum()
-        why = [sorted(w + [('兄姉', round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
+        for nm, c in (('兄姉', 'd_sib'), ('調教の短評', 'd_com')):
+            dv = sb[c].values - float(q0 @ sb[c].values)
+            why = [sorted(w + [(nm, round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
     if bias and int(x['sf'].iloc[0]) < 2:
         from src import track_bias as T
         dv = T.shift(bias, x['crm'], x['馬番'])
@@ -939,6 +958,7 @@ def entries_from_df(df: pd.DataFrame, rid: str, cls, oik: dict, state: dict) -> 
         '馬場': df['馬場'].astype(str).map(BABA).astype(float).values, 'cls': float(cls), '斤量': num('斤量'),
         '騎手': name('騎手'), '調教師': name('調教師'), '父': ped_names(df['父']).values, '母父': ped_names(df['母父']).values,
         '母': ped_names(df['母']).values if '母' in df.columns else '',
+        '短評': df['短評'].fillna('').astype(str).values if '短評' in df.columns else '',
         '性': sa.str[0].map({'牡': 0, '牝': 1, 'セ': 2}).astype(float).values,
         '年齢': pd.to_numeric(sa.str.extract(r'(\d+)')[0], errors='coerce').astype(float).values,
         'aff': (df['所属'].astype(str).str[:2].map({'美浦': 0.0, '栗東': 1.0}) if '所属' in df.columns else pd.Series(np.nan, df.index)).values,
@@ -967,6 +987,8 @@ def reason_text(df: pd.DataFrame) -> str:
         note['騎手'] = str(r['騎手'])
     if isinstance(r.get('兄姉'), str) and r.get('兄姉'):
         note['兄姉'] = r['兄姉']
+    if str(r.get('短評', '') or '') not in ('', 'nan'):
+        note['調教の短評'] = str(r['短評'])
     if str(r.get('父', '') or '') not in ('', 'nan', '不明'):
         note['血統'] = f"父{r['父']}"
     bias = r.get('馬場の偏り')

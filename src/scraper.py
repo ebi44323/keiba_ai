@@ -755,7 +755,9 @@ def fetch_oikiri_data(race_id: str) -> dict:
                         comment = t
                         break
 
-            result[uban] = {'評価': grade_letter, '評価スコア': grade_score, 'コメント': comment}
+            _cr = row.find('td', class_='Training_Critic')     # 4文字ほどの短評（『好気配』など）。新馬戦の勝率に使う
+            result[uban] = {'評価': grade_letter, '評価スコア': grade_score, 'コメント': comment,
+                            '短評': _cr.get_text(strip=True) if _cr is not None else ''}
 
         if result:
             comment_cnt = sum(1 for v in result.values() if v.get('コメント'))

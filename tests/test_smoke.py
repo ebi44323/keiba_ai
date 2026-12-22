@@ -1618,14 +1618,15 @@ def test_debut_pedigree():
     f = P.Filler({'1': {'父': 'ハービンジャーHarbinger(英)', '父系': 'Danzig系', '母': '甲', '母父': "Poet'sVoice(英)", '母父系': '不明'}, '2': {'父': '不明', '父系': '不明', '母': '不明', '母父': '不明', '母父系': '不明'}})
     o = f.full(c['2024102953'])
     assert o['父'] == 'ハービンジャーHarbinger(英)' and o['父系'] == 'Danzig系' and o['母父'] == "Poet'sVoice(英)" and o['母'] == 'マレンカヤ' and f.full({})['父'] == '不明'
-    assert P.memo('ハービンジャーHarbinger(英)', '不明', '兄姉1頭') == '父ハービンジャー・兄姉1頭' and P.memo('不明', '', float('nan')) == ''
+    assert P.memo('ハービンジャーHarbinger(英)', '不明', '兄姉1頭') == '父ハービンジャー・兄姉1頭' and P.memo('不明', '', float('nan')) == '' and P.memo('A', '', '', '好気配') == '父A・調教「好気配」'
     st = {'sib': pd.DataFrame({'母': ['甲', '甲', '乙', '甲'], '馬ID': ['a', 'b', 'c', 'me'], '日付': pd.to_datetime(['2024-07-01', '2025-07-01', '2025-07-01', '2024-01-01']),
                                '着順': [1, 9, 2, 1], 't0': [.8, -.2, .8, .8]})}
     s = J.siblings(st, ['甲', '乙', '不明'], ['me', 'x', 'y'], '2025-06-01')
     assert s['n'].tolist() == [1, 0, 0] and s['t3'].tolist() == [1, 0, 0] and abs(s['s'][0] - .8 / 5) < 1e-9
     e = pd.DataFrame({'母': ['甲', '乙'], '馬ID': ['me', 'x']})
     x = pd.DataFrame({'sf': [0, 0], 'cn': [0., float('nan')]})
-    assert J.debut_shift(e, x, st, '2026-01-01')['dv'].notna().all()
+    q = J.debut_shift(e.assign(短評=['態勢万全', '動き平凡']), x, st, '2026-01-01')
+    assert q['d_sib'][0] > 0 == q['d_sib'][1] and q['d_com'][0] > .4 > 0 > q['d_com'][1] and J.debut_comments()['好気配'] > .1
     assert J.debut_shift(e, x.assign(cn=[0, 1]), st, '2026-01-01') is None and J.debut_shift(e, x.assign(sf=2), st, '2026-01-01') is None
     assert J.debut_shift(e, x, {}, '2026-01-01') is None and J.debut_shift(e.drop(columns='母'), x, st, '2026-01-01') is None
 
