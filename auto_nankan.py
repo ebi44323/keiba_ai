@@ -31,6 +31,7 @@ from src.nankan import collect, format_race, FOOTER, FOOTER_AI, FOOTER_OTHER, FO
 from src.nankan_html import build_html, build_meta
 from src import banei
 from src.discord_utils import posted_races_get, posted_races_mark
+from src import local_log
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logger = logging.getLogger('nankan')
@@ -95,6 +96,7 @@ def _post_kochi(rid, d, date_hf, no_post):
         sys.exit(1)
     if _post(msg[:1990]):
         posted_races_mark(KOCHI, date_hf)
+        local_log.save([info])
 
 
 def run(date8=None, force=False, no_post=False):
@@ -196,6 +198,7 @@ def run(date8=None, force=False, no_post=False):
         posted_races_mark(BANEI, date_hf)
     for r in graded:
         posted_races_mark(f"g:{r['race_id']}", date_hf)
+    local_log.save(allr)          # 本番の成績を後で測るための記録（画面には出さない）
 
 
 if __name__ == '__main__':

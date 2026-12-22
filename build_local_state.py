@@ -124,6 +124,12 @@ def main():
         except Exception as e:
             bad.append(k)
             print(f'{k}: 表を作れませんでした（{type(e).__name__}: {e}）')
+    if not a.no_upload and not a.no_fetch:
+        try:                                   # 投稿した予想に結果と払戻を付ける（成績の追跡用・src/local_log.py）
+            from src import local_log
+            print(f'投稿した予想に結果を付けた: {local_log.fill_results(_get, today)}R')
+        except Exception as e:
+            print(f'投稿した予想の結果を付けられませんでした（次の朝にまた見る）: {e}')
     sys.exit(1 if bad else 0)
 
 

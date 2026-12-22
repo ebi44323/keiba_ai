@@ -1570,5 +1570,39 @@ def test_local_parsers():
     assert K.form_box([{'place': '大井', 'R': 1, 'ranked': []}]) == {'jk': [], 'tk': []}
 
 
+def test_live_log():
+    """本番の記録: 地方の予想の行 → 結果の付け足し → 集計。取り直し・除外・月の数え方。"""
+    import datetime
+    import pandas as pd
+    from src import local_log as L, odds_log as O
+    import track_report as T
+    row = lambda no, rk, od: (f'<tr class="HorseList"><td class="Result_Num"><div class="Rank">{rk}</div></td><td class="Num Waku1"> <div>1</div></td>'   # noqa: E731
+                              f'<td class="Num Txt_C"> <div>{no}</div></td><td class="Odds Txt_C"><span class="OddsPeople">1</span></td><td class="Odds Txt_R"><span >{od}</span></td></tr>')
+    pay = ('<tr class="Tansho"><th>単勝</th><td class="Result"><div><span>2</span></div><div><span></span></div></td><td class="Payout"><span>1,470円</span></td></tr>'
+           '<tr class="Fukusho"><th>複勝</th><td class="Result"><div><span>2</span></div><div><span>1</span></div></td><td class="Payout"><span>190円<br />3,550円</span></td></tr>')
+    html = '<table id="All_Result_Table"><tr><th></th></tr>' + row(2, 1, 14.7) + row(1, 2, 3.2) + row(3, '中止', 9.9) + '</table>' + pay
+    p = L.parse_payout(html)
+    assert p['単勝払戻'] == {2: 1470} and p['複勝払戻'] == {2: 190, 1: 3550} and p['確定単勝'] == {2: 14.7, 1: 3.2, 3: 9.9}, p
+    assert L.parse_payout('') == {} and L.parse_payout(html.split('<tr class="Tansho">')[0]) == {}
+    h = lambda no, tags: {'馬番': no, '馬名': f'馬{no}', '目安勝率': .3, 'オッズ': 3.0, 'tags': tags, '印': '◎' if no == 1 else ''}       # noqa: E731
+    info = {'race_id': '202642122112', 'place': '浦和', 'R': 12, 'nankan': True, 'ai': True, 'v2': True, 'ranked': [h(1, ['🔄巻き返し候補']), h(2, ['⚖️体重+6kg']), h(3, []), h(4, [])]}
+    d = L.merge(None, L.rows_of(info))
+    assert list(d.columns) == L.COLUMNS and len(d) == 4 and d['日付'][0] == '2026-12-21' and d['種別'][0] == '南関東' and L.rows_of(dict(info, ranked=[])) == []
+    assert len(L.merge(d, L.rows_of(info))) == 4
+    assert L.fill(d, lambda u: '', datetime.date(2026, 12, 22)) == 0 and L.fill(d, lambda u: html, datetime.date(2026, 12, 21)) == 0
+    assert L.fill(d, lambda u: html, datetime.date(2026, 12, 22)) == 1 and d['着順'].tolist() == ['2', '1', '中止', '除外'], d['着順'].tolist()
+    assert L.fill(d, lambda u: html, datetime.date(2026, 12, 22)) == 0
+    x = T.shape_local(d)
+    assert len(x) == 3 and x['単'].tolist() == [0, 1470, 0]
+    txt = T.report(x, '南関東')
+    assert '🔄巻き返し候補' in txt and '⚖️体重 ' in txt and 'まだ少ない' in txt
+    r = pd.DataFrame({'馬番': [1, 2], '単勝オッズ': [2.0, 5.0], '勝率(AI予測)': [.6, .4], '前走フラグ': ['巻き返し|軽量', ''], '印': ['◎', '〇'], 'AIの版': '新'})
+    s = pd.DataFrame(O.snapshot_rows(r, '202606050101', 'morning', datetime.datetime(2026, 12, 26)), columns=O.COLUMNS)
+    assert s['タグ'].tolist() == ['巻き返し|軽量', ''] and s['AIの版'][0] == '新'
+    hist = pd.DataFrame({'日付': '2026/12/26', 'レースID': '202606050101', '馬番': ['1', '2'], '単勝オッズ': [2.1, 4.9], '単勝払戻': [210, 0], '複勝払戻': [110, 0]})
+    j = T.shape_jra(s, hist)
+    assert len(j) == 2 and '巻き返し' in T.report(j, 'JRA') and 'まだ記録がない' in T.report(pd.DataFrame(), 'JRA')
+
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

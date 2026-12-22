@@ -24,7 +24,8 @@ import pandas as pd
 logger = logging.getLogger('keiba_ebye')
 
 COLUMNS = ["記録時刻", "時点", "レースID", "馬番", "馬名", "単勝オッズ", "オッズ取得",
-           "人気", "AI勝率", "AI勝率(補正前)", "AI順位", "印", "穴馬"]
+           "人気", "AI勝率", "AI勝率(補正前)", "AI順位", "印", "穴馬",
+           "複勝率", "AIの版", "力", "タグ", "うちの目"]        # 2026-12-22: タグは投稿した時点のもの（人気を使うタグは確定オッズだと変わる）
 
 
 def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> list:
@@ -54,6 +55,11 @@ def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> li
             "AI順位": i + 1,
             "印": r.get("印", ""),
             "穴馬": r.get("穴馬", ""),
+            "複勝率": _f("複勝率(AI予測)"),
+            "AIの版": r.get("AIの版", ""),
+            "力": _f("力", 3),
+            "タグ": r.get("前走フラグ", ""),
+            "うちの目": r.get("うちの目", ""),
         })
     return rows
 

@@ -566,6 +566,8 @@ def run(date_str: str = None):
                                if pd.notna(_hr.get("うちの目倍率", None)) else None),
                 # 2026-12-18: netkeiba の調教評価（S/A/B/C/D）。AIへの加点が効いているか後で測るため
                 "調教評価": str(_hr.get("調教評価", "") or ""),
+                # 2026-12-22: 前走・今走のタグ（src/race_flags.py のフラグ名）。投稿した時点のタグは odds_snap/ の方
+                "タグ": str(_hr.get("前走フラグ", "") or ""),
                 "脚質": _hr.get("脚質カテゴリ", ""), "枠番": _g_int(_hr, "枠番"),
                 "単勝オッズ": round(float(_hr.get("単勝オッズ", 0) or 0), 1), "人気": _ninki,
                 "AI勝率": round(float(_hr.get("勝率(AI予測)", 0) or 0), 4),
