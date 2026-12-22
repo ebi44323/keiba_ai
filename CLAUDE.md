@@ -536,7 +536,7 @@ git push origin main
 - 中央 12/19・20 の振り返り: 不利・負けすぎのタグ48頭で3着内8頭（見込み7.4）・複回115（見込み72）。来た数は人気どおりで、来たのが人気薄だった。前走6着以下の巻き返しも57頭（見込み56）。`docs/review_2026-12-19_20.md`
 - 南関東専用のアーティファクト（v2026-12-21a・JRA の朝刊とは別）: https://claude.ai/artifact/HJZbyfjmys6oMhm99CpBEh （slug 8405f47a-882f-40b3-b74f-f75fb8e0208a）。
   `auto_nankan.py` が投稿と同時に `nankan_out/latest.html`・`meta.json`（`src/nankan_html.py`）を書き、auto_predict.yml / auto_nankan.yml が **`nankan-report` ブランチ**へ置く。
-  クラウドの定期タスク「南関東アーティファクト更新」が毎日 17:07 JST に meta の日付が今日なら差し替える（開催が無い日は何もしない）。
+  クラウドの定期タスク「地方アーティファクト更新」が毎日 16:50 JST（2026-12-22 に 17:07 から前倒し。10R の発走 17:10 に間に合わなかった） に meta の日付が今日なら差し替える（開催が無い日は何もしない）。
 - `auto_nankan.py` + `src/nankan.py`。南関東の開催日だけ 10〜12R を1回 Discord に投稿（印・オッズ・目安勝率・タグ・馬単の上位3組）。
 - 起動は `auto_predict.yml` の最後のステップ（外部クロックの 16:45 の回）。16:30 前・21:00 以降は何もしない。投稿済みは `posted_races.json` の `nankan`。
   保険と手動実行は `auto_nankan.yml`（date / no_post / force）。開催が無い日は静かに終わる。
