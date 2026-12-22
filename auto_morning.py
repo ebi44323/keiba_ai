@@ -1,6 +1,6 @@
 """
 朝8時 全レース予想スクリプト（GitHub Actions から呼び出し）
-- 当日の全開催レースを予想（EV優先）
+- 当日の全開催レースを予想
 - 結果を .txt と .html にフォーマットして Discord に直接投稿（ファイル添付）
 - キュー経由でなく Webhook 直接送信（GitHub Actions は Discord への通信が可能）
 

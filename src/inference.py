@@ -941,14 +941,17 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
 
         if is_tekkan:
             confidence_text = f"💎 【鉄板レース】 ◎が抜けた存在({p1_disp*100:.1f}%)！ 軸は不動です。"
-            reco = f"🎯 【本命・単勝勝負】 ◎ {top1_umaban}番 の単勝。\n  🔗 馬単・3連単: {top1_umaban}着固定 → 相手: {himo_str}"
+            reco = f"🎯 【本命・単勝勝負】 ◎ {top1_umaban}番 の単勝。\n  🔗 馬単・3連単: {top1_umaban}番の1着固定 → 相手: {himo_str}"
             if ana_str: reco += f"\n  💣 余裕があれば穴馬({ana_str}番)へのヒモ流しも推奨。"
         elif is_haran:
             confidence_text = "🌪️ 【波乱レース】 ◎の勝率が低く、決め手のない混戦です。穴馬からのヒモ荒れに警戒してください。"
             reco = f"⚠️ 【ボックス推奨】 上位陣 ({top1_umaban}・{himo_str}番) の馬連・3連複ボックス。"
             if ana_str: reco += f"\n  💣 大穴狙い: 穴馬({ana_str}番)を絡めたワイドや3連複が面白いです。"
         else:
-            confidence_text = "⚖️ 【中穴狙いレース】 上位はまとまっていますが、展開次第で伏兵の台頭もあります。"
+            if _new_ai and is_kachi:   # 🔥勝負なのに「中穴狙い」と出ていた（2026-12-22）
+                confidence_text = f"🎯 【◎優勢】 ◎の勝率は{p1_disp*100:.1f}%。ただし2番手も{p2*100:.0f}%で、一強ではありません。"
+            else:
+                confidence_text = "⚖️ 【中穴狙いレース】 上位はまとまっていますが、展開次第で伏兵の台頭もあります。"
             reco = f"🎯 【馬連・ワイド】 ◎ {top1_umaban}番 から相手 ({himo_str}番) への流し。"
             if ana_str: reco += f"\n  💣 妙味狙い: {top1_umaban}番から穴馬({ana_str}番)へのワイドで高配当！"
 
