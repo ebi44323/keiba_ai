@@ -277,11 +277,11 @@ def _finish(d):
     return d
 
 
-def build(hist: pd.DataFrame, jr: dict):
-    """結果の蓄積から (学習用の表, 本番用の表) を作る。"""
-    h = prep(hist)
-    hid = hidden_trouble(h)
-    h['RT'], h['RTv'], h['RTp'], h['inc'], h['JR'], rt = rate(h, class_level(h), jr)
+def build(hist: pd.DataFrame, jr: dict, h=None, level=None):
+    """結果の蓄積から (学習用の表, 本番用の表) を作る。h・level は全場版（src/chihou_power.py）が自分の区分と水準を渡すときだけ。"""
+    h = prep(hist) if h is None else h
+    hid = hidden_trouble(h[h['場'].isin(PLACES)])
+    h['RT'], h['RTv'], h['RTp'], h['inc'], h['JR'], rt = rate(h, class_level(h) if level is None else level, jr)
     h['TF'], h['pz'], h['upx'] = J.time_figure(h), J.pace_figure(h), J.last3f_figure(h)
     h['res'] = (h['RTp'] - h['RT']).clip(-J.RC, J.RC)
     h['lv'] = h['RTp'].clip(-3, 3)
@@ -315,7 +315,8 @@ def features_from_state(e: pd.DataFrame, state: dict, date) -> pd.DataFrame:
     e = J._keys(e)
     day = float((date - J.DAY0).days)
     rt = state['rate']
-    L = rt['level'].get(class_key(*e.loc[0, ['cls', 'prize', 'y2', 'y3']]), 0.0)
+    ck = class_key(*e.loc[0, ['cls', 'prize', 'y2', 'y3']]) + 1000 * state.get('groups', {}).get(e.loc[0, '場'], 0)
+    L = rt['level'].get(ck, rt['level'].get(ck // 1000 * 1000 + 2, 0.0))
     hs = rt['horse'].reindex(e['馬ID'])
     r, v, la = (hs[c].values.astype(float).copy() for c in ('R', 'V', 'last'))
     deb = np.isnan(r)
@@ -357,31 +358,39 @@ def with_form(out: dict, x: pd.DataFrame, runs: pd.DataFrame, date) -> dict:
 _M = {}
 
 
+def read_model(path, version):
+    try:
+        import lightgbm as lgb
+        meta = json.load(open(os.path.join(path, 'meta.json'), encoding='utf-8'))
+        b = lambda f: lgb.Booster(model_file=os.path.join(path, f))               # noqa: E731
+        return (meta, [b(f) for f in meta['files']], b(meta['pos'])) if meta['version'] == version else None
+    except Exception:
+        return None
+
+
+def read_state(name, version, label):
+    """HF Hub の表。読めないか版が違えば None。"""
+    try:
+        import pickle
+        from huggingface_hub import hf_hub_download
+        p = hf_hub_download(repo_id=os.environ['HF_REPO_ID'], filename=name, repo_type='dataset', token=os.environ.get('HF_TOKEN'))
+        s = pickle.load(open(p, 'rb'))
+        return s if s.get('version') == version else None
+    except Exception as e:
+        print(f'{label}の表が読めません（{e}）。')
+        return None
+
+
 def load_model():
     if 'm' not in _M:
-        try:
-            import lightgbm as lgb
-            meta = json.load(open(os.path.join(MODEL_DIR, 'meta.json'), encoding='utf-8'))
-            b = lambda f: lgb.Booster(model_file=os.path.join(MODEL_DIR, f))               # noqa: E731
-            _M['m'] = (meta, [b(f) for f in meta['files']], b(meta['pos'])) if meta['version'] == VERSION else None
-        except Exception:
-            _M['m'] = None
+        _M['m'] = read_model(MODEL_DIR, VERSION)
     return _M['m']
 
 
 def load_state():
     """HF Hub の nankan_state.pkl（同じ実行の中では1回だけ読む）。読めなければ None。"""
     if 's' not in _M:
-        _M['s'] = None
-        try:
-            import pickle
-            from huggingface_hub import hf_hub_download
-            p = hf_hub_download(repo_id=os.environ['HF_REPO_ID'], filename=STATE_FILE, repo_type='dataset', token=os.environ.get('HF_TOKEN'))
-            s = pickle.load(open(p, 'rb'))
-            if s.get('version') == VERSION:
-                _M['s'] = s
-        except Exception as e:
-            print(f'南関東の表が読めません（{e}）。馬柱だけの AI を使います。')
+        _M['s'] = read_state(STATE_FILE, VERSION, '南関東')
     return _M['s']
 
 

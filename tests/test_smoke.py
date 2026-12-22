@@ -1299,6 +1299,41 @@ def test_nankan_ai():
     assert '💣AI上位の人気薄' in d[7]['tags'] and '💣AI上位の人気薄' not in d[4]['tags']
 
 
+def test_chihou_ai():
+    """2026-12-22: 地方全場の AI。場どうしの差は移籍馬から解く・モデルに人気やオッズは無い・高知ファイナルは勝率を平らにする。"""
+    import numpy as np
+    import pandas as pd
+    from src import chihou_power as CP, nankan as K, nankan_power as NP
+    m = CP.load_model()
+    assert m is not None and len(m[1]) == 3 and 0.8 < m[0]['k'] < 1.3
+    assert not any('人気' in f or 'オッズ' in f or '単勝' in f for f in m[0]['feats'])
+    assert set(K.OTHER) <= set(CP.GROUP) and set(K.NANKAN) <= set(CP.GROUP) and set(CP.GROUP.values()) == set(CP.GROUP_NAME)
+    pr = {1: (.5, .9), 2: (.3, .8), 3: (.15, .7), 4: (.05, .6)}
+    q = K.flatten(pr, K.KOCHI_POWER)
+    assert abs(sum(v[0] for v in q.values()) - 1) < 1e-9 and .5 > q[1][0] > q[2][0] > q[3][0] > q[4][0] > .05 and all(v[1] >= v[0] for v in q.values())
+    # 作り物: 高知の馬は同じ区分でも南関東より 1.0秒/1000m 弱い。移った馬の走りから、その向きの差が出る
+    rs = np.random.RandomState(0)
+    ab = {f'{i:010d}': rs.normal(-1.0 if i >= 60 else 0.0, .2) for i in range(120)}
+    home = {h: '54' if i >= 60 else '44' for i, h in enumerate(ab)}
+    rows = []
+    for d in range(60):
+        day = pd.Timestamp('2026-01-01') + pd.Timedelta(days=4 * d)
+        if d >= 20 and d % 4 == 0:                    # ときどき1頭ずつ、相手の場へ移り住む
+            k = d // 4
+            home[f'{k:010d}'], home[f'{k + 60:010d}'] = '54', '44'
+        for pl in ('44', '54'):
+            hs = list(rs.choice([h for h in ab if home[h] == pl], 10, replace=False))
+            t = [90 - 1.4 * ab[h] + rs.normal(0, .15) for h in hs]
+            for k, (h, x) in enumerate(zip(hs, t)):
+                rows.append({'rid': f'{day.year}{pl}{day:%m%d}01', '馬番': k + 1, '枠番': k + 1, '着順': int(np.argsort(np.argsort(t))[k]) + 1, '馬ID': h, '性齢': '牡5',
+                             '斤量': 56., '騎手名': f'騎{k}', '調教師': f't{k}', '調教師名': f'師{k}', '秒': round(x, 1), 'c1': k + 1, 'c4': k + 1, '上り': 39., '体重': 480,
+                             '父': f'父{k}', '母父': f'母父{k}', '距離': 1400, '馬場': 0, 'レース名': 'C2', 'cls': 2., 'prize': 100., 'y2': 0, 'y3': 0, 'pace': 60.})
+    h = CP.prep(pd.DataFrame(rows))
+    assert set(h['ck']) == {2, 6002}
+    lv, o = CP.scale(h, {})
+    assert o[0] == 0 and -1.2 < o[6] < -.5 and lv[6002] < lv[2] - .5, o
+
+
 def test_kochi_banei_ai():
     """2026-12-21: 高知ファイナル（kochi_ai/・勝率を p^0.75）とばんえい（banei_ai/）の AI。"""
     from src.nankan_ai import load

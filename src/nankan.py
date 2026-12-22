@@ -562,6 +562,18 @@ def blend(a: dict, b: dict) -> dict:
     return {k: (w[k] / sw, max(float(q[k]), w[k] / sw)) for k in ks}
 
 
+KOCHI_POWER = .75      # 高知ファイナルは着順がばらけるので勝率を平らにする（学習外 75R で logloss 2.290→2.272・前の AI の 317R でも同じ値）
+
+
+def flatten(pr: dict, a: float) -> dict:
+    """勝率と3着内率を a 乗で平らにして、合計1・3にそろえる。順番は変わらない。"""
+    from src.jra_ai import to_top3
+    ks = list(pr)
+    w = [pr[k][0] ** a for k in ks]
+    t = to_top3([pr[k][1] ** a for k in ks], min(3, len(ks)))
+    return {k: (x / sum(w), max(float(y), x / sum(w))) for k, x, y in zip(ks, w, t)}
+
+
 def form_box(races: list, n: int = 4) -> dict:
     """乗れてる騎手・厩舎（JRA の朝刊と同じ数え方）。{'jk': [...], 'tk': [...]}"""
     import pandas as pd
@@ -643,15 +655,18 @@ def build_race(race_id: str, grade: str = '') -> dict:
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
-    elif info['nankan'] or info['kochi']:
-        # 南関東は nankan_ai/、高知ファイナルは高知の馬柱で学習した kochi_ai/（勝率を p^0.75 でならす）
-        # v2026-12-22g〜 南関東は力・時計・近況まで見る v2（src/nankan_power.py）。表が読めないときだけ馬柱だけの v1
-        pr = {} if info['kochi'] else _power(info, phtml, race_id, 'nankan_power')
-        try:
-            from src.nankan_ai import predict as _ai_predict
-            pr = pr or _ai_predict(phtml, race_id, model='kochi' if info['kochi'] else 'nankan')
-        except Exception:
-            pr = pr or {}
+    elif info['nankan'] or info['kochi'] or race_id[4:6] in OTHER:
+        # 南関東は力・時計・近況まで見る専用の AI（src/nankan_power.py）。高知ファイナルと他場の重賞は、同じ材料を全場1つの物差しで作った AI
+        # （src/chihou_power.py・docs/chihou_ai_2026-12-22.md）。表が読めないときは 南関東と高知は馬柱だけの v1、他場の重賞は単勝からの目安
+        pr = _power(info, phtml, race_id, 'nankan_power' if info['nankan'] else 'chihou_power')
+        if pr and info['kochi']:
+            pr = flatten(pr, KOCHI_POWER)
+        if not pr and (info['nankan'] or info['kochi']):
+            try:
+                from src.nankan_ai import predict as _ai_predict
+                pr = _ai_predict(phtml, race_id, model='kochi' if info['kochi'] else 'nankan')
+            except Exception:
+                pr = {}
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
@@ -748,11 +763,11 @@ def format_race(info: dict) -> str:
     return '\n'.join(lines)
 
 
-FOOTER_KOCHI = ('🤖高知ファイナルは AI の勝率（AI%）・3着内率（複%）・期待値。AI は高知の 1,517R（2022〜2026・うちファイナル533R）の馬柱で学習（人気とオッズは入れていない）。'
-                '学習外の年（2024〜2026）のファイナル 317R で ◎の勝率 17%（1番人気は 25%）・AUC 0.65（市場 0.73）。ファイナルは市場の方がはっきり正確で、AI の勝率は高く出すぎたので p^0.75 でならしている。'
+FOOTER_KOCHI = ('🤖高知ファイナルは AI の勝率（AI%）・3着内率（複%）・期待値。AI は地方全場の結果を1つの物差しにそろえた「力」・馬場の速さを直した「時計」・騎手と厩舎の近況・馬柱を見る（人気とオッズは入れていない）。'
+                '学習外のファイナル 75R で ◎の勝率 20%（1番人気は 29%）・3着内 53%（57%）。ファイナルは市場の方がまだ正確。'
                 '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
-                '🪫前走好走で4〜8番人気（複回60・見込み78）・🛌休み明け36日以上（53・83）・🚚転入初戦（高知全体で73・81）は5年でほぼ毎年マイナス（表示だけ）。'
-                'ファイナルの三連単は実際の払戻率が約80%（ほかのレース 72%）で、大穴の組でも取られ方が軽い。100%は超えない。')
+                '🪫前走好走で4〜8番人気・🛌休み明け36日以上・🚚転入初戦 は5年でほぼ毎年、人気ほど走らない（表示だけ）。'
+                '100%は超えない。')
 
 
 FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・期待値（AI勝率×単勝）。印は AI の順。'
@@ -771,8 +786,8 @@ FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東�
           'AI は使っていない。南関東も市場は正確で、100%を超える条件は見つかっていない。')
 
 
-FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（父の型は掛けない。'
-                'docs/nar_grade_2026-12-21.md・docs/kouryu_2026-12-21.md）。')
+FOOTER_OTHER = ('南関東以外の重賞（交流重賞を除く）は、地方全場を1つの物差しにそろえた AI。学習外 188R で ◎の勝率 46%（1番人気 47%）・3着内 78%（81%）。'
+                'AI が使えないときだけ 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8 の目安。')
 
 FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🌿前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
               '🏠地方の1番人気＝地方馬で一番売れている馬。3着内 −5pt・複回53（8年中7年マイナス）。'

@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-22n`
+- 現在: `v2026-12-22o`
 
 ---
 
@@ -65,6 +65,7 @@ src/
   kouryu_ai.py             交流重賞（Jpn・G）の AI（どの場でも。335R で学習した12項目の条件付きロジット・モデルは kouryu_ai/model.json・中央馬のスピード指数は jra_si.csv。v2026-12-21ac）
   banei_ai.py              ばんえいの AI（馬柱から前5走・LightGBM 1着/3着内・モデルは banei_ai/。学習は research/banei_ai_*.py）
   nankan_power.py          ★南関東の AI v2（v2026-12-22g）: 相手関係の力・時計・騎手/厩舎/父の近況＋馬柱。モデル nankan_ai2/・表は HF Hub nankan_state.pkl（毎朝）。読めないときは nankan_ai.py
+  chihou_power.py          ★地方全場の AI（v2026-12-22o）: 14場を1つの物差しに。高知ファイナルと南関東以外の重賞。モデル chihou_ai/・表 HF Hub chihou_state.pkl
   banei_power.py           ★ばんえいの AI v2（v2026-12-22g）: 同じ考え方＋斤量。モデル banei_ai2/・表 banei_state.pkl。読めないときは banei_ai.py
   nankan_html.py           地方のアーティファクト用HTML（nankan-report ブランチ経由で定期タスクが差し替える・v2026-12-21ab から JRA の朝刊と同じカードの見た目＋隊列予想図）
   formation_view.py        隊列予想図（1角の想定隊列の静止画・SVG・JS なし。朝刊・アプリ・地方で共用。v2026-12-21ab でアニメーションのレースシミュレーターから置き換え）
@@ -420,6 +421,9 @@ git push origin main
 - **新馬戦（v2026-12-22n・`docs/debut_2026-12-22.md`）**: ⚠️本番の新馬戦は父・母父が「不明」のまま予想していた（db.netkeiba が Actions から 403。学習外で logloss 0.036 の損）。
   馬柱ページから血統を読むように修正（`src/pedigree.py`・推論と週次更新）。父の表記割れも JRA の AI の表では `pedigree.key` でそろえる。
   全馬初出走のレースだけ、兄姉のデビュー戦と調教の短評（`src/debut_comment.json`）で勝率を動かす（`src/jra_ai.py: debut_shift`・902R で 2.052→2.030・3年とも改善・◎の成績は横ばい）。騎手・厩舎・父の新馬成績は既に AI に入っていて上乗せなし。
+- **地方全場の AI（v2026-12-22o・`docs/chihou_ai_2026-12-22.md`）**: ばんえい以外の14場を1つの力の物差しにそろえた（`src/chihou_power.py`・場どうしの差は場を移った馬から解く）。他場1年分 10,420R を集めて学習。
+  学習外 8,616R で logloss 1.730→1.571（市場1.491）・◎勝率 38→44%（1番人気 47）。**南関東以外の重賞（交流を除く）と高知ファイナルに使う**。南関東は専用 v2、交流重賞は専用 AI のまま（混ぜても差が小さい・交流は専用の方が良い）。
+  蓄積 `chihou_hist.csv.gz`・表 `chihou_state.pkl` は HF Hub（毎朝 build_local_state.py が足す）。モデル `chihou_ai/` は `research/chihou_train.py`。読めないときは 高知=kochi_ai・他場重賞=単勝の目安。
 - **本番の記録（v2026-12-22l・内部用・画面には出さない）**: 投稿した時点のタグと勝率を残し、過去データで効いたタグが本番でも効くかを数か月後に測る。
   JRA は `odds_snap/`（朝刊・直前に `タグ` `複勝率` `AIの版` `力` `うちの目` の列を追加）と `ai_race_history.csv` の `タグ`。地方は HF Hub `local_log/YYYY-MM.csv`（`src/local_log.py`・投稿のたびに足し、翌朝 `build_local_state.py` が結果と払戻を付ける）。
   集計は `track_report.py`（`track_report.yml` を手動で・Actions の Summary に表）。100頭未満は判断しない。
