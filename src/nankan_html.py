@@ -123,6 +123,9 @@ main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .pair .k{font-weight:800;margin-right:4px}
 .pair.p .k{color:var(--money)}.pair.n .k{color:var(--warn)}
 .gnote{font-size:11.5px;color:var(--muted)}
+.upx{border-radius:9px;padding:8px 11px;font-size:12.5px;line-height:1.55;background:var(--line2);color:var(--ink)}
+.upx b{display:block;font-size:14px}
+.upx.go{background:var(--money-bg)}.upx.go b{color:var(--money)}
 .empty{text-align:center;color:var(--muted);padding:34px 12px;font-size:14px}
 details.notes{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 13px}
 details.notes summary{font-weight:800;font-size:13px;cursor:pointer}
@@ -202,6 +205,9 @@ def _race_html(info):
     mx = max(h['目安勝率'] for h in hs) or 1
     rows = ''.join(_horse_row(info, h, i, mx, n) for i, h in enumerate(hs))
     foot = []
+    up = info.get('upside')
+    if up:
+        foot.append(f'<div class="upx{" go" if up["go"] else ""}"><b>{_e(up["head"])}</b>{_e(up["why"])}</div>')
     if len(hs) > 5:
         foot.append(f'<button class="toggle" type="button" data-n="{len(hs)}">＋ 全{len(hs)}頭を表示</button>')
     fm = info.get('formation') or []
@@ -315,6 +321,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>交流重賞の 🤖AI: 交流重賞 335R（2019〜2026）だけで学習。前5走の「レースの格（場・クラス）と着差」・中央か地方か・年齢・斤量・前走芝・中央馬のスピード指数の12項目。人気とオッズは入れていない。学習外の6年（255R）で ◎の勝率 35%（1番人気 42%）・◎の複勝回収 87%（1番人気 89%）。回り（右・左）・小回り・輸送の距離・北海道からの遠征・厩舎・騎手・中央での重賞実績も足して試したが、学習外で当たりは良くならなかった（市場はもう値段に入れている）。差が大きいのは中央馬どうしの比べで、ここは市場の方が正確。南関東の交流重賞は、力と時計を見る南関東の AI と半々に混ぜる（73R で ◎の勝率 33→41%・1番人気 38%。レース数は少ない）。</li>
 <li>交流重賞（2019〜2026・335R）: 🔄前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt（前半 −16・後半 −14）・複勝回収 41%。過去5走にダートが無いと −18pt。🏠地方の1番人気＝地方馬の中で一番売れている馬。−5pt・複勝回収 53%（8年中7年マイナス）。どちらも表示だけ。地方馬をまとめると市場どおり（3着内 −0.7pt）で、「地方馬が穴をあける」は既に売れている。</li>
 <li>斤量（馬名の横・かっこは前走からの増減）: 重い・軽い・前走からの増減は、JRA・南関東・地方重賞・交流のどこでも市場に入っていた（同じオッズの馬と比べて ±2pt 以内）。トップハンデも売れすぎていない。🪶軽ハンデの人気馬＝牡に換算して（牝+2kg・古馬と走る3歳+1kg）一番重い馬より4kg以上軽く、単勝5倍以下。ハンデキャッパーは軽く見たのに市場は買っている馬で、JRA のハンデ戦で3着内 +9 / +7pt（前半 / 後半・5年中4年プラス・122頭）、交流重賞で +9pt（24頭）。南関東の自場のハンデ戦では逆向き（25頭）なので交流重賞だけに付ける。表示だけ。</li>
+<li>🎯上振れ狙い／⏸️見送り（ばんえい）: ◎が1番人気でなければ 🎯、1番人気なら ⏸️。ページを作った時点のオッズで決めるので、締切前に人気が入れ替わったら逆になる。印・勝率・期待値にはオッズを使っていない。学習外の3年では、◎の単勝は 🎯 のレースの方が毎年良かった。そのかわり当たるのは5回に1回ほどで、長い連敗がある。</li>
 <li>ばんえい: 印と勝率は 🤖AI（v2・2026-12-22〜）。2023〜の全レースの結果から、相手の強さ・秒差・斤量差で出した <b>力</b> と、水分をならした時計、騎手と厩舎の近況を見る。人気とオッズは入れていない。学習外の3年で ◎の勝率 32%（前の版 26%・1番人気 35%）。AI が無いときの目安勝率は単勝オッズの勝率 × 💤前走大差負け0.77。⬇️斤量−10kg（+2.2pt）・⬆️斤量+11〜29kg（−2.3pt）・📉体重−15kg以上（−4.3pt）・牡5歳と8歳以上（複勝回収 60台）・🏅/👎騎手は表示だけ。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>

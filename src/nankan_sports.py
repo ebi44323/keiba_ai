@@ -19,6 +19,7 @@ body[data-view="sports"] .brand h1{white-space:nowrap}
 body[data-view="sports"] details.notes{border:2px solid var(--ink);border-radius:0}
 .hc.nk,.hl.nk{grid-template-rows:26px repeat(3,22px) 136px 22px 66px 36px 30px repeat(3,39px)}
 .hk .tag{display:inline-block}.rx .kbfm{border-radius:0}
+.ups{display:flex;gap:10px;align-items:center;border:1.5px solid var(--ink);margin:0 0 9px;padding:7px 9px;font-size:13px;line-height:1.5}.ups b{flex:0 0 auto;font-weight:900;font-size:15px}.ups.go{border-color:var(--accent)}.ups.go b{color:var(--accent)}
 .um{display:flex;gap:11px;align-items:stretch;border:1.5px solid var(--accent);margin:9px 0}
 .um>b{flex:0 0 74px;display:flex;align-items:center;justify-content:center;background:var(--accent);color:#fff;font-weight:900;font-size:16px}
 .um>div{padding:7px 8px 7px 0;font-size:14px;line-height:1.6;display:flex;flex-wrap:wrap;gap:2px 14px}.um i{font-style:normal;font-weight:900;font-size:16px;margin-right:4px}
@@ -53,7 +54,7 @@ def race_data(info: dict, tag_cls) -> dict:
                 bets.append(['三連単', [[f'{a}→{b}→{c}', f'{p * 100:.1f}%'] for p, a, b, c in st]])
     return {'k': str(info.get('race_id', '')), 'v': info['place'], 'r': info['R'], 't': info.get('time', ''), 'title': info.get('name', ''),
             'g': (info.get('grade_name') or '重賞') if info.get('grade') else '', 'c': info.get('course') or '', 'b': {'稍': '稍重', '不': '不良'}.get(info.get('baba') or '', info.get('baba') or ''),
-            'ai': 1 if info.get('ai') else 0, 'v2': 1 if info.get('v2') else 0, 'yoso': 1 if info.get('odds_status') == 'yoso' else 0, 'pace': info.get('pace') or '', 'bets': bets, 'horses': out}
+            'ai': 1 if info.get('ai') else 0, 'v2': 1 if info.get('v2') else 0, 'yoso': 1 if info.get('odds_status') == 'yoso' else 0, 'pace': info.get('pace') or '', 'up': info.get('upside') or None, 'bets': bets, 'horses': out}
 
 
 def script(races, date_txt: str, tag_cls) -> str:
@@ -104,7 +105,7 @@ function buildVenue(){
   const el=document.getElementById('sp-races'); if(!el) return;
   el.innerHTML=R.filter(r=>r.v===SV).map(rc=>{ const fm=document.querySelector('#r'+rc.k+' .kbfm');
     return '<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.g?'【'+esc(rc.g)+'】':'')+esc(rc.title)+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.c,rc.b,rc.horses.length+'頭',rc.yoso?'予想オッズ':''].filter(Boolean).map(esc).join('　')+'</span></span></div>'
-    +'<div class="hd2">'+raceHead(rc)+'</div>'+bashira(rc)+'<div class="hk" aria-live="polite">'+memoOf(rc,rc.horses[0].no)+'</div><div class="rx">'
+    +'<div class="hd2">'+raceHead(rc)+'</div>'+(rc.up?'<div class="ups'+(rc.up.go?' go':'')+'"><b>'+esc(rc.up.head)+'</b><span>'+esc(rc.up.why)+'</span></div>':'')+bashira(rc)+'<div class="hk" aria-live="polite">'+memoOf(rc,rc.horses[0].no)+'</div><div class="rx">'
     +rc.bets.map(b=>'<div class="um"><b>'+b[0]+'</b><div class="num">'+b[1].map(x=>'<span><i>'+x[0]+'</i>'+x[1]+'</span>').join('')+'</div></div>').join('')
     +(fm?'<details><summary>展開予想図</summary>'+fm.outerHTML+'</details>':'')+'</div></article>'; }).join('');
   document.querySelectorAll('.vt button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===SV?'true':'false'));

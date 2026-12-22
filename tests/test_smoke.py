@@ -1359,6 +1359,28 @@ def test_banei():
     assert abs(r[1]['目安勝率'] / r[0]['目安勝率'] - 0.77) < 1e-9
 
 
+def test_upside():
+    """🎯上振れ狙い／⏸️見送り: ◎が1番人気（同じオッズも）なら見送り・オッズが足りなければ出さない・ばんえいの投稿とページに出る・印は変えない。"""
+    from src.tickets import upside
+    from src import banei
+    from src.nankan_html import build_html
+    o = {1: 2.0, 2: 4.0, 3: 4.0, 4: 9.9, 5: 30.0, 6: 50.0}
+    assert not upside(1, o)['go'] and upside(3, o)['go'] and '2番人気の4.0倍' in upside(3, o)['why'] and '僅差' not in upside(3, o)['why']
+    assert not upside(1, {**o, 2: 2.0})['go'] and '僅差' in upside(2, {**o, 2: 2.2})['why']
+    assert upside(1, {**o, 1: None}) == {} and upside(1, {1: 2.0, 2: None, 3: None, 4: 5, 5: 6, 6: 7}) == {} and upside(None, o) == {} and upside(1, {}) == {}
+    def race(ai=True, st='result'):
+        hs = [{'馬番': i, '馬名': f'馬{i}', 'オッズ': o[i], '人気': i, '取消': False, 'tags': [], 'AI': ({2: .4}.get(i, .12), .5), '騎手': 'j', '性齢': '牡4'} for i in o]
+        r = dict(race_id='202665122110', place='ばんえい', R=10, name='t', time='19:00', course='直200m', baba='', horses=hs, ai=ai, banei=True, nankan=False, grade=False, odds_status=st, v2=ai)
+        r['ranked'] = banei.score(hs, ai=ai)
+        r['upside'] = banei.upside_of(r)
+        return r
+    r = race()
+    assert r['ranked'][0]['馬番'] == 2 and r['upside']['go'] and '🎯上振れ狙い' in banei.format_race(r)
+    page = build_html([r], '20261222')
+    assert page.count('class="upx go"') == 1 and '"up": {"go": true' in page
+    assert race(ai=False)['upside'] == {} and race(st='yoso')['upside'] == {} and '上振れ狙い' not in banei.format_race(race(st='yoso'))
+
+
 def test_formation_view():
     """隊列予想図（静止画）: 枠番の計算・前ほど左・アニメーション（JS）を含まない・地方ページに出る。"""
     import pandas as pd

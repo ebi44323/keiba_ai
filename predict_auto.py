@@ -53,6 +53,7 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
     from src.inference import run_real_prediction
     from src.discord_utils import posted_races_get, posted_races_mark
     from src.odds_log import snapshot_rows, save_snapshot
+    from src.tickets import upside
 
 JST = pytz.timezone("Asia/Tokyo")
 
@@ -81,8 +82,26 @@ def _ume_lines(res_df) -> list:
     return out
 
 
+# 「勝負/回避」は当たりやすさの区分。買う価値（🎯上振れ狙い／⏸️見送り）と並ぶので、言葉を分ける
+_KATASA = {'🔥 勝負レース': '当たりやすさ: 🔥堅い', '🟡 通常レース': '当たりやすさ: 🟡ふつう',
+           '⚠️ 回避（様子見）レース': '当たりやすさ: ⚠️荒れ模様'}
+
+
+def _upside_of(res_df, track_type='') -> dict:
+    """🎯上振れ狙い／⏸️見送り（表示だけ・src/tickets.py）。新AIの平地だけ（障害は検証していない）。"""
+    try:
+        if '障' in str(track_type) or 'AIの版' not in res_df.columns or str(res_df['AIの版'].iloc[0]) != '新':
+            return {}
+        ok = res_df['オッズ取得'].fillna(False).astype(bool) if 'オッズ取得' in res_df.columns else [True] * len(res_df)
+        odds = {int(float(n)): (o if k else None) for n, o, k in zip(res_df['馬番'], res_df['単勝オッズ'], ok)}
+        return upside(int(float(res_df[res_df['印'] == '◎']['馬番'].iloc[0])), odds)
+    except Exception as e:
+        logger.warning(f'上振れ狙い／見送りの判定をスキップ: {e}')
+        return {}
+
+
 def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
-                          race_info: dict) -> bool:
+                          race_info: dict, up: dict = None) -> bool:
     """予想結果を Discord Webhook に直接送信する（GitHub Actions 用）"""
     place = race_info.get('place', '')
     num   = race_info.get('num', '')
@@ -94,8 +113,12 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
         f"⏰ 発走まであと **{mins}分**",
         "",
     ]
+    if up:
+        lines.append(f"**{up['head']}**　{up['why']}")
+        for a, b in _KATASA.items():
+            conf_text = (conf_text or '').replace(a, b)
     if conf_text:
-        lines.append(f"> {conf_text}")
+        lines.append('> ' + conf_text.replace('\n', '\n> '))
     if pace_text:
         lines.append(f"> {pace_text}")
     lines.append("")
@@ -130,7 +153,7 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
         lines.append("")
 
     if reco:
-        lines.append(f"**🎫 馬券** {reco[:300]}{'…' if len(reco)>300 else ''}")
+        lines.append(f"**🎫 {'当てにいくなら' if up else '馬券'}** {reco[:300]}{'…' if len(reco)>300 else ''}")
 
     lines.append("")
     lines.append("-# keiba-ebye AI予想 / 馬券は自己責任でお願いします")
@@ -218,7 +241,7 @@ def run(window_min: int = 8, window_max: int = 28):
         race_id = race["id"]
         logger.info(f"推論中: {race['place']} {race['num']}R ({race_id}) 発走まで {mins_left}分")
         try:
-            res_df, topics, reco, pace_text, conf_text, _, _, _, err_log = run_real_prediction(
+            res_df, topics, reco, pace_text, conf_text, track_type, _, _, err_log = run_real_prediction(
                 race_id, date_str, bundle,
                 skip_live_scrape=False,
                 ev_first=True,
@@ -240,7 +263,7 @@ def run(window_min: int = 8, window_max: int = 28):
             "title":     race["title"],
             "mins_left": mins_left,
         }
-        ok = _send_discord_direct(res_df, topics, reco, pace_text, conf_text, race_info)
+        ok = _send_discord_direct(res_df, topics, reco, pace_text, conf_text, race_info, _upside_of(res_df, track_type))
         if ok:
             sent_ok += 1
             # 投稿できたレースだけ記録する（失敗したら次のポーリングで再挑戦される）

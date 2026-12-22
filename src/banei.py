@@ -165,6 +165,15 @@ def score(horses: list, ai: bool = False) -> list:
     return hs
 
 
+def upside_of(info: dict) -> dict:
+    """🎯上振れ狙い／⏸️見送り（表示だけ・src/tickets.py）。検証した v2 の AI のときだけ。発売前の予想オッズでは出さない。"""
+    hs = info.get('ranked') or []
+    if not info.get('v2') or info.get('odds_status') == 'yoso' or not hs:
+        return {}
+    from src.tickets import upside
+    return upside(hs[0]['馬番'], {h['馬番']: h.get('オッズ') for h in info['horses'] if not h.get('取消')})
+
+
 def build_race(race_id: str) -> dict:
     html = _get(f'{_BASE}/race/shutuba.html?race_id={race_id}')
     if not html:
@@ -194,6 +203,7 @@ def build_race(race_id: str) -> dict:
     info.update(odds_status=status, race_id=race_id, place='ばんえい', nankan=False, banei=True,
                 grade=False, grade_name='', R=int(race_id[10:12]), ai=bool(pr))
     info['ranked'] = score(info['horses'], ai=info['ai'])
+    info['upside'] = upside_of(info)
     return info
 
 
@@ -226,6 +236,8 @@ def format_race(info: dict) -> str:
     if not hs:
         return head + '\nオッズが取れませんでした'
     lines = [head]
+    if info.get('upside'):
+        lines.append(f"**{info['upside']['head']}**　{info['upside']['why']}")
     for h in hs:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
@@ -249,7 +261,8 @@ FOOTER_AI = ('🤖ばんえいは AI の勝率（AI%）・3着内率（複%）�
              '水分をならした時計・騎手と厩舎の近況・前5走を見る。人気とオッズは入れていない。'
              '学習外の年（2024〜2026）で ◎の勝率 32%（前の版 26%・1番人気は 35%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI8位以下。タグは表示だけ。'
-             '市場の方がまだ正確で、100%は超えない。')
+             '🎯上振れ狙い／⏸️見送り＝◎が1番人気でなければ狙い、1番人気なら見送り（投稿した時点のオッズで判定・印と勝率には使わない）。'
+             '市場の方がまだ正確で、勝ち越せるとまでは言えない。')
 
 FOOTER = ('ばんえいの目安勝率 = 単勝オッズの勝率 × 💤前走大差負け0.77 だけ。ほかのタグは表示だけ。'
           'ばんえいは人気薄が売れすぎる（全馬の単勝を買うと72%）ので、穴より人気どうしの組の方がまし。')

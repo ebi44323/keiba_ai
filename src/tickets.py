@@ -160,3 +160,32 @@ def from_df(df, unraced=False) -> dict:
         if v == v:
             t['hit'] = float(v)
     return t
+
+
+# ── 上振れ狙い／見送り（v2026-12-22i・表示だけ。◎・勝率・期待値には使わない）───────────────
+# 学習外 2024〜2026 で、◎の単勝の戻りは「◎が1番人気でないレース」の方が良かった（JRA 平地・ばんえい。南関東では差が無いので使わない）。
+# docs/skip_upside_2026-12-22.md
+CLOSE = 1.2      # ◎と1番人気のオッズの比がこれ未満なら「僅差」と書き添える（判定は変えない）
+
+
+def upside(honmei, odds) -> dict:
+    """honmei: ◎の馬番・odds: {馬番: 単勝オッズ（取れていない馬は None）} → {go, head, why, text}。オッズが足りなければ {}。"""
+    o = {}
+    for k, v in (odds or {}).items():
+        try:
+            if v is not None and float(v) >= 1.0:
+                o[int(k)] = float(v)
+        except (TypeError, ValueError):
+            continue
+    if honmei is None or int(honmei) not in o or len(o) < 5 or len(o) < .8 * len(odds):
+        return {}
+    a = o[int(honmei)]
+    lo = min(o.values())
+    if a <= lo:
+        head, why = '⏸️見送り', f'◎が1番人気（{a:.1f}倍）。AIと世間の答えが同じで、値段に妙味が無い'
+        return {'go': False, 'head': head, 'why': why, 'text': f'{head}　{why}'}
+    nk = 1 + sum(v < a for v in o.values())
+    head, why = '🎯上振れ狙い', f'◎は{nk}番人気の{a:.1f}倍（1番人気は{lo:.1f}倍）。当たる回数は少なめ'
+    if a < CLOSE * lo:
+        why += '。1番人気と僅差なので、締切前に入れ替わっていないか確認を'
+    return {'go': True, 'head': head, 'why': why, 'text': f'{head}　{why}'}
