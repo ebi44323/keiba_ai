@@ -19,9 +19,9 @@ import re
 import numpy as np
 import pandas as pd
 
-VERSION = 2                         # 特徴量の並びや意味を変えたら上げる（モデルと表の組が合っているかの確認用）
-STATE_FILE = 'jra_ai2_state.pkl'    # HF Hub。馬の過去走・レーティング・騎手などの表（毎週）
-MODEL_FILE = 'jra_ai2_model.pkl'    # HF Hub。学習済みモデル
+VERSION = 3                         # 特徴量の並びや意味を変えたら上げる（モデルと表の組が合っているかの確認用）
+STATE_FILE = 'jra_ai3_state.pkl'    # HF Hub。馬の過去走・レーティング・騎手などの表（毎週）
+MODEL_FILE = 'jra_ai3_model.pkl'    # HF Hub。学習済みモデル
 SURF = {'芝': 0, 'ダート': 1, '障害': 2}
 BABA = {'良': 0, '稍重': 1, '稍': 1, '重': 2, '不良': 3, '不': 3}
 OIK = {'S': 3, 'A': 3, 'B': 2, 'C': 1, 'D': 0}
@@ -262,6 +262,68 @@ TABLES = {
 }
 
 
+# 最近ほど重く見る表（v3・2026-12-22）: 結果 − 力（RT）だけで見た見込み。(キー列, 値の列, 重みが半分になる日数, なまし)
+#  上の表 J などは全期間の「走りの質」の平均で、いまの勝ち切る力の差を拾いきれていなかった。
+DTABLES = {
+    'Jw': (['jp', '騎手'], 'ew', 300, 60), 'J3': (['jp', '騎手'], 'e3', 300, 60), 'Js': (['jp', '騎手'], 'e3', 45, 30),
+    'Jr': (['jp', '騎手'], 'res', 300, 60), 'T3': (['jp', '調教師'], 'e3', 300, 60), 'Ts': (['jp', '調教師'], 'e3', 60, 30),
+    'Sw': (['父', 'sf'], 'ew', 400, 100), 'Sd': (['父', 'dbt'], 'e3', 400, 60),
+}
+DAY0 = pd.Timestamp('2022-01-01')
+KRT = 2.4                           # 力だけで勝率を出すときの尖り具合（2022後半〜2023で当てはめ）
+
+
+def over_expected(h: pd.DataFrame):
+    """(1着 − 力だけの勝率, 3着内 − 力だけの3着内率)。レース後に決まる値で、使うのは翌日以降。"""
+    s = pd.factorize(h['rid'])[0]
+    e = np.exp(KRT * h['RT'].fillna(0.0).values)
+    p = e / np.bincount(s, e)[s]
+    q = p ** .8
+    q = np.clip(3 * q / np.bincount(s, q)[s], 0, .93)
+    fin = h['着順'].notna()
+    return np.where(fin, (h['着順'] == 1) - p, np.nan), np.where(fin, (h['着順'] <= 3) - q, np.nan)
+
+
+def _decay_history(x):
+    """DTABLES の値を各行に「前日まで」で付け、本番用に (重みつきの合計, 重み, 最後の日) を返す。"""
+    last = {}
+    day = (x['日付'] - DAY0).dt.days.values
+    for name, (keys, val, hl, k) in DTABLES.items():
+        gid, uniq = pd.factorize(pd.MultiIndex.from_frame(x[keys]))
+        v = x[val].values.astype(float)
+        a = pd.DataFrame({'g': gid, 'd': day, 's': np.where(np.isnan(v), 0.0, v), 'n': (~np.isnan(v)).astype(float)})
+        a = a.groupby(['g', 'd'])[['s', 'n']].sum().reset_index()
+        out, A, B, pg, pd_ = np.zeros(len(a)), 0.0, 0.0, -1, 0
+        tab = {}
+        for i, (g, d, sv, n) in enumerate(zip(a['g'].values, a['d'].values, a['s'].values, a['n'].values)):
+            if g != pg:
+                if pg >= 0:
+                    tab[tuple(uniq[pg])] = (A, B, pd_)
+                A = B = 0.0
+            else:
+                f = .5 ** ((d - pd_) / hl)
+                A, B = A * f, B * f
+            out[i] = A / (B + k)
+            A, B, pg, pd_ = A + sv, B + n, g, int(d)
+        if pg >= 0:
+            tab[tuple(uniq[pg])] = (A, B, pd_)
+        a['o'] = out
+        x[name] = pd.DataFrame({'g': gid, 'd': day}).merge(a[['g', 'd', 'o']], on=['g', 'd'], how='left')['o'].values
+        last[name] = tab
+    return x, last
+
+
+def _decay_lookup(x, last, day):
+    for name, (keys, _v, hl, k) in DTABLES.items():
+        o = []
+        for t in x[keys].itertuples(index=False, name=None):
+            A, B, d = last[name].get(tuple(t), (0.0, 0.0, day))
+            f = .5 ** (max(day - d, 0) / hl)
+            o.append(A * f / (B * f + k))
+        x[name] = o
+    return x
+
+
 def _keys(x):
     x['jp'] = (x['sf'] == 2).astype(int)
     x['dB'] = np.digitize(x['距離'], [1301, 1601, 2001])
@@ -428,10 +490,10 @@ ABS = ['RT', 'RTv', 'TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame', '
        'wfit', 'wn', 'RTcar', 'd_dist', 'n365', 'Jchg', 'Jnew', 'dkin', 'dcls', 'sfchg', 'wt1', 'J', 'Tr', 'JT', 'TrDeb',
        'SiDeb', 'Si', 'BMS', 'SiWet', 'Draw', 'Sty', '馬番', '枠番', '頭数', '距離', 'sf', '馬場', 'cls', '斤量', '性', '年齢',
        'oik', 'aft1', 'aft2', 'aft3', 'aftn', 'aftw', 'aftp', 'RP1b', 'RP2b', 'pz1', 'pc1', 'pz2', 'pc2', 'pcm', 'up1', 'upm', 'upmax',
-       'late1', 'hit1', 'sick1', 'laten', 'aff', 'away', 'month', 'stay', 'dwt', 'n365b']
+       'late1', 'hit1', 'sick1', 'laten', 'aff', 'away', 'month', 'stay', 'dwt', 'n365b'] + list(DTABLES)
 REL = ['RT', 'TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame', 'RP1', 'RP2', 'RPmax', 'RPmean', 'RPtrend', 'RTcar',
        'dfit', 'crm', 'cr1', 'fin1', 'ag1', 'cwr', 'ct3', 'cw', 'J', 'Tr', 'JT', 'TrDeb', 'SiDeb', 'Si', '斤量', '年齢', 'wt1', 'oik',
-       'aft1', 'RP1b', 'RP2b', 'aftw', 'aftp', 'pc1', 'pcm', 'up1', 'upm', 'upmax', 'dwt']
+       'aft1', 'RP1b', 'RP2b', 'aftw', 'aftp', 'pc1', 'pcm', 'up1', 'upm', 'upmax', 'dwt'] + list(DTABLES)
 
 
 def race_features(d: pd.DataFrame) -> pd.DataFrame:
@@ -561,6 +623,9 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
     c5 = pd.concat([g.shift(k) for k in range(1, 6)], axis=1).mean(axis=1)
     h['dv'] = h['c1'] - c5.fillna(.5)
     h, tabs = _tables_history(h)
+    h['dbt'] = h['RTv'].isna().astype(int)
+    h['ew'], h['e3'] = over_expected(h)
+    h, dec = _decay_history(h)
     d = horse_features(h)
     d = aftermath(d, d)
     d = d.copy()
@@ -576,7 +641,7 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
             runs[c] = runs[c].astype('category')
         elif runs[c].dtype == 'float64' and c not in ('RT', 'RTp', 'TF', 'J', 'inc', 'pz', 'upx'):
             runs[c] = runs[c].astype('float32')
-    state = {'version': VERSION, 'runs': runs.reset_index(drop=True), 'rate': rt, 'tabs': tabs, 'data_max': str(h['日付'].max().date()),
+    state = {'version': VERSION, 'runs': runs.reset_index(drop=True), 'rate': rt, 'tabs': tabs, 'dec': dec, 'data_max': str(h['日付'].max().date()),
              'par': course_par(h),
              'names': {'騎手': sorted(h['騎手'].unique()), '調教師': sorted(h['調教師'].unique())}}
     return d, state
@@ -611,6 +676,8 @@ def features_from_state(entries: pd.DataFrame, state: dict, date) -> pd.DataFram
     crm = crm.astype(float)
     e['sty'] = np.select([crm < .15, crm < .45, crm < .75, crm >= .75], [0, 1, 2, 3], default=4)
     e = _tables_lookup(e, state['tabs'])
+    e['dbt'] = e['RTv'].isna().astype(int)
+    e = _decay_lookup(e, state['dec'], int(day))
     past = past.astype({'騎手': object, 'レース名': object, '場': object})
     x = horse_features(pd.concat([past, e], ignore_index=True))
     x = aftermath(x, state['runs'].astype({'場': object}))
@@ -741,7 +808,8 @@ FAMILY = {
     '出遅れ・不利': ['late1', 'hit1', 'sick1', 'laten'], '輸送・滞在': ['aff', 'away', 'stay'],
     '時計': ['TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame'],
     '近走の内容': ['RPtrend', 'fin1', 'fin2', 'ag1', 'ag2', 'push', 'c4_1', 'cw', 'cwr', 'ct3'],
-    '騎手': ['J', 'JT', 'Jchg', 'Jnew'], '厩舎': ['Tr', 'TrDeb'], '血統': ['Si', 'SiDeb', 'BMS', 'SiWet'],
+    '騎手': ['J', 'JT', 'Jchg', 'Jnew', 'Jw', 'J3', 'Js', 'Jr'], '厩舎': ['Tr', 'TrDeb', 'T3', 'Ts'],
+    '血統': ['Si', 'SiDeb', 'BMS', 'SiWet', 'Sw', 'Sd'],
     '距離の適性': ['dfit', 'dn', 'd_dist', '距離'], 'コース・枠': ['vfit', 'vn', 'Draw', '馬番', '枠番', 'pin', 'sf', 'sfchg', 'sn'],
     '展開': ['cr1', 'crm', 'Sty', 'nfront', 'solo'] + POS, '道悪の適性': ['wfit', 'wn', '馬場'], '斤量': ['斤量', 'dkin'],
     '調教': ['oik'], '間隔': ['n365', 'n365b', 'month'], '年齢・キャリア': ['年齢', '性', 'cn', 'wt1', 'dwt', '頭数'], '相手のクラス': ['cls', 'dcls'],
@@ -860,6 +928,26 @@ def reason_text(df: pd.DataFrame) -> str:
 def _race_name(s) -> str:
     import re
     return re.sub(r'^第\d+回', '', str(s or ''))
+
+
+def jockey_form(state: dict, names, date, days: int = 60) -> list:
+    """騎手ごとの直近 days 日の成績（前日まで・平地）[{n 騎乗数, w 勝ち, t 3着内, x いつもどおりなら何回3着内か}]。朝刊の表示専用。
+    いつもどおり = 乗った馬の力の見込み ＋ その騎手がその前の1年に見込みより多く（少なく）来ていた分。"""
+    date = pd.Timestamp(date)
+    q = state['runs']
+    q = q[(q['日付'] < date) & (q['日付'] >= date - pd.Timedelta(days=days + 365)) & (q['sf'] < 2)]
+    new = q['日付'] >= date - pd.Timedelta(days=days)
+    if not new.any():
+        return [None] * len(list(names))
+    q = q.assign(騎手=q['騎手'].astype(str), e3=over_expected(q)[1])
+    q = q[q['着順'].notna()]
+    q['t'], q['w'] = q['着順'] <= 3, q['着順'] == 1
+    new = q['日付'] >= date - pd.Timedelta(days=days)
+    o = q[~new].groupby('騎手')['e3'].agg(['sum', 'count'])
+    usual = o['sum'] / (o['count'] + 60)
+    g = q[new].groupby('騎手').agg(n=('t', 'size'), w=('w', 'sum'), t=('t', 'sum'), e=('e3', 'sum'))
+    return [{'n': int(g.n[k]), 'w': int(g.w[k]), 't': int(g.t[k]), 'x': round(float(g.t[k] - g.e[k] + g.n[k] * usual.get(k, 0.0)), 1)} if k in g.index else None
+            for k in map(str, names)]
 
 
 def recent_runs(state: dict, ids, date, n: int = 6) -> list:

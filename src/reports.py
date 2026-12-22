@@ -315,6 +315,7 @@ function buildSummary(){
       +'<div class="fp-n">世間の1番人気は'+s.fv+'（'+s.fm+'%）で、AIは'+s.fr+'番手・'+s.fa+'%。今日◎が1番人気でないレースは'+s.all+'Rのうち'+s.n+'R。'
       +'過去3年、割れたときに勝ったのは◎が19%・1番人気が28%で、当たるのは世間のほうが多い。</div></div>';}
   if(f.firm&&f.firm.length) h+='<div class="fp-k">自信の◎</div><div class="fp-firm">'+f.firm.map(function(x){return '<div><small>'+x.rc+'</small><b>'+x.nm+'</b><span class="num">'+x.p+'%</span></div>';}).join('')+'</div>';
+  if(f.jk&&f.jk.length) h+='<div class="fp-k">騎手の調子（直近60日）</div><div class="fp-box">'+f.jk.map(function(x){return '<div><b>'+x.j+'</b> 3着以内 <b class="num">'+x.t+'回</b>／'+x.n+'鞍（いつもどおりなら'+Math.round(x.x)+'回）<div class="fp-n">今日'+x.k+'鞍。いちばん期待できるのは'+x.rc+' '+x.m+'（勝率'+x.p+'%）</div></div>';}).join('')+'</div>';
   const vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);});
   h+='<div class="fp-k">全レースの◎ <span class="s-counts">🔥勝負 '+nFire+'・⚠️回避 '+nAvoid+'・全'+R.length+'R</span></div><div class="fp-toc">'
     +vs.map(function(v){return '<div class="fp-v"><div class="fp-vn">'+v+'</div>'+R.filter(r=>r.v===v).sort((a,b)=>a.r-b.r).map(function(r){

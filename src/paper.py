@@ -136,7 +136,32 @@ def front_page(results: list) -> dict:
     t = sorted(ok, key=lambda r: -(_f(r['df'].iloc[0].get('勝率(AI予測)')) or 0))[:3]
     out['firm'] = [{'rc': f"{r['place']}{r['num']}R", 'nm': _name(r['df'].iloc[0]), 'p': round(float(r['df'].iloc[0]['勝率(AI予測)']) * 100),
                     'pl': round((_f(r['df'].iloc[0].get('複勝率(AI予測)')) or 0) * 100)} for r in t]
+    try:
+        out['jk'] = jockey_box(ok)
+    except Exception:
+        pass
     return out
+
+
+def jockey_box(ok: list, n: int = 4) -> list:
+    """騎手の調子: 直近60日で、いつもの腕と馬の力から見込まれるより多く3着以内に来ている騎手（今日乗る人だけ）。
+    [{j 騎手, n 騎乗, t 3着内, x 見込み, w 勝ち, m 今日いちばん勝率の高い騎乗馬, rc, k 今日の騎乗数}]"""
+    by = {}
+    for r in ok:
+        df = r['df']
+        if '騎手の調子' not in df.columns:
+            continue
+        for _, h in df.iterrows():
+            f = h['騎手の調子']
+            if not isinstance(f, dict) or f['n'] < 30:
+                continue
+            p = _f(h.get('勝率(AI予測)')) or 0
+            b = by.setdefault(str(h['騎手']), {**f, 'j': str(h['騎手']), 'k': 0, 'p': -1})
+            b['k'] += 1
+            if p > b['p']:
+                b.update(p=p, m=_name(h), rc=f"{r['place']}{r['num']}R")
+    t = sorted(by.values(), key=lambda b: -(b['t'] - b['x']) / (b['n'] + 30))
+    return [{**b, 'p': round(b['p'] * 100)} for b in t[:n] if b['t'] > b['x']]
 
 
 # ─────────────────────────── 因縁の対決 ───────────────────────────

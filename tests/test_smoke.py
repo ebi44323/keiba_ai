@@ -740,6 +740,47 @@ def test_jra_ai_v2_no_leak():
     assert o['ppk'].tolist() == [1, 3, 2, 4] and abs(o['ppgap'].iloc[0] - .1) < 1e-9 and abs(o['ppgap'].iloc[3] + .8) < 1e-9
 
 
+def test_jra_ai_recent_tables():
+    """v3 の「最近ほど重く見る表」: 前日までしか使わない・同じ日の結果は入らない・本番の引き方が学習と同じ・騎手の調子の数え方。"""
+    import numpy as np
+    import pandas as pd
+    from src import jra_ai as J
+    rows = []
+    for i, d in enumerate(pd.date_range('2025-01-04', periods=12, freq='7D')):
+        for k in range(6):
+            rows.append(dict(rid=f'r{i:02d}', 日付=d, 馬ID=f'h{k}', 騎手=f'j{k}', 調教師=f't{k % 2}', 父='S', sf=0, jp=0, dbt=0,
+                             RT=.1 * k, res=0.0, 着順=float((k + i) % 6 + 1)))
+    x = pd.DataFrame(rows)
+    x['ew'], x['e3'] = J.over_expected(x)
+    assert abs(x.groupby('rid')['ew'].sum()).max() < 1e-9 and abs(x.groupby('rid')['e3'].sum()).max() < 1e-9
+    y, last = J._decay_history(x.copy())
+    assert (y.loc[y['日付'] == y['日付'].min(), list(J.DTABLES)] == 0).all().all()                    # 初日は前が無い
+    # 最後の日の結果を変えても、その日の値は変わらない
+    x2 = x.copy()
+    m = x2['日付'] == x2['日付'].max()
+    x2.loc[m, ['ew', 'e3', 'res']] = 9.0
+    y2 = J._decay_history(x2)[0]
+    assert np.allclose(y.loc[m, list(J.DTABLES)], y2.loc[m, list(J.DTABLES)])
+    # 前日までの表から本番の引き方をした値 = 学習側の値
+    e = x[m].drop(columns=['ew', 'e3']).copy()
+    q = J._decay_lookup(e, J._decay_history(x[~m].copy())[1], int((x['日付'].max() - J.DAY0).days))
+    assert np.allclose(q[list(J.DTABLES)].astype(float).values, y.loc[m, list(J.DTABLES)].values)
+    assert set(J.DTABLES) <= set(J.FEATS) and all(J._FAM_OF.get(n) in ('騎手', '厩舎', '血統') for n in J.DTABLES)
+    f = J.jockey_form({'runs': x}, ['j0', '知らない人'], x['日付'].max())
+    assert f[1] is None and f[0]['n'] == 8 and f[0]['t'] == int(((x['騎手'] == 'j0') & (x['着順'] <= 3) & ~m & (x['日付'] >= x['日付'].max() - pd.Timedelta(days=60))).sum())
+
+
+def test_jockey_box():
+    """乗れてる騎手: 30鞍未満は出さない・今日いちばん勝率の高い騎乗馬・多く来ている順。"""
+    import pandas as pd
+    from src import paper
+    f = lambda n, t, x: {'n': n, 'w': 1, 't': t, 'x': x}                                             # noqa: E731
+    mk = lambda R, js, ps: {'place': '中山', 'num': R, 'df': pd.DataFrame({'馬番': range(1, 5), '馬名': [f'{R}ウマ{i}' for i in range(4)], '騎手': js,   # noqa: E731
+        '勝率(AI予測)': ps, '騎手の調子': [f(100, 40, 30.), f(20, 15, 5.), f(60, 10, 15.), None]})}
+    b = paper.jockey_box([mk(1, list('ABCD'), [.2, .3, .1, .4]), mk(2, list('ABCD'), [.5, .3, .1, .1])])
+    assert [x['j'] for x in b] == ['A'] and b[0]['k'] == 2 and b[0]['rc'] == '中山2R' and b[0]['p'] == 50 and 'ウマ0' in b[0]['m']
+
+
 def test_tickets():
     """馬券の組み立て: 確率の合計・券種の当たり方・見送り・文章。"""
     import numpy as np
