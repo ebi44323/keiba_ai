@@ -165,6 +165,15 @@ def score(horses: list, ai: bool = False) -> list:
     return hs
 
 
+def comeback_tags(ranked: list) -> None:
+    """🔄巻き返し候補（表示だけ）: 前走6着以下なのに AI 3番手以内。学習外3年 4,047頭で 複回89（見込み82・見込み超100%・3年とも +8）・
+    単回90（79）。同じ負け方でも AI 6番手以下は見込みどおり（docs/tags_2026-12-22.md）。"""
+    from src.race_flags import comeback
+    for h in ranked[:3]:
+        if comeback(h.get('前走着')):
+            h['tags'].insert(0, '🔄巻き返し候補')
+
+
 def upside_of(info: dict) -> dict:
     """🎯上振れ狙い／⏸️見送り（表示だけ・src/tickets.py）。検証した v2 の AI のときだけ。発売前の予想オッズでは出さない。"""
     hs = info.get('ranked') or []
@@ -188,6 +197,8 @@ def build_race(race_id: str) -> dict:
     past = parse_past(phtml)
     for h in info['horses']:
         h['tags'] = tags_of(h, past.get(h['馬番'], []))
+        rr = past.get(h['馬番'], [])
+        h['前走着'] = rr[0]['着'] if rr else None
         h['近走'] = [('ばん', r['着'], r['差']) for r in past.get(h['馬番'], [])[:3]]
     try:
         # v2026-12-22g〜 相手関係の力・斤量・近況まで見る v2（src/banei_power.py）。表が読めないときだけ馬柱だけの v1
@@ -203,6 +214,8 @@ def build_race(race_id: str) -> dict:
     info.update(odds_status=status, race_id=race_id, place='ばんえい', nankan=False, banei=True,
                 grade=False, grade_name='', R=int(race_id[10:12]), ai=bool(pr))
     info['ranked'] = score(info['horses'], ai=info['ai'])
+    if info.get('v2'):
+        comeback_tags(info['ranked'])
     info['upside'] = upside_of(info)
     return info
 
@@ -260,7 +273,7 @@ def format_race(info: dict) -> str:
 FOOTER_AI = ('🤖ばんえいは AI の勝率（AI%）・3着内率（複%）・期待値。AI は 2023〜の全レースの結果から、相手の強さ・秒差・斤量差で出した「力」と、'
              '水分をならした時計・騎手と厩舎の近況・前5走を見る。人気とオッズは入れていない。'
              '学習外の年（2024〜2026）で ◎の勝率 32%（前の版 26%・1番人気は 35%）。'
-             '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI8位以下。タグは表示だけ。'
+             '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI8位以下。🔄巻き返し候補＝前走6着以下なのに AI は3番手以内。タグは表示だけ。'
              '🎯上振れ狙い／⏸️見送り＝◎が1番人気でなければ狙い、1番人気なら見送り（投稿した時点のオッズで判定・印と勝率には使わない）。'
              '市場の方がまだ正確で、勝ち越せるとまでは言えない。')
 

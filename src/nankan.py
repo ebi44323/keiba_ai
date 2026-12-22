@@ -160,7 +160,7 @@ def parse_shutuba(html: str) -> dict:
 
 
 def parse_past(html: str) -> dict:
-    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ, 斤量, 着差), ...]}（新しい順・最大5走）。
+    """馬柱ページ（shutuba_past）→ {馬番: [(場, 着順, 日付, 1角の位置, 芝/ダ, 斤量, 着差, 頭数), ...]}（新しい順・最大5走）。
     着差は勝ち馬からの秒（Data07 のかっこ。勝った走は2着との差でマイナス）。
     父は parse_sires で別に取る。"""
     out = {}
@@ -186,12 +186,14 @@ def parse_past(html: str) -> dict:
             c5 = re.search(r'class="Data05">\s*(芝|ダ)', p)
             c3 = re.search(r'class="Data03">[^<]*?(\d{2}(?:\.\d)?)\s*</div>', p)
             c7 = re.search(r'class="Data07">.*?\(([-\d.]+)\)', p, re.S)
+            hd = re.search(r'class="Data03">\s*(\d+)頭', p)
             try:
                 mg = float(c7.group(1)) if c7 else None
             except ValueError:
                 mg = None
             runs.append((m.group(2), int(t) if t else None, dt, int(c1.group(1)) if c1 else None,
-                         c5.group(1) if c5 else None, float(c3.group(1)) if c3 else None, mg))
+                         c5.group(1) if c5 else None, float(c3.group(1)) if c3 else None, mg,
+                         int(hd.group(1)) if hd else None))
         out[um] = runs
     return out
 
@@ -245,9 +247,6 @@ MARE_NINKI = 5
 # 3着内 −2.3pt・前後半 −10/−6・5年すべてマイナス・10〜12R だけでも 71 vs 78。前走1着で今回1番人気は市場どおり（88 vs 89）。
 # 南関東は前走の好走を追いかけすぎる（前走2〜3着で4〜8番人気も −6。ただ10〜12R では薄まるので付けない）
 PREV_WIN_NINKI = (2, 8)
-# 南関で前走7着以下なのに今回2〜3番人気（2026-12-21・表示だけ）。3,949頭で 複回82（見込み78・見込み超99%）・前後半 +4/+3・
-# 5年すべてプラス・10〜12R は 86 vs 79。前走が他地区・JRA の馬は逆（75 vs 80）なので付けない。JRA は 88 vs 81（docs/more_2026-12-21.md）
-PREV_LOST_RANK = 7
 FUNA_OUT_COURSES = ('ダ1000', 'ダ1200')
 FUNA_OUT_REL = 0.75
 # 🏚️人気が先行する厩舎: 南関東の厩舎のうち、馬が単勝オッズほど3着に来ない下位20%（2026-12-21・表示だけ）。
@@ -379,7 +378,7 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
       南関東以外の重賞（152R）は ×1.3〜1.5（学習の切れ目を3通り変えても学習外で市場より当たる）。
     nankan=False（南関東以外の重賞）は 7歳以上 ×0.8 も掛ける。父の型は SIRE_OTHER が True のときだけ。
     転入・仕上がりのタグは南関東で確かめたものなので、南関東の開催で南関東に所属する馬だけ。
-    交流重賞のタグ（表示だけ）: 🔄前走芝（JRA所属で前走が芝）・🏠地方の1番人気（地方馬の中で一番売れている馬）。"""
+    交流重賞のタグ（表示だけ）: 🌿前走芝（JRA所属で前走が芝）・🏠地方の1番人気（地方馬の中で一番売れている馬）。"""
     hs = [h for h in horses if h.get('オッズ') and h['オッズ'] > 0 and not h.get('取消')]
     if not hs:
         return []
@@ -407,8 +406,6 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             h['tags'].append('🏚️人気が先行する厩舎')
         if h.get('浦和遠征'):
             h['tags'].append('🚌浦和へ遠征')
-        if nankan and 2 <= rank[id(h)] <= 3 and (h.get('前走南関着') or 0) >= PREV_LOST_RANK:
-            h['tags'].append('💪前走大敗でも人気')
         if nankan and mixed and str(h.get('性齢', '')).startswith('牝') and h.get('年齢', 0) >= 3 \
                 and rank[id(h)] <= MARE_NINKI:
             h['tags'].append('🚺牝馬の人気馬')
@@ -417,7 +414,7 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             f *= 1.0 if (nankan and jpn) else F_JRA
             h['tags'].append(f'🐴JRA{h["所属"]}')
             if jpn and h.get('前走芝'):
-                h['tags'].append('🔄前走芝')
+                h['tags'].append('🌿前走芝')
         if h is top_local:
             h['tags'].append('🏠地方の1番人気')
         if h.get('年齢', 0) >= 7:
@@ -453,6 +450,24 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             elif i >= 8 and rank[id(h)] <= 3:
                 h['tags'].insert(0, '⚠️AIが低い人気馬')
     return hs
+
+
+# AI の順位と組み合わせて測り直して決めた、出す範囲（2026-12-22・学習外3年・docs/tags_2026-12-22.md）
+TIDY_TOP3 = ('⚖️体重', '🔁叩き2戦目', '🏆前走勝ち', '🚺牝馬', '👴7歳以上', '🌱芝血統')   # AI 3番手以内では効かない
+TIDY_TOP5 = ('💤',)            # AI 5番手以内では効かない
+TIDY_ALL = ('🟫ダート血統',)    # 4割の馬に付くだけで差が小さい（AI は父の近況を見ている）
+
+
+def tidy_tags(ranked: list) -> None:
+    """南関東の v2 の AI のレースだけ（交流重賞は除く）: 🔄巻き返し候補 を足し、AI の上位では効かない注意を外す。表示だけ。
+    🔄 前走が南関で6着以下（後ろ半分）・AI 3番手以内: 4,888頭で 複回87（見込み79・見込み超100%・3年とも +8〜+9）・単回84（78）。
+    同じ負け方でも AI 4番手以下は見込みどおり。旧「💪前走大敗でも人気」は AI 4番手以下だと見込み以下なので、これに置き換えた。"""
+    from src.race_flags import comeback
+    for i, h in enumerate(ranked):
+        off = TIDY_ALL + (TIDY_TOP3 if i < 3 else ()) + (TIDY_TOP5 if i < 5 else ())
+        h['tags'] = [t for t in h['tags'] if not t.startswith(off)]
+        if i < 3 and comeback(h.get('前走南関着'), h.get('前走頭数')):
+            h['tags'].insert(0, '🔄巻き返し候補')
 
 
 def kochi_tags(h: dict, rank: int = None) -> list:
@@ -587,6 +602,7 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
         h['前走南関勝ち'] = bool(runs) and runs[0][0] in NANKAN_PLACES and runs[0][1] == 1
         h['前走南関着'] = runs[0][1] if runs and runs[0][0] in NANKAN_PLACES else None
+        h['前走頭数'] = runs[0][7] if runs and len(runs[0]) > 7 else None
         h['前走場'] = runs[0][0] if runs else None
         h['前走高知着'] = runs[0][1] if runs and runs[0][0] == '高知' else None
         h['前走間隔'] = (rdate - runs[0][2]).days if runs and rdate and runs[0][2] else None
@@ -633,6 +649,8 @@ def build_race(race_id: str, grade: str = '') -> dict:
         info['ai'] = bool(pr)
     info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'],
                            ai=info['ai'])
+    if info['nankan'] and info.get('v2') and not info.get('jpn'):
+        tidy_tags(info['ranked'])
     try:
         info['formation'], info['pace'] = formation(phtml, race_id, info)
     except Exception:
@@ -733,6 +751,7 @@ FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・�
              'AI は南関東4場の全レースの結果（2022-12〜）から、相手関係で出した「力」・馬場の速さを直した「時計」・騎手と厩舎と父の近況・レースの流れを見る。人気とオッズは入れていない。'
              '学習外の年（2024〜2026・9,632R）で ◎の勝率 39%（前の版 35%・1番人気は 43%）・3着内 71%（65%・74%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI9位以下。'
+             '🔄巻き返し候補＝前走が6着以下の大敗なのに AI は3番手以内（人気は見ていない）。'
              '市場（単勝オッズ）の方がまだ正確で、100%は超えない。タグは表示だけ。')
 
 
@@ -746,7 +765,7 @@ FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東�
 FOOTER_OTHER = ('南関東以外の重賞は 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8（父の型は掛けない。'
                 'docs/nar_grade_2026-12-21.md・docs/kouryu_2026-12-21.md）。')
 
-FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🔄前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
+FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🌿前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
               '🏠地方の1番人気＝地方馬で一番売れている馬。3着内 −5pt・複回53（8年中7年マイナス）。'
               '地方馬をまとめて買っても市場どおりで、穴は「地方が強い」より「中央の芝帰りが売れすぎ」から出る。'
               '🪶軽ハンデの人気馬＝牡に換算した斤量が一番重い馬より4kg以上軽く5倍以下。JRAのハンデ戦で3着内 +7〜9pt（前後半とも）・交流 +9（24頭）。'

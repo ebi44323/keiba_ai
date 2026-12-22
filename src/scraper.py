@@ -496,6 +496,9 @@ def fetch_past_races(race_id: str) -> dict:
             # '16頭 12番 11人 大野拓弥 55.0'
             if len(toks) >= 4 and not re.search(r'\d', toks[3]):
                 d['前走騎手'] = toks[3]
+            mh = re.fullmatch(r'(\d+)頭', toks[0]) if toks else None
+            if mh:
+                d['前走頭数'] = int(mh.group(1))   # 表示専用（🔄巻き返し候補）
             mn = re.fullmatch(r'(\d+)人', toks[2]) if len(toks) >= 3 else None
             if mn:
                 d['前走人気'] = int(mn.group(1))   # 表示専用（👎前走1番人気で負け）

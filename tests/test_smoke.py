@@ -466,7 +466,7 @@ def test_prev_flags():
         assert o2.loc[0, '前走フラグ'] == '展開負け|着順負け' and '0.8秒差' in o2.loc[0, '前走メモ'], o2
         assert o2.loc[1, '前走フラグ'] == '展開負け' and o2.loc[1, '前走メモ'] == '速い流れを先行して11着', o2
         assert o2.loc[2, '前走フラグ'] == '' and o2.loc[2, '前走メモ'] == '', o2
-        assert rf.tags_of('着順負け') == [('📏着順ほど負けてない', 'g')]
+        assert rf.tags_of('着順負け') == [('🌀見えない不利（着差は小さい）', 'g')]
         # 🔙位置取り負け は芝・前走から120日以内だけ
         d3 = pd.DataFrame({'馬ID': ['6', '6', '6'], '最新_日付': ['2026/08/02'] * 3, '芝/ダート': ['芝', 'ダート', '芝']})
         o3 = rf.attach_prev_flags(d3.iloc[:2], race_date='2026-11-29')
@@ -475,7 +475,7 @@ def test_prev_flags():
         assert out.loc[0, '前走フラグ'] == '展開負け強|被害', out
         assert out.loc[1, '前走フラグ'] == '', '前走がフラグの走より新しいなら付けない'
         assert out.loc[2, '前走フラグ'] == ''
-        assert [t[0] for t in rf.tags_of(out.loc[0, '前走フラグ'])] == ['🌀展開負け強', '🚧前走不利']
+        assert [t[0] for t in rf.tags_of(out.loc[0, '前走フラグ'])] == ['🌀見えない不利（展開・強）'], '不利は「前走:」の文章だけで見せる'
         assert len(out) == 3 and list(out.index) == list(df.index)
     finally:
         rf._PATH = old
@@ -502,7 +502,7 @@ def test_today_flags():
         assert out.loc[1, '前走フラグ'] == '', '残差の差 +0.008 は閾値未満'
         assert out.loc[2, '前走フラグ'] == '', '同じ騎手は乗り替わりではない'
         assert out.loc[3, '前走フラグ'] == '軽量', '前走騎手不明でも軽量は付く（平均56.25より2.25軽い）'
-        assert [t[0] for t in rf.tags_of('騎手強化|軽量')] == ['🏇騎手強化', '⚖️軽量注意']
+        assert [t[0] for t in rf.tags_of('騎手強化|軽量')] == ['🏇騎手に強み（乗り替わりで強化）', '⚖️軽量注意']
     finally:
         rf._JPATH = old
         rf._CACHE.clear()
@@ -537,7 +537,7 @@ def test_today_flags_area_jockey():
         assert out.loc[7, '前走フラグ'] == ''
         df2 = df.assign(競馬場='中山')
         assert rf.attach_today_flags(df2).loc[3, '前走フラグ'] == '', '中山の美浦馬は遠征ではない'
-        assert [t[0] for t in rf.tags_of('腕人気薄|西遠征')] == ['🏅腕で人気薄', '🚚関東馬の西遠征']
+        assert [t[0] for t in rf.tags_of('腕人気薄|西遠征')] == ['🏇騎手に強み（腕のわりに人気薄）', '🚚関東馬の西遠征']
     finally:
         rf._JPATH = old
         rf._CACHE.clear()
@@ -909,14 +909,14 @@ def test_nankan():
     p = {h['馬番']: h['目安勝率'] for h in hs}
     assert abs(p[2] / p[3] - 1.0 / 0.8) < 1e-9
     tg = {h['馬番']: h['tags'] for h in hs}
-    assert '🔄前走芝' in tg[2] and '🏠地方の1番人気' in tg[1] and '🏠地方の1番人気' not in tg[3]
+    assert '🌿前走芝' in tg[2] and '🏠地方の1番人気' in tg[1] and '🏠地方の1番人気' not in tg[3]
     hs = score(ji['horses'], nankan=False, jpn=True)
     p = {h['馬番']: h['目安勝率'] for h in hs}
     assert abs(p[2] / p[3] - 1.3 / 0.8) < 1e-9
 
 
 def test_nankan_past_surface():
-    """馬柱の前走に芝/ダを持たせる（交流重賞の 🔄前走芝 用）。"""
+    """馬柱の前走に芝/ダを持たせる（交流重賞の 🌿前走芝 用）。"""
     from src.nankan import parse_past
     cell = ('<td class="Past"><div class="Data01"><span>2026.11.30&nbsp;東京</span> <span class="Num">7</span></div>'
             '<div class="Data05">芝1600 1:33.5<strong>良</strong></div>'
@@ -1177,22 +1177,49 @@ def test_nankan_prev_win():
     assert sorted(n for n in r if '🏆前走勝ち（1番人気でない）' in r[n]['tags']) == [2]
 
 
-def test_prev_lost_popular():
-    """💪前走大敗でも人気: 前走7着以下・今回2〜3番人気。"""
+def test_comeback_tag():
+    """🔄巻き返し候補: 前走6着以下（後ろ半分）× AI 3番手以内。JRA は新AIの平地だけ・人気は見ない。AI 上位では効かない注意を外す。"""
     import pandas as pd
-    from src.race_flags import attach_today_flags
-    df = pd.DataFrame({'最新_着順': [9, 7, 12, 6, 10, 2], '単勝オッズ': [2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 'オッズ取得': [True] * 6})
-    f = ['前走負け人気' in str(x) for x in attach_today_flags(df)['前走フラグ']]
-    assert f == [False, True, True, False, False, False]
+    import src.race_flags as rf
+    assert [rf.comeback(*a) for a in ((6, 12), (6, 13), (7, None), (5, 6), (None, 10), (float('nan'), 10))] == [True, False, True, False, False, False]
+    df = pd.DataFrame({'最新_着順': [9, 6, 2, 12, 8], '前走頭数': [16, 16, 16, 16, 9], '芝/ダート': ['芝'] * 5, 'AIの版': ['新'] * 5,
+                       '前走人気': [1, 1, 1, 1, 1], '単勝オッズ': [3.0, 50.0, 2.0, 4.0, 5.0], 'オッズ取得': [True] * 5})
+    f = rf.attach_today_flags(df)['前走フラグ'].tolist()
+    assert ['巻き返し' in x for x in f] == [True, False, False, False, False], f
+    assert '前走1人気負け' not in f[0] and '前走1人気負け' in f[3], f
+    for bad in (df.assign(AIの版='旧'), df.assign(**{'芝/ダート': '障害'}), df.drop(columns='AIの版')):
+        assert not any('巻き返し' in x for x in rf.attach_today_flags(bad)['前走フラグ'])
+    assert '巻き返し' in rf.attach_today_flags(df.drop(columns=['単勝オッズ', 'オッズ取得']))['前走フラグ'].iloc[0], 'オッズが無くても付く'
 
 
-def test_nankan_prev_lost_popular():
-    """💪前走大敗でも人気（南関東）: 前走南関7着以下・今回2〜3番人気。"""
-    from src.nankan import score
-    pr = [9, 8, 3, 10, None, 12]
-    hs = [{'馬番': i + 1, 'オッズ': 2.0 + i, '性齢': '牡4', '年齢': 4, '所属': '大井', '前走南関着': pr[i]} for i in range(6)]
-    r = {h['馬番']: h for h in score(hs, nankan=True)}
-    assert sorted(n for n in r if '💪前走大敗でも人気' in r[n]['tags']) == [2]
+def test_tag_groups():
+    """タグのまとめ方: 似たものは1つに・買い材料が先・表の漏れが無い。"""
+    import src.race_flags as rf
+    t = rf.tags_of('軽量|展開負け|着順負け|騎手強化|巻き返し|乗替苦手厩舎|ダ苦手厩舎|被害')
+    assert [x[0] for x in t] == ['🔄巻き返し候補', '🌀見えない不利（展開・着差は小さい）', '🏇騎手に強み（乗り替わりで強化）',
+                                 '⚖️軽量注意', '🏚️厩舎の苦手条件（乗り替わり・ダート）'], t
+    grouped = [f for g in rf.GROUPS for f in g[2]]
+    assert len(grouped) == len(set(grouped)) and set(grouped) <= set(rf.TAGS)
+    assert all(rf.TAGS[f][1] == c for _, c, m in rf.GROUPS for f in m), '色がまとめ先とそろっている'
+    assert set(rf.MEMO_ONLY) | set(rf.NO_TOP) <= set(rf.TAGS) and rf.tags_of('') == []
+
+
+def test_nankan_tidy_tags():
+    """南関東・ばんえい: 🔄巻き返し候補を足し、AI 上位では効かない注意を外す。馬柱から前走の頭数を読む。"""
+    from src.nankan import tidy_tags, parse_past
+    from src.banei import comeback_tags
+    mk = lambda i, c, n, tg: {'馬番': i, '前走南関着': c, '前走頭数': n, '前走着': c, 'tags': list(tg)}
+    hs = [mk(1, 8, 12, ['⚖️体重+8kg', '🟫ダート血統', '🚌浦和へ遠征']), mk(2, 6, 14, ['🏆前走勝ち（1番人気でない）']), mk(3, None, None, []),
+          mk(4, 9, 12, ['⚖️体重+8kg', '💤前走5.0秒負け']), mk(5, 1, 12, []), mk(6, 9, 12, ['💤前走5.0秒負け', '🟫ダート血統'])]
+    tidy_tags(hs)
+    assert [h['tags'] for h in hs] == [['🔄巻き返し候補', '🚌浦和へ遠征'], [], [], ['⚖️体重+8kg'], [], ['💤前走5.0秒負け']], hs
+    b = [mk(1, 7, None, []), mk(2, 5, None, []), mk(3, 9, None, ['👎x']), mk(4, 9, None, [])]
+    comeback_tags(b)
+    assert [h['tags'] for h in b] == [['🔄巻き返し候補'], [], ['🔄巻き返し候補', '👎x'], []]
+    p = ('<td class="Past"><div class="Data01"><span>2026.12.01&nbsp;大井</span> <span class="Num">9</span></div>'
+         '<div class="Data03">14頭 3番 5人 誰か 56.0</div></td>')
+    r = parse_past('<tr class="HorseList"><td class="Waku">1</td>' + p + '</tr>')[1][0]
+    assert r[1] == 9 and r[5] == 56.0 and r[7] == 14, r
 
 
 def test_kochi_final():

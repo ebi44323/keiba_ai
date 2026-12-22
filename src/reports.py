@@ -165,6 +165,7 @@ main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .gcard b{color:var(--ink)}
 .gbet{font-size:11px;color:var(--muted);font-weight:700;margin-top:2px}
 .empty{text-align:center;color:var(--muted);padding:34px 12px;font-size:14px}
+.tg{max-width:680px;margin:14px auto 0;padding:0 14px;font-size:12px;color:var(--ink)}.tg summary{cursor:pointer;font-weight:700;padding:8px 0}.tg h4{margin:8px 0 4px;font-size:12px}.tg p{margin:0 0 5px;line-height:1.5}.tg b{margin-right:4px}
 footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font-size:11px;line-height:1.5}
 @media (min-width:760px){ main{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start} }
 </style>
@@ -265,6 +266,7 @@ __SPORTS_CSS__
   <div class="empty std" id="empty" style="display:none">該当するレースがありません</div>
   __WIN5__
 </div>
+__TAGS__
 <footer>
   勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。数値は参考情報で的中を保証しません。<br>
   折れ線と「直近」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別の物差しなので、今日と同じ馬場の走りだけを出しています。<br>
@@ -512,6 +514,16 @@ def _race_reason(topics: list) -> str:
     return ''
 
 
+def _tag_guide() -> str:
+    """朝刊の「タグの見方」（中身は src/race_flags.py: GUIDE）。"""
+    try:
+        from src.race_flags import GUIDE
+    except Exception:
+        return ''
+    body = ''.join(f'<h4>{ttl}</h4>' + ''.join(f'<p><b>{a}</b>{b}</p>' for a, b in rows) for _, ttl, rows in GUIDE)
+    return f'<details class="tg"><summary>📖 タグの見方</summary>{body}<p>タグは取捨選択の目安で、勝率と◎には使っていません。</p></details>'
+
+
 def _prev_tags(flag_str):
     try:
         from src.race_flags import tags_of
@@ -746,7 +758,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 .replace('__FRONT__', json.dumps(front, ensure_ascii=False))
                 .replace('__SPECIAL__', json.dumps(special, ensure_ascii=False))
                 .replace('__FORMATION_ASSETS__', _FM_ASSETS)
-                .replace('__WIN5__', _win5_section(win5))
+                .replace('__WIN5__', _win5_section(win5)).replace('__TAGS__', _tag_guide())
                 .replace('__DATA__', json.dumps(races_data, ensure_ascii=False))
                 .replace('__DATE__', str(date_str)))
         return html.encode('utf-8')
