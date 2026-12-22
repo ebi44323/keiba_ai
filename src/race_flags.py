@@ -516,6 +516,8 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)
         if new_ai and i < TOP_AI:   # AI が3番手以内にした馬では効かない注意は出さない
             df.at[idx, '前走フラグ'] = '|'.join(f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f not in NO_TOP)
+        if new_ai and i >= 5:       # 差が小さく数が多い厩舎のタグは、印の付く上位5頭だけ
+            df.at[idx, '前走フラグ'] = '|'.join(f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f not in TOP5_ONLY)
     return df
 
 
@@ -534,6 +536,9 @@ MEMO_ONLY = ('被害', '出遅れ', 'ゲート', '疾病')
 TOP_AI = 3
 # AI 3番手以内の馬では効かない注意（学習外3年: 軽量 83 vs 83・前走1番人気で負け 80 vs 82・楽逃げ 82 vs 84）
 NO_TOP = ('軽量', '前走1人気負け', '楽逃げ好走')
+
+# AI 上位5頭だけに出す（厩舎は過去の年だけで選び直した 2024〜2026: 苦手3つは 65 vs 70 と差が小さく、8割は印の無い馬に付いていた）
+TOP5_ONLY = ('乗替苦手厩舎', 'ダ苦手厩舎', '古馬苦手厩舎', '2歳得意厩舎')
 
 
 def comeback(rank, heads=None) -> bool:

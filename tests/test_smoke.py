@@ -1201,6 +1201,7 @@ def test_tag_groups():
     grouped = [f for g in rf.GROUPS for f in g[2]]
     assert len(grouped) == len(set(grouped)) and set(grouped) <= set(rf.TAGS)
     assert all(rf.TAGS[f][1] == c for _, c, m in rf.GROUPS for f in m), '色がまとめ先とそろっている'
+    assert set(rf.TOP5_ONLY) <= set(rf.TAGS)
     assert set(rf.MEMO_ONLY) | set(rf.NO_TOP) <= set(rf.TAGS) and rf.tags_of('') == []
 
 
