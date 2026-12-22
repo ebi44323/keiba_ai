@@ -1626,7 +1626,7 @@ def test_debut_pedigree():
     e = pd.DataFrame({'母': ['甲', '乙'], '馬ID': ['me', 'x']})
     x = pd.DataFrame({'sf': [0, 0], 'cn': [0., float('nan')]})
     q = J.debut_shift(e.assign(短評=['態勢万全', '動き平凡']), x, st, '2026-01-01')
-    assert q['d_sib'][0] > 0 == q['d_sib'][1] and q['d_com'][0] > .4 > 0 > q['d_com'][1] and J.debut_comments()['好気配'] > .1
+    assert abs(q['d_sib'][0] - J.SIB_C * .1) < 1e-9 and abs(q['d_sib'][1] - J.SIB_C * .16) < 1e-9 and q['d_com'][0] > .4 > 0 > q['d_com'][1] and J.debut_comments()['好気配'] > .1
     assert J.debut_shift(e, x.assign(cn=[0, 1]), st, '2026-01-01') is None and J.debut_shift(e, x.assign(sf=2), st, '2026-01-01') is None
     assert J.debut_shift(e, x, {}, '2026-01-01') is None and J.debut_shift(e.drop(columns='母'), x, st, '2026-01-01') is None
 
