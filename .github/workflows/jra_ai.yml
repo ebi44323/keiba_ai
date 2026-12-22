@@ -1,0 +1,34 @@
+name: JRA AI（学習・表の作り直し）
+
+# 予想の本体（src/jra_ai.py）の表 jra_ai_state.pkl とモデル jra_ai_model.pkl を作って HF Hub に置く。
+# 表は weekly_update.yml が毎週作り直す。モデルの学習し直しはここから手動で回す。
+on:
+  workflow_dispatch:
+    inputs:
+      train:
+        description: 'モデルも学習し直す（false なら表だけ）'
+        default: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 依存
+        run: |
+          pip install --quiet \
+            lightgbm==4.6.0 scikit-learn==1.8.0 pandas==2.3.3 numpy==2.4.2 \
+            requests==2.32.5 beautifulsoup4==4.14.3 \
+            pytz==2026.1 huggingface_hub==1.7.2 joblib==1.5.3 streamlit==1.60.0
+      - name: 学習して HF Hub に置く
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: |
+          if [ "${{ github.event.inputs.train }}" = "false" ]; then python build_jra_ai.py; else python build_jra_ai.py --train; fi

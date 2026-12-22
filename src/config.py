@@ -198,6 +198,14 @@ LABEL_KACHI_P1 = 0.25
 LABEL_TEKKAN_RATIO = 2.0
 LABEL_KAIHI_P1 = 0.13
 
+# 新AI（src/jra_ai.py・2026-12-22〜）の勝率の尺度でのラベル。学習外 9,875R（2024〜2026）の◎:
+#   💎鉄板 p1≥0.35 かつ p1/p2≥2.0 : 2,260R 勝率45% 3着内77% 複回 91/90%（前半/後半）
+#   🔥勝負 p1≥0.35                :   958R 勝率36% 3着内73% 複回 90/87%
+#   🟡通常                         : 5,431R 勝率26% 3着内58% 複回 85/85%
+#   ⚠️回避 p1<0.20 か未出走混在    : 1,226R 勝率19% 3着内42% 複回 79/81%
+LABEL_NEW_KACHI_P1 = 0.35
+LABEL_NEW_KAIHI_P1 = 0.20
+
 
 def sm_power_win(softmax_probs, t=None):
     """補正前の勝率: softmax^(POST_TEMPERATURE/t) を合計1に（順位は不変）。事後温度を掛けると softmax^(1/t)。"""
@@ -209,12 +217,16 @@ def sm_power_win(softmax_probs, t=None):
     return q / q.sum()
 
 
-def race_label(p1, p2, top_ev=0.0, unraced=False):
+def race_label(p1, p2, top_ev=0.0, unraced=False, new_ai=False):
     """(ラベル, 鉄板, 勝負, 回避の混戦) を返す。p1/p2 は補正前の勝率の ◎ と2番手。
 
     inference.py と calibration_report.py の共通の規則。WIN_SM_TEMPERATURE が None なら旧規則。"""
     p1 = float(p1); p2 = float(p2)
-    if WIN_SM_TEMPERATURE:
+    if new_ai:
+        kachi = p1 >= LABEL_NEW_KACHI_P1
+        tekkan = kachi and p1 >= LABEL_TEKKAN_RATIO * max(p2, 1e-9)
+        haran = p1 < LABEL_NEW_KAIHI_P1
+    elif WIN_SM_TEMPERATURE:
         tekkan = p1 >= LABEL_KACHI_P1 and p1 >= LABEL_TEKKAN_RATIO * max(p2, 1e-9)
         kachi = p1 >= LABEL_KACHI_P1
         haran = p1 < LABEL_KAIHI_P1

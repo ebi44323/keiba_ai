@@ -229,12 +229,7 @@ def _race_decision(g: pd.DataFrame, pcol: str, unraced: bool = False) -> dict:
     p = g[pcol].to_numpy(dtype=float)
     odds = pd.to_numeric(g["単勝オッズ"], errors="coerce").to_numpy(dtype=float)
     n = len(g)
-    floor = max(0.25, 1.4 / max(n, 1), MIN_WIN_PROB)
-    promo = p * np.minimum(odds, EV_ODDS_CAP)
-    ok = (promo >= EV_THRESHOLD) & (p >= floor) & ~np.isnan(odds)
-    top = 0
-    if ok.any():
-        top = int(np.argmax(np.where(ok, promo, -np.inf)))
+    top = 0      # 2026-12-22: 期待値による◎の入れ替えは廃止（inference.py と同じ）
     order = [top] + [i for i in range(n) if i != top]
     p1 = p[top]
     p2 = p[order[1]] if n >= 2 else 0.0
@@ -243,8 +238,9 @@ def _race_decision(g: pd.DataFrame, pcol: str, unraced: bool = False) -> dict:
     top_ev = min(float(ev[top]), 50.0)
     # 規則は inference.py と共通の src/config.py: race_label()（2026-12-19）
     from src.config import race_label
-    label, tekkan, kachi, haran = race_label(p1, p2, top_ev, unraced)
-    _, _, kachi_prob, _ = race_label(p1, p2, 0.0, unraced)
+    new_ai = 'AIの版' in g.columns and str(g['AIの版'].iloc[0]) == '新'
+    label, tekkan, kachi, haran = race_label(p1, p2, top_ev, unraced, new_ai=new_ai)
+    _, _, kachi_prob, _ = race_label(p1, p2, 0.0, unraced, new_ai=new_ai)
     # 超狙い馬（上位5頭×EV>=1.5）/ 穴馬（6位以下×EV>=1.5）: res_df の並び＝order
     ranks = np.empty(n, dtype=int)
     ranks[order] = np.arange(n)

@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-21ae`
+- 現在: `v2026-12-22a`
 
 ---
 
@@ -32,6 +32,7 @@ fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる�
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
+build_jra_ai.py            JRA の予想AI（src/jra_ai.py）の表（毎週 weekly_update.yml）とモデル（--train・手動は jra_ai.yml）を HF Hub に置く
 build_race_flags.py        （jra_si.csv＝交流重賞AI用の中央馬の直近6走のスピード指数も作る）展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
 
 src/
@@ -47,6 +48,8 @@ src/
   reports.py               PDF/テキストレポート生成
   utils.py                 resolve_name/classify_race_class（定数はconfig.pyから再エクスポート）
   odds_log.py              朝刊・直前予想の時点の単勝オッズを HF Hub odds_snap/ に記録（予想には影響しない）
+  jra_ai.py                ★JRA の予想の本体（v2026-12-22a〜・平地 LightGBM／障害 条件付きロジット・オッズ不使用）。読めないときは旧AI（core_model）
+  paper.py                 朝刊の読み物（一面・因縁の対決・記者2人・G1特別号。表示専用）
   race_flags.py            race_flags.csv から出走馬に '前走フラグ' '前走メモ' を付ける（朝刊のタグ表示専用・勝率/◎には不使用）
   grade_notes.py           朝刊の重賞ガイド（G1〜G3 のカードだけ・展開/上位5頭/過去の回/見どころ。表示専用）
   nankan.py                南関東 10〜12R の出馬表・単勝オッズ（nar.netkeiba.com）。南関東は AI（nankan_ai.py）、ほかは単勝からの目安勝率
@@ -375,7 +378,22 @@ git push origin main
 
 ---
 
-## 現在の状況（2026-12-20 時点）★最新
+## 現在の状況（2026-12-22 時点）★最新
+
+### ★JRA の予想AIを作り直した（v2026-12-22a・`docs/jra_ai_2026-12-22.md`）
+- 予想の本体は **`src/jra_ai.py`**。相手と着差で更新する馬の力・場の速さをならした時計・馬の力を差し引いた騎手/厩舎の腕・1着を直接当てる学習。**オッズは一切使わない**。
+  学習外 9,875R: ◎勝率 28.3→**30.6%**・複回 84.0→**85.9**・logloss 2.110→2.027（市場 1.909・1番人気 33.9%）。市場にはまだ負けていて100%も超えない。
+- 上の「モデル構成」「特徴量」「AUC」「Optuna」「アンサンブル重み」の章は**旧AI（読めないときの代わり）**の説明。👁うちの目は今も旧AIの特徴量を使う。
+- 表 `jra_ai_state.pkl`（毎週）とモデル `jra_ai_model.pkl`（手動 `jra_ai.yml`）は HF Hub。`VERSION`・`FEATS` が合わないと旧AIに戻るので、特徴量を変えたら**必ず両方**作り直す。
+  `res_df` の `AIの版` が「新/旧」。`ai_race_history.csv` にも `AIの版`・`力` を記録。
+- **期待値で◎を入れ替える「EV優先」は廃止**（`ev_first` などの引数は形だけ残っている）。
+- ラベルの基準: 新AIは 勝負 p1≥0.35（鉄板は2番手の2倍以上）・回避 p1<0.20（`src/config.py: LABEL_NEW_*`）。
+- クラスの読み違いを修正: 2022〜2025 の特別競走 約3,100R がオープン扱い、予想側でも特別競走と重賞が全部オープン扱いだった。重賞の格はレース名横のアイコンからしか取れない（`grade_from_icons`）。
+- 障害は15項目の専用モデル。旧AIとの差は小さい（363R ◎勝率 29.5 vs 28.9）。
+- 朝刊: 一面・因縁の対決・力の折れ線・記者2人・G1特別号を追加（`src/paper.py`）。夕刊は保留（ユーザー判断）。
+- 診断（calibration_report）は 2026-12-26 以降だけを見る。
+
+## 現在の状況（2026-12-20 時点）
 
 ### ★物差しを変えた: 払戻を全部使う（2026-12-21・`docs/remeasure_2026-12-21.md`）
 - 「上位5本を除いた回収」は**やめた**。大きい払戻を取れることも型の力で、しかも除いていたのは実際の払戻だけ（見込み側は除いていない）。

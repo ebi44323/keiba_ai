@@ -1,4 +1,5 @@
 import re
+import unicodedata
 import pandas as pd
 import logging
 
@@ -12,14 +13,18 @@ from src.config import (
 
 
 def classify_race_class(race_name: str) -> int:
-    """レース名からクラスコードを返す（G1=9 〜 新馬=0）"""
-    t = str(race_name)
-    if 'G1' in t or 'GⅠ' in t or 'ＧＩ' in t: return 9
-    if 'G2' in t or 'GⅡ' in t or 'ＧⅡ' in t: return 8
-    if 'G3' in t or 'GⅢ' in t or 'ＧⅢ' in t: return 7
-    if 'リステッド' in t or 'Listed' in t:        return 6
-    if '新馬' in t:                               return 0
-    if '未勝利' in t:                             return 1
+    """レース名（＋条件の文字列）からクラスコードを返す（G1=9 / G2=8 / G3=7 / L=6 / OP=5 / 3勝=4 … 新馬=0）
+
+    2026-12-22: 全角の「２勝クラス」（出馬表の表記）・「(L)」・ローマ数字を読むようにした。
+    それまで出馬表の特別競走は 1〜3勝クラスも重賞も全部 5（オープン）になっていた。
+    """
+    t = unicodedata.normalize('NFKC', str(race_name))
+    m = re.search(r'(?:G|Jpn)\s*(III|II|I|1|2|3)(?![A-Za-z0-9])', t)
+    if m:
+        return {'I': 9, '1': 9, 'II': 8, '2': 8, 'III': 7, '3': 7}[m.group(1)]
+    if 'リステッド' in t or 'Listed' in t or '(L)' in t: return 6
+    if '新馬' in t:                              return 0
+    if '未勝利' in t:                            return 1
     if '1勝' in t or '500万' in t:               return 2
     if '2勝' in t or '1000万' in t:              return 3
     if '3勝' in t or '1600万' in t:              return 4

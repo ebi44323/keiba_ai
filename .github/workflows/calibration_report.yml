@@ -24,8 +24,8 @@ on:
         description: '直近何日分を対象にするか（0=全期間）'
         default: '120'
       since:
-        description: 'この日付以降だけを対象にする YYYY-MM-DD（既定: 2026-10-10 の入力変更後）'
-        default: '2026-10-10'
+        description: 'この日付以降だけを対象にする YYYY-MM-DD（既定: 2026-12-26 の新AI後）'
+        default: '2026-12-26'
       discord:
         description: 'Discordにも投稿する (yes/no)'
         default: 'yes'
@@ -64,7 +64,7 @@ jobs:
           DISCORD_REVIEW_WEBHOOK_URL: ${{ secrets.DISCORD_REVIEW_WEBHOOK_URL }}
         run: |
           DAYS="${{ github.event.inputs.days || '120' }}"
-          SINCE="${{ github.event.inputs.since || '2026-12-20' }}"  # 2026-12-20〜 勝率の付け方を変更（それ以前と尺度が違う）
+          SINCE="${{ github.event.inputs.since || '2026-12-26' }}"  # 2026-12-26〜 新AI（それ以前と尺度が違う）
           ARGS="--days $DAYS --since $SINCE --save-csv calibration_data.csv"
           SIM_T="${{ github.event.inputs.sim_t }}"
           if [ -n "$SIM_T" ]; then

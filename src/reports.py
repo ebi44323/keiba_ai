@@ -116,7 +116,7 @@ main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .chead:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--calm)}
 .card[data-conf="勝負"] .chead:before{background:var(--fire)}
 .card[data-conf="回避"] .chead:before{background:var(--warn)}
-.venue{font-weight:800;font-size:16px;letter-spacing:.01em}
+.venue{white-space:nowrap;font-weight:800;font-size:16px;letter-spacing:.01em}
 .rno{font-weight:800;font-size:16px;color:var(--accent)}
 .meta{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12.5px;font-weight:600}
 .meta .dot{width:3px;height:3px;border-radius:50%;background:var(--muted);opacity:.5}
@@ -188,6 +188,42 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .gxh{border-left:3px solid var(--line);padding:2px 0 2px 7px;margin:4px 0}
 .gxhn{font-size:12.5px;font-weight:800}
 .gxn{font-size:9.5px;color:var(--muted);margin-top:6px;line-height:1.4}
+.summary{padding:14px}
+.fp-k{font-size:13px;font-weight:800;color:var(--accent);margin:16px 0 6px;display:flex;align-items:baseline;gap:8px}
+.fp-k:first-child{margin-top:0}
+.fp-rc{font-size:13px;color:var(--muted);font-weight:700}
+.fp-nm{font-size:30px;font-weight:900;line-height:1.2;margin:2px 0 6px;overflow-wrap:anywhere}
+.fp-l{font-size:14px;line-height:1.65}
+.fp-ps{display:flex;gap:22px;margin-top:8px}.fp-ps b{font-size:28px;font-weight:900}.fp-ps small{color:var(--muted);margin-left:6px;font-size:12px}
+.fp-box{font-size:14px;line-height:1.6}
+.fp-vs{display:flex;align-items:center;gap:6px;font-size:12px;margin-top:4px}.fp-vs span{width:30px;color:var(--muted);flex:0 0 auto}.fp-vs i{height:12px;background:var(--accent);border-radius:0 4px 4px 0;max-width:calc(100% - 80px)}.fp-vs.m i{background:var(--muted)}
+.fp-n{font-size:12px;color:var(--muted);line-height:1.55;margin:6px 0 0}
+.fp-firm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.fp-firm div{min-width:0;font-size:13px}.fp-firm small,.fp-firm b,.fp-firm span{display:block}
+.fp-firm small{color:var(--muted);font-size:11.5px}.fp-firm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fp-firm span{font-size:20px;font-weight:900}
+.fp-toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px}
+.fp-v{min-width:0}.fp-vn{font-weight:800;font-size:13px;margin-bottom:3px}
+.fp-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 3px;width:100%;align-items:center;text-align:left;border:0;border-left:3px solid transparent;background:none;color:var(--ink);font:inherit;font-size:11.5px;padding:6px 2px 6px 4px;cursor:pointer;border-bottom:1px solid var(--line2)}
+.fp-r span{color:var(--muted)}.fp-r b{grid-column:1/-1;letter-spacing:-.03em;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fp-r i{font-style:normal;color:var(--muted)}
+.fp-r.勝負{border-left-color:var(--fire)}.fp-r.回避{border-left-color:var(--warn)}
+.card{scroll-margin-top:118px}
+.fukline{display:flex;flex-wrap:wrap;align-items:center;gap:1px 10px}.spk{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.spk polyline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.spk circle{fill:var(--accent)}
+.riv{font-size:12.5px;line-height:1.5}.rivh{font-weight:800;color:var(--accent);margin-bottom:2px}
+.rivl{padding:4px 0;border-top:1px solid var(--line2)}.rivl b,.rivl span{display:block}.rivl span{color:var(--muted);font-size:11.5px}
+.wr2{display:grid;gap:8px}.wr2>div{border-radius:9px;padding:9px 11px;font-size:13px;line-height:1.6;background:var(--calm-bg)}.wr2 .w2{background:var(--warn-bg)}
+.wr2 small{color:var(--muted);margin-left:8px;font-size:11.5px}.wr2 p{margin:3px 0 0}
+.sp{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-top:12px}
+.sp-h small{color:var(--accent);font-weight:800;font-size:13px}.sp-h h2{font-size:26px;margin:2px 0 4px;line-height:1.25;font-weight:900}
+.sp h3{font-size:15px;margin:16px 0 4px}.sp .riv,.sp .wr2{margin-top:16px}
+.sp-ax,.sp-r{display:grid;grid-template-columns:minmax(0,122px) minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:12px}
+.sp-ax div{position:relative;height:18px}.sp-ax i{position:absolute;transform:translateX(-50%);font-style:normal;color:var(--muted);font-size:11px}.sp-ax>span,.sp-r>span:last-child{text-align:right;color:var(--muted)}
+.sp-r>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}.sp-r em{font-style:normal;display:inline-block;width:15px;color:var(--accent)}
+.sp-p{position:relative;height:28px;border-bottom:1px solid var(--line2)}.sp-p u{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.sp-d{position:absolute;top:2px;width:24px;height:24px;margin-left:-12px;border:0;background:none;padding:0;cursor:pointer}
+.sp-d:before{content:"";position:absolute;left:8px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.5}
+.sp-p b{position:absolute;top:8px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--card);pointer-events:none}
+.sp-tip{font-size:12.5px;min-height:20px;margin-top:6px;color:var(--ink)}
+.sp-s{padding:6px 0;border-top:1px solid var(--line2);font-size:13px;line-height:1.55}.sp-s b,.sp-s span{display:block}.sp-s span{color:var(--muted)}
 </style>
 __FORMATION_ASSETS__
 <div class="wrap">
@@ -215,17 +251,22 @@ __FORMATION_ASSETS__
     </div>
   </header>
   <section id="summary" class="summary"></section>
+  <section id="special"></section>
   <main id="main"></main>
   <div class="empty" id="empty" style="display:none">該当するレースがありません</div>
   __WIN5__
 </div>
 <footer>
-  複勝率＝キャリブレーション済み（勝率＜複勝率を保証）。AI勝率バーは頭内相対。数値は参考情報で的中を保証しません。<br>
+  勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。数値は参考情報で的中を保証しません。<br>
+  折れ線と「前走」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別々に測っています。<br>
+  伊藤ホンメと風穴あけるズは架空の記者で、コメントはAIの数字から自動で組み立てています。<br>
   👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
   keiba-ebye — オフライン表示OK / スマホ最適
 </footer>
 <script>
 const R = __DATA__;
+const FRONT = __FRONT__;
+const SPECIAL = __SPECIAL__;
 const CONF_ORDER={"勝負":0,"通常":1,"回避":2};
 const fmtPct=x=>(x||0).toFixed(1)+"%";
 let sort="venue", filter="all";
@@ -244,17 +285,63 @@ function buildVenueChips(){
     row.insertBefore(b,cnt);
   });
 }
+function goRace(k){
+  filter="all"; document.querySelectorAll("#filterRow .chip").forEach(function(c){c.setAttribute("aria-pressed",c.dataset.filter==="all"?"true":"false");});
+  build(); const e=document.getElementById("rc-"+k); if(e) e.scrollIntoView({behavior:"smooth",block:"start"});
+}
 function buildSummary(){
-  const el=document.getElementById("summary");
-  const picks=[];
-  R.forEach(rc=>rc.horses.forEach(h=>picks.push({rc:rc,mk:h.mk,nm:h.nm,ev:h.ev||0})));
-  picks.sort((a,b)=>b.ev-a.ev);
-  const top=picks.slice(0,5);
+  const el=document.getElementById("summary"), f=FRONT||{};
   const nFire=R.filter(r=>r.conf==="勝負").length, nAvoid=R.filter(r=>r.conf==="回避").length;
-  el.innerHTML='<h2>🎯 本日のベスト <span class="s-counts">🔥勝負 '+nFire+' ・ ⚠️回避 '+nAvoid+' ・ 全'+R.length+'R</span></h2>'
-    +'<div class="s-list">'+top.map(function(p){return '<div class="s-item"><span class="s-mk">'+(p.mk||'‥')+'</span>'
-      +'<span class="s-rc">'+p.rc.v+p.rc.r+'R</span><span class="s-nm">'+p.nm+'</span>'
-      +'<span class="s-ev num">EV '+p.ev.toFixed(2)+'</span></div>';}).join('')+'</div>';
+  let h='';
+  if(f.hero){const a=f.hero;
+    h+='<div class="fp-k">今日の主役</div><div class="fp-hero"><div class="fp-rc">'+a.rc+' '+a.title+(a.t?(' '+a.t):'')+'</div>'
+      +'<div class="fp-nm">'+a.nm+'</div><div class="fp-l">'+a.no+'番'+(a.j?(' '+a.j):'')+'。'+a.l.join('。')+(a.l.length?'。':'')+a.b+'</div>'
+      +'<div class="fp-ps"><span><b class="num">'+a.p.toFixed(0)+'</b>%<small>勝つ</small></span><span><b class="num">'+a.pl.toFixed(0)+'</b>%<small>3着以内</small></span></div></div>';}
+  if(f.split){const s=f.split;
+    h+='<div class="fp-k">AIと世間がいちばん割れた馬</div><div class="fp-box"><b>'+s.rc+' '+s.nm+'</b>（'+s.nk+'番人気 '+s.o+'倍）'
+      +'<div class="fp-vs"><span>AI</span><i style="width:'+Math.min(100,s.ai*1.8)+'%"></i><b class="num">'+s.ai+'%</b></div>'
+      +'<div class="fp-vs m"><span>世間</span><i style="width:'+Math.min(100,s.mk*1.8)+'%"></i><b class="num">'+s.mk+'%</b></div>'
+      +'<div class="fp-n">世間の1番人気は'+s.fv+'（'+s.fm+'%）で、AIは'+s.fr+'番手・'+s.fa+'%。今日◎が1番人気でないレースは'+s.all+'Rのうち'+s.n+'R。'
+      +'過去3年、割れたときに勝ったのは◎が19%・1番人気が28%で、当たるのは世間のほうが多い。</div></div>';}
+  if(f.firm&&f.firm.length) h+='<div class="fp-k">自信の◎</div><div class="fp-firm">'+f.firm.map(function(x){return '<div><small>'+x.rc+'</small><b>'+x.nm+'</b><span class="num">'+x.p+'%</span></div>';}).join('')+'</div>';
+  const vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);});
+  h+='<div class="fp-k">全レースの◎ <span class="s-counts">🔥勝負 '+nFire+'・⚠️回避 '+nAvoid+'・全'+R.length+'R</span></div><div class="fp-toc">'
+    +vs.map(function(v){return '<div class="fp-v"><div class="fp-vn">'+v+'</div>'+R.filter(r=>r.v===v).sort((a,b)=>a.r-b.r).map(function(r){
+      const t=r.horses[0]||{}; return '<button type="button" class="fp-r '+r.conf+'" data-k="'+r.k+'"><span class="num">'+r.r+'R '+(t.no||'')+'番</span><i class="num">'+Math.round(t.w||0)+'%</i><b>'+(t.nm||'')+'</b></button>';}).join('')+'</div>';}).join('')+'</div>'
+    +'<div class="fp-n">数字は◎の勝率。赤い線は🔥勝負、黄色い線は⚠️回避。押すとそのレースへ飛びます。</div>';
+  el.innerHTML=h;
+  el.addEventListener("click",function(e){const b=e.target.closest(".fp-r"); if(b) goRace(b.dataset.k);});
+}
+function spark(s){
+  const v=(s||[]).filter(x=>x[0]!=null); if(v.length<2) return '';
+  const lo=50,hi=106,W=74,H=20,c=x=>Math.max(lo,Math.min(hi,x)), X=i=>4+i*(W-8)/(v.length-1), Y=x=>H-3-(c(x)-lo)/(hi-lo)*(H-6);
+  const best=Math.max.apply(null,v.map(x=>x[0])), last=v[v.length-1][0];
+  return '<span class="spk" title="'+v.map(x=>x[1]+' '+x[0]).join(' / ')+'"><svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true"><polyline points="'
+    +v.map((x,i)=>X(i).toFixed(1)+','+Y(x[0]).toFixed(1)).join(' ')+'"/><circle cx="'+X(v.length-1).toFixed(1)+'" cy="'+Y(last).toFixed(1)+'" r="3"/></svg>'
+    +'<span class="num">前走'+last+(best>last?('・最高'+best):'・自己最高')+'</span></span>';
+}
+function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div class="rivh">⚔️ 因縁の対決</div>'+a.map(x=>'<div class="rivl"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')+'</div>'; }
+function wrHtml(w){ if(!w||!w.h) return ''; return '<div class="wr2"><div class="w1"><b>🎯 伊藤ホンメ</b><small>本命党・推しは'+w.h.k+'</small><p>'+w.h.c+'</p></div>'
+  +'<div class="w2"><b>💣 風穴あけるズ</b><small>穴党・推しは'+w.a.k+'</small><p>'+w.a.c+'</p></div></div>'; }
+function buildSpecial(){
+  const el=document.getElementById("special"); if(!SPECIAL.length){el.remove();return;}
+  el.innerHTML=SPECIAL.map(function(s){
+    const all=[]; s.rows.forEach(r=>{r.r.forEach(x=>all.push(x[0])); if(r.now!=null)all.push(r.now);});
+    const lo=Math.max(60,Math.min.apply(null,all)-2), hi=Math.max.apply(null,all)+2, X=v=>(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*100;
+    const tk=[70,80,90,100].filter(v=>v>lo&&v<hi);
+    return '<article class="sp"><div class="sp-h"><small>特別号 '+s.rc+(s.t?(' '+s.t):'')+'</small><h2>'+s.title+'</h2></div>'
+      +'<h3>全頭の力くらべ</h3><p class="fp-n">薄い点が近6走それぞれの走り、濃い点が今の力の見積もり。90が古馬2勝クラスの勝ち馬、100がG1の勝ち馬の目安（2歳はまだ低めに出ます）。点を押すとどのレースか出ます。</p>'
+      +'<div class="sp-t"><div class="sp-ax"><span></span><div>'+tk.map(v=>'<i class="num" style="left:'+X(v)+'%">'+v+'</i>').join('')+'</div><span class="num">勝率</span></div>'
+      +s.rows.map(r=>'<div class="sp-r"><span><em>'+(r.mk||'')+'</em>'+r.no+' '+r.nm+'</span><div class="sp-p">'+tk.map(v=>'<u style="left:'+X(v)+'%"></u>').join('')
+        +r.r.map(x=>'<button type="button" class="sp-d" style="left:'+X(x[0])+'%" data-t="'+r.nm+'　'+x[1]+'　'+x[0]+'" aria-label="'+x[1]+' '+x[0]+'"></button>').join('')
+        +(r.now!=null?'<b style="left:'+X(r.now)+'%" title="今の力 '+r.now+'"></b>':'')+'</div><span class="num">'+r.w.toFixed(1)+'%</span></div>').join('')
+      +'<div class="sp-tip" aria-live="polite">点を押すとここにレース名が出ます</div></div>'
+      +(s.riv.length?rivHtml(s.riv):'')
+      +((s.trend&&s.trend.length)?('<h3>このレースの過去</h3>'+s.trend.map(x=>'<div class="sp-s">'+x+'</div>').join('')):'')
+      +(s.sc.length?('<h3>3つの筋書き</h3>'+s.sc.map(x=>'<div class="sp-s"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')):'')
+      +wrHtml(s.wr)+'</article>';
+  }).join('');
+  el.addEventListener("click",function(e){const d=e.target.closest(".sp-d"); if(d) d.closest(".sp-t").querySelector(".sp-tip").textContent=d.dataset.t;});
 }
 function build(){
   const main=document.getElementById("main");
@@ -278,7 +365,7 @@ function build(){
   for(const rc of list){
     const mw=maxWin(rc);
     const card=document.createElement("article");
-    card.className="card"; card.dataset.conf=rc.conf;
+    card.className="card"; card.dataset.conf=rc.conf; card.id="rc-"+rc.k;
     const rows=rc.horses.map(function(h,i){
       const place=h.p, barW=Math.max(4,Math.min(100,h.w/mw*100));
       const evHot=h.ev>=1.5, danger=isDanger(rc,h);
@@ -290,7 +377,7 @@ function build(){
         +'<div class="sub"><span class="style">'+(h.st||'')+'・'+h.no+'番</span>'
         +'<span class="barwrap"><span class="bar" style="width:'+barW+'%"></span></span>'
         +'<span class="wr num">'+fmtPct(h.w)+'</span></div>'
-        +'<div class="fukline num">複勝率 '+fmtPct(place)+(danger?' <span class="dchip">⚠️危険な人気馬（'+h.dg+'）</span>':'')+'</div>'
+        +'<div class="fukline num">複勝率 '+fmtPct(place)+spark(h.sp)+(danger?' <span class="dchip">⚠️危険な人気馬（'+h.dg+'）</span>':'')+'</div>'
         +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+'</div>'
         +'<div class="hend"><div class="odds num">'+(h.o||0).toFixed(1)+'<small>倍</small></div>'
         +'<span class="evchip num '+(evHot?'hot':'')+'">EV '+(h.ev||0).toFixed(2)+'</span></div></div>';
@@ -319,6 +406,8 @@ function build(){
       +((rc.reason&&rc.reason!=='—')?('<div class="reason">🧠 <b>◎の根拠</b>：'+rc.reason+'</div>'):'')
       +memoHtml
       +rsnHtml(rc)
+      +rivHtml(rc.riv)
+      +wrHtml(rc.wr)
       +gxHtml(rc)
       +simHtml(rc)
       +'<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>'
@@ -381,7 +470,7 @@ document.getElementById("themebtn").addEventListener("click",function(){
   const dark=cur?cur==="dark":matchMedia("(prefers-color-scheme:dark)").matches;
   r.setAttribute("data-theme",dark?"light":"dark");
 });
-buildVenueChips(); buildSummary(); build();
+buildVenueChips(); buildSummary(); buildSpecial(); build();
 </script>"""
 
 
@@ -446,7 +535,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
     if all_memos is None:
         all_memos = {}
     try:
-        races_data = []
+        races_data, special = [], []
         for r in results_list:
             df = r.get('df')
             if df is None or getattr(df, 'empty', True):
@@ -484,6 +573,9 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                     # 前走で何があったか（表示専用・src/race_flags.py）
                     'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
                     'pm': str(row.get('前走メモ', '') or ''),
+                    # 成長グラフ: 直近6走の力の数字（src/jra_ai.py: recent_runs）
+                    'sp': [[q['p'], f"{q['d']} {q['r']} {q['f']}着"] for q in (row.get('力の推移') if isinstance(row.get('力の推移'), list) else [])
+                           if q.get('p') is not None],
                     # 危険な人気馬の理由（src/insights.py: danger_reasons・2026-12-19 改定）
                     'dg': _dgr[_hi] if _hi < len(_dgr) else '',
                 })
@@ -546,7 +638,25 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             except Exception as _ge:
                 logger.warning(f'重賞ガイドの生成をスキップ: {_ge}')
 
+            # ── 読み物（表示専用・src/paper.py）2026-12-22 ──
+            riv, wr = [], None
+            try:
+                from src import paper
+                _main = paper.main_race(r)
+                riv = _esc_tree(paper.rivals_lines(df, 3 if _main else 2))
+                if _main and not gem:
+                    wr = _esc_tree(paper.two_writers(df, r))
+                sp = paper.special_issue(df, r)
+                if sp:
+                    sp['trend'] = list((gx or {}).get('trend') or [])
+                    _tr = sp.pop('trend')
+                    special.append(dict(_esc_tree(sp), trend=_tr))   # trend は gx の時点でエスケープ済み
+                    riv, wr = [], None          # 特別号に載せたものはカードでくり返さない
+            except Exception as _pe:
+                logger.warning(f'読み物の生成をスキップ: {_pe}')
+
             races_data.append({
+                'k': f"{len(races_data)}", 'riv': riv, 'wr': wr,
                 'gx': gx,
                 'v': r.get('place', ''), 'r': r.get('num', ''),
                 't': r.get('time', '') or '', 'title': r.get('title', '') or '',
@@ -564,7 +674,15 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             from src.formation_view import FORMATION_CSS as _FM_ASSETS
         except Exception:
             _FM_ASSETS = ''
+        front = {}
+        try:
+            from src.paper import front_page
+            front = _esc_tree(front_page(results_list))
+        except Exception as _fe:
+            logger.warning(f'一面の生成をスキップ: {_fe}')
         html = (_MORNING_TEMPLATE
+                .replace('__FRONT__', json.dumps(front, ensure_ascii=False))
+                .replace('__SPECIAL__', json.dumps(special, ensure_ascii=False))
                 .replace('__FORMATION_ASSETS__', _FM_ASSETS)
                 .replace('__WIN5__', _win5_section(win5))
                 .replace('__DATA__', json.dumps(races_data, ensure_ascii=False))

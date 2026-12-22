@@ -98,12 +98,6 @@ def test_absolute_norm_and_ev_floor():
     assert n.min() >= 0.0 and n.max() <= 1.0
     assert np.all(np.diff(n) >= 0), '正規化が単調でない'
     assert n[0] == 0.0 and n[-1] == 1.0
-    # EV優先フロア: 頭数連動 max(0.25, 1.4/N)
-    def floor(n_runners):
-        return max(0.25, 1.4 / n_runners)
-    assert abs(floor(5) - 0.28) < 1e-9
-    assert floor(8) == 0.25 and floor(18) == 0.25
-    assert floor(5) > floor(8), '小頭数の方がフロアが高いはず'
 
 
 def test_place_prob_invariants():
@@ -267,7 +261,7 @@ def test_post_temperature():
     # inference.py はラベル/EV昇格を補正前の勝率で判定する（勝負の急増を防ぐ契約）
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'inference.py'), encoding='utf-8').read()
     assert "p1,p2 = df_test.loc[0,'勝率(補正前)']" in src, 'ラベル判定が補正前の勝率になっていない'
-    assert "(df_test['勝率(補正前)'] >= ev_win_floor)" in src, 'EV昇格のフロアが補正前の勝率になっていない'
+    assert 'ev_win_floor' not in src and '_promo_ev' not in src, 'オッズで◎を入れ替える処理が残っている'
 
 
 def test_smooth_isotonic():
@@ -646,6 +640,48 @@ def test_jump_flags():
     assert jump_flags(df.assign(競馬場='小倉'))[3] == ['障害2〜3戦目']   # 小倉では7歳以上は注意にしない
 
 
+def test_jra_ai_no_odds_and_contract():
+    """新AIの特徴量にオッズ・人気が無い／特徴量の束に漏れが無い／クラス名の読み取り／ラベルの新しい基準。"""
+    from src import jra_ai as J
+    from src.utils import classify_race_class as C
+    from src.config import race_label
+    from src.scraper import grade_from_icons
+    assert not [f for f in J.FEATS if 'オッズ' in f or '人気' in f or 'odds' in f.lower()]
+    assert not [f for f in J.FEATS if (f[2:] if f[:2] in ('z_', 'k_') else f) not in J._FAM_OF], '根拠の束に無い特徴量がある'
+    assert [C(x) for x in ('若駒S(L)', '太宰府特別(2勝)', 'アクアラインS(3勝)', 'CBC賞(G3)', '有馬記念(G1)', '2歳未勝利')] == [6, 3, 4, 7, 9, 1]
+    assert race_label(.40, .15, new_ai=True)[:2] == ('勝負', True) and race_label(.40, .30, new_ai=True)[:2] == ('勝負', False)
+    assert race_label(.30, .10, new_ai=True)[0] == '通常' and race_label(.15, .10, new_ai=True)[0] == '回避'
+    assert grade_from_icons('<span class="Icon_GradeType Icon_GradeType1"></span>') == 'G1' and grade_from_icons('') == ''
+
+
+def test_paper_sections():
+    """朝刊の読み物: オッズが無くても落ちない・割れた馬・対戦・記者2人・特別号。"""
+    import pandas as pd
+    from src import paper, reports
+    n = 8
+    run = lambda b: [{'d': '26/10', 'r': 'テストS(OP)', 'f': 3, 'p': b - 5}, {'d': '26/11', 'r': 'テスト杯(G2)', 'f': 1, 'p': b}, {'d': '26/12', 'r': 'テスト(L)', 'f': 9, 'p': b - 20}]
+    w = [.30, .2, .15, .12, .1, .06, .04, .03]
+    df = pd.DataFrame({'馬ID': [f'{i:010d}' for i in range(n)], '馬番': range(1, n + 1), '馬名': [f'ウマ{i}' for i in range(n)], '印': ['◎', '〇', '▲', '△', '☆', '', '', ''],
+                       '騎手': 'ルメール', '勝率(AI予測)': w, '複勝率(AI予測)': [min(x * 2, .9) for x in w], '単勝オッズ': [6., 2.5, 8, 9, 15, 30, 40, 50], 'オッズ取得': True,
+                       '期待値': 1., '複勝期待値': 1., '想定ゾーン': ['先行', '逃げ'] + ['中団'] * 4 + ['後方'] * 2, '想定隊列順': [2, 1, 3, 4, 5, 6, 7, 8], '力': .5, '力順': range(1, n + 1),
+                       '力の推移': [run(95 - i) for i in range(n)], 'AI根拠': [[('騎手', .3), ('調教', -.2)]] * n, 'AIの版': '新', '穴馬': [''] * 5 + ['💣'] + [''] * 2,
+                       '脚質カテゴリ': '先行', '芝/ダート': '芝', '距離': 2500})
+    df.attrs['対戦'] = [{'a': '0000000000', 'b': '0000000001', 'w': 2, 'l': 1, 'last': {'d': '26/11/01', 'r': 'テスト杯(G2)', 'fa': 1, 'fb': 3, 'gap': .3}}]
+    r = {'df': df, 'place': '中山', 'num': 11, 'title': '有馬記念(G1)', 'time': '15:25', 'pace': '⚡ 想定ハイペース｜想定先行馬 5頭/8頭', 'track': '芝', 'dist': 2500, 'rid': '1', 'date': '2026-12-27', 'topics': [], 'reco': '', 'confidence': ''}
+    f = paper.front_page([r])
+    assert f['hero']['nm'] == 'ウマ0' and f['split']['nk'] == 2 and f['split']['fr'] == 2
+    assert paper.rivals_lines(df)[0]['t'] == '◎ウマ0 2勝1敗 〇ウマ1'
+    tw = paper.two_writers(df, r)
+    assert tw['h']['k'] == '1番ウマ0' and tw['a']['k'] == '6番ウマ5' and tw['h']['c'].endswith('入ります。')
+    sp = paper.special_issue(df, r)
+    assert len(sp['rows']) == n and sp['sc'] and sp['riv']
+    h = reports.generate_pdf_report([r]).decode()
+    assert '__FRONT__' not in h and '__SPECIAL__' not in h and '有馬記念' in h
+    d2 = df.assign(**{'オッズ取得': False}); d2.attrs = {}
+    r2 = dict(r, df=d2, title='3歳未勝利', num=1)
+    assert 'split' not in paper.front_page([r2]) and paper.special_issue(d2, r2) == {} and reports.generate_pdf_report([r2])
+
+
 def test_sm_power_win():
     """2026-12-19: 補正前=softmax^(0.65/0.18)、事後温度を掛けると softmax^(1/0.18)。順位不変・同値に潰れない。"""
     import numpy as np
@@ -668,7 +704,7 @@ def test_sm_power_win():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'inference.py'),
                encoding='utf-8').read()
     assert 'win_probs = sm_power_win(softmax_probs)' in src
-    assert 'race_label(p1, p2, top_ev, has_unraced)' in src
+    assert 'race_label(p1, p2, top_ev, has_unraced, new_ai=_new_ai)' in src
 
 
 def test_nankan():

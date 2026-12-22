@@ -152,7 +152,7 @@ def race_reasons(df, pace_label: str = '', venue: str = '', track: str = '',
     # 4) 妙味（EV）
     ev = _f(r, '期待値')
     odds = _f(r, '単勝オッズ')
-    if ev is not None and odds is not None and ev >= 1.3:
+    if ev is not None and odds is not None and ev >= 1.3 and bool(r.get('オッズ取得', True)):
         out.append(('💰', f'単勝{odds:.1f}倍で期待値{ev:.2f}（AI評価に対してオッズが甘い）', 'good'))
 
     # 5) 危険サイン

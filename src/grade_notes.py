@@ -107,7 +107,7 @@ def course_style(venue: str, track: str, dist) -> dict:
 
 def _pace_key(pace: str) -> str:
     p = str(pace or '')
-    return 'ハイ' if 'ハイ' in p else 'スロー' if 'スロー' in p else 'ミドル' if 'ミドル' in p else ''
+    return 'ハイ' if 'ハイ' in p else 'スロー' if 'スロー' in p else 'ミドル' if '平均' in p or 'ミドル' in p else ''
 
 
 def _rank_in(df, col, v, higher_better=True):
@@ -139,11 +139,15 @@ def _horse_lines(df, i, row, nk, pace_key, danger):
         head += f"・期待値{ev:.2f}"
     L.append(('', head))
     # 能力
+    rt = _f(row.get('力順')) if str(row.get('AIの版', '')) == '新' else None
+    if rt:
+        from src.jra_ai import power
+        L.append(('good' if rt <= 3 else '', f"力の数字 {power(_f(row.get('力')))}（メンバー{int(rt)}位）"))
     best = _f(row.get('ベスト3走_中央値スピード指数'))
     rk = _rank_in(df, 'ベスト3走_中央値スピード指数', best)
     last = _f(row.get('前走_スピード指数'))
     rk2 = _rank_in(df, '前走_スピード指数', last)
-    if rk:
+    if rk and not rt:
         t = f"スピード指数（ベスト3走）はメンバー{rk}位"
         if rk2:
             t += f"・前走は{rk2}位"
@@ -223,7 +227,7 @@ def build_grade_notes(df, r) -> dict:
 
         # ── 展開 ──
         pace = []
-        m = re.search(r'【([^】]+)】', pace_txt)
+        m = re.search(r'想定([^｜\s]*ペース)', pace_txt)
         if m:
             pace.append(f"想定ペース: {m.group(1)}")
         if '想定ゾーン' in df.columns:

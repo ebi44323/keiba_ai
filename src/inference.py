@@ -125,6 +125,11 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
     _race_data02 = soup.find('div', class_='RaceData02')
     _race_data02_text = _race_data02.get_text(' ', strip=True) if _race_data02 else ''
     race_class_text = _race_name_text + ' ' + _race_data02_text + ' ' + race_text
+    # 重賞・リステッドは条件欄に「オープン」としか出ない。格はレース名横のアイコンにしか無い（2026-12-22）
+    from src.scraper import grade_from_icons
+    _grade_icon = grade_from_icons(_race_name_tag)
+    if _grade_icon:
+        race_class_text = f'({_grade_icon}) ' + race_class_text
     tdm = re.search(r'(芝|ダ|障|障害).*?(\d+)m', race_text)
     track_type = "芝" if tdm and tdm.group(1)=="芝" else "ダート" if tdm and "ダ" in tdm.group(1) else "障害"
     # 2026-12-20: 出馬表は「馬場:重」ではなく略記の span だけ（芝=Item03・ダ=Item04）。旧コードは読めず常に「良」だった
@@ -650,11 +655,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             if '不明' not in cats: cats.append('不明')
             df_test[col] = pd.Categorical(df_test[col].fillna('不明'), categories=cats)
 
-        nige_count  = int(df_test['同レース逃げ馬頭数'].iloc[0]) if not df_test.empty else 0
-        senko_count = int(df_test['同レース先行馬頭数'].iloc[0]) if not df_test.empty else 0
-        if nige_count>=3: pace_text=f"🔥 【ハイペース濃厚】 前走逃げた馬が{nige_count}頭もおり先行争いが激化。差し・追込馬の台頭に警戒！"
-        elif nige_count==0: pace_text=f"🐌 【スローペース濃厚】 確たる逃げ馬が不在。先行馬({senko_count}頭)の押し切り、前残りに注意。"
-        else: pace_text=f"🐎 【ミドルペース】 逃げ馬{nige_count}頭、先行馬{senko_count}頭。平均的なペースで実力が反映されやすい展開。"
+        pace_text = ''
 
         # ── 展開予想（想定ペース・想定隊列）2026-09-26 ────────────────────
         # ⚠️ 表示専用。統計テーブル(src/pace_tables.json)の lookup のみで、
@@ -666,9 +667,13 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             from src.pace_model import predict_pace, predict_formation
             _runners = df_test[[c for c in ('馬番', '馬名', '前走_前半コーナー率', '脚質カテゴリ')
                                 if c in df_test.columns]].to_dict('records')
+            # 前走が無い馬は 0.5 で埋まっている。新馬戦で「馬番順の隊列」と「想定ペース」を出してしまっていた（2026-12-22）
+            for _q in _runners:
+                if str(_q.get('脚質カテゴリ', '')) in ('不明', 'nan', '') and _q.get('前走_前半コーナー率') == 0.5:
+                    _q['前走_前半コーナー率'] = None
             _pace = predict_pace(_runners, place, track_type, distance)
             _form = predict_formation(_runners, place, track_type, distance)
-            if _form:
+            if _form and sum(bool(f['known']) for f in _form) >= 5:
                 _by_num = {str(f['馬番']): f for f in _form}
                 _key = df_test['馬番'].astype(str)
                 df_test['想定隊列順']   = _key.map(lambda k: _by_num.get(k, {}).get('rank'))
@@ -677,8 +682,8 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 df_test['想定位置帯lo'] = _key.map(lambda k: _by_num.get(k, {}).get('lo'))
                 df_test['想定位置帯hi'] = _key.map(lambda k: _by_num.get(k, {}).get('hi'))
                 df_test['想定位置既知'] = _key.map(lambda k: _by_num.get(k, {}).get('known', True))
-            if _pace.get('label') and _pace['label'] != '不明':
-                pace_text = f"{pace_text}\n{_pace['text']}"
+            # 2026-12-22: 旧「前走逃げた馬の数」の文と2本立てだったのを1本にした（36R中14Rで食い違っていた）
+            pace_text = _pace.get('text', '')
         except Exception as _pe:
             logger.warning(f'展開予想の算出をスキップ: {_pe}')
 
@@ -799,6 +804,26 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 物理制約: 複勝率 >= Bradley-Terry下限（>勝率）。キャリブレータが勝率未満を返して
         # 「複勝率=勝率」に潰れる／勝率と逆転するのを防ぐ安全網（2026-08-29 強化）。
         df_test['複勝率(AI予測)'] = np.clip(np.maximum(place_probs, _bt_place), 0.0, 0.98)
+        # ── ★2026-12-22: 予想の本体は src/jra_ai.py（平地・障害とも）。ここまでの勝率は読めないときの代わり ──
+        df_test['旧AI勝率'] = win_probs
+        df_test['AIの版'] = '旧'
+        _rivals = []
+        try:
+            from src import jra_ai
+            _st, _mo = jra_ai.load()
+            if _st is not None:
+                _e = jra_ai.entries_from_df(df_test, str(race_id), _race_class,
+                                            {u: v.get('評価', '') for u, v in _oikiri_data.items()}, _st)
+                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj)
+                for _c, _k in (('勝率(AI予測)', 'win'), ('勝率(補正前)', 'win'), ('AIスコア(較正前)', 'win'),
+                               ('複勝率(AI予測)', 'place'), ('力', 'RT'), ('力順', 'RTk')):
+                    df_test[_c] = _r[_k].values
+                df_test['AI根拠'] = _r['why'].tolist()
+                df_test['AIの版'] = '新'
+                df_test['力の推移'] = jra_ai.recent_runs(_st, df_test['馬ID'], race_date_obj)
+                _rivals = jra_ai.rivals(_st, df_test['馬ID'], race_date_obj)
+        except Exception as _je:
+            logger.warning(f'JRA AI での予想に失敗（旧AIのまま）: {_je}', exc_info=True)
         df_test['期待値'] = df_test['勝率(AI予測)']*df_test['単勝オッズ']
         df_test['期待値'] = df_test['期待値'].clip(upper=50.0)  # 取消馬などの異常EV防止
 
@@ -848,41 +873,9 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             _odds_ok_frac = 1.0
         odds_stale = _odds_ok_frac < 0.6  # 6割未満しか実オッズが取れていない
 
-        # EV優先モード: EV>=閾値 かつ AI勝率>=勝率フロア の馬を◎に昇格
-        # 穴馬スコアが高い馬は複合EVスコア(EV × (1 + 穴馬スコア×0.5))で優先される
-        if ev_first and not odds_stale:
-            # EV昇格の勝率フロアを頭数連動で厳格化（2026-07-25・原因B対策）
-            # 小頭数レースはsoftmaxが弱い馬にも高勝率を配分するため、高オッズだけで◎昇格しやすかった。
-            # 基本フロア0.25、かつ 1/N の1.4倍を下限に → 5頭:0.28 / 8頭:0.25 / 18頭:0.25。
-            # 新馬フラグ==0 条件は撤廃（#3と整合）し、勝率フロアで弱い未出走馬を自然に排除する。
-            _n_runners = max(len(df_test), 1)
-            ev_win_floor = max(0.25, 1.4 / _n_runners, float(min_win_prob))
-            # オッズを取得できた馬のみをEV昇格の対象にする（プレースホルダ馬の誤昇格防止）。
-            _ev_ok = df_test['オッズ取得'].fillna(True) if 'オッズ取得' in df_test.columns else True
-            # ── 高オッズEV抑制（機能1・2026-08-16）──────────────────────────
-            # favorite-longshot bias（実データ: 単勝ROIは〜1.5倍85.7%だが80倍超56.7%）。
-            # 高オッズ馬はEV=勝率×オッズが構造的に膨らみ、本命過信と重なると◎誤昇格が危険。
-            # ◎昇格の判定でのみオッズに上限(EV_ODDS_CAP)を課す（表示の期待値は実値のまま）。
-            EV_ODDS_CAP = 40.0
-            _promo_odds = pd.to_numeric(df_test['単勝オッズ'], errors='coerce').clip(upper=EV_ODDS_CAP)
-            # 勝率は補正前で判定（Phase 2a: 事後温度で昇格が動き出さないように）
-            df_test['_promo_ev'] = df_test['勝率(補正前)'] * _promo_odds
-            ev_cands = df_test[
-                (df_test['_promo_ev'] >= ev_threshold) &
-                (df_test['勝率(補正前)'] >= ev_win_floor) &
-                (_ev_ok)
-            ]
-            if not ev_cands.empty:
-                ev_cands = ev_cands.copy()
-                ev_cands['_ev_composite'] = ev_cands['_promo_ev'] * (1.0 + ev_cands['穴馬スコア'] * 0.5)
-                best_ev_idx = ev_cands['_ev_composite'].idxmax()
-                if best_ev_idx != 0:  # 元の◎と異なる場合のみ入れ替え
-                    old_ev_mark = df_test.loc[best_ev_idx, '印']
-                    # 印だけでなく行ごと入れ替え（以降の処理がloc[0]基準のため）
-                    idx_list = [best_ev_idx] + [i for i in df_test.index if i != best_ev_idx]
-                    df_test = df_test.loc[idx_list].reset_index(drop=True)
-                    df_test.loc[0, '印'] = '◎'
-                    df_test.loc[1, '印'] = old_ev_mark if old_ev_mark else '〇'
+        # ★2026-12-22: 期待値（勝率×オッズ）で◎を入れ替える「EV優先」は廃止。オッズは予想に使わない（ユーザー方針）。
+        #   4年10,251Rで入れ替えは22R。元の◎の勝率55%に対し、繰り上げた馬は9%だった。
+        #   引数 ev_first / ev_threshold / min_win_prob は呼び出し側の互換のためだけに残っている（効果なし）。
 
         # ラベル判定は補正前の勝率で行う（Phase 2a）。表示用の◎勝率は補正後（p1_disp）。
         p1,p2 = df_test.loc[0,'勝率(補正前)'],df_test.loc[1,'勝率(補正前)']
@@ -937,7 +930,8 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 「勝負が毎回0・回避だらけ」になっていたため新スケールへ再調整。予測/EV/◎選定は不変。
         # 2026-12-19: 規則は src/config.py: race_label()（勝率の付け方と一緒に4年分で引き直し・EV条件は廃止）
         from src.config import race_label
-        _lab, is_tekkan, is_kachi, is_haran = race_label(p1, p2, top_ev, has_unraced)
+        _new_ai = str(df_test.loc[0, 'AIの版']) == '新' if 'AIの版' in df_test.columns else False
+        _lab, is_tekkan, is_kachi, is_haran = race_label(p1, p2, top_ev, has_unraced, new_ai=_new_ai)
         if is_kachi:
             race_grade = "🔥 勝負レース"
         elif has_unraced or is_haran:
@@ -962,7 +956,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 穴馬マーク🎯（モデルD高スコア×オッズ8倍+）が付いた馬を複勝の妙味候補として明示。
         if '穴馬マーク' in df_test.columns:
             _dmark = df_test[df_test['穴馬マーク'] == '🎯']
-            if not _dmark.empty:
+            if not _dmark.empty and not _new_ai:   # 新AIでは旧モデルDの推奨を買い目に混ぜない
                 _d_nums = "・".join(str(n) for n in _dmark['馬番'].tolist()[:3])
                 reco += f"\n  🎯 モデルD妙味穴: {_d_nums}番 の複勝・ワイドに一考の価値。"
 
@@ -972,76 +966,26 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
 
         # オッズ未取得時（朝の早い時間等）: EV優先の◎入替を保留した旨を明記（機能4）
         if odds_stale:
-            confidence_text += "\n⏳ オッズ未確定（取得率低）のためEV判定を保留し、純AI評価で表示しています。直前に再確認推奨。"
+            confidence_text += "\n⏳ オッズがまだ揃っていません。期待値・人気の表示は仮のものです（◎・勝率はオッズを使わないので変わりません）。"
 
         # 勝負/回避ラベルを先頭に付与（#5）
         confidence_text = f"{race_grade}\n{confidence_text}"
 
-        # =====================================================
-        # SHAP値による本命馬の推し理由テキスト生成
-        # =====================================================
+        # ◎の推し理由（2026-12-22: 旧はモデルA＝重み5.8%の説明で、内部の列名もそのまま出ていた）
         shap_reason = ""
         try:
-            best_horse_name = df_test.iloc[0]['馬名']
-            X_best = df_test.iloc[[0]][features].copy()
-            # カテゴリ列を整数コードに変換してからnumpy配列化
-            # （DataFrameのままだとcategorical_feature不一致エラーが出るため）
-            for col in cat_features:
-                if col in X_best.columns and hasattr(X_best[col], 'cat'):
-                    X_best[col] = X_best[col].cat.codes.astype(float)
-                elif col in X_best.columns:
-                    X_best[col] = 0.0
-            X_arr = X_best.astype(float).fillna(0).values  # pure numpy
-            booster = getattr(model, 'booster_', getattr(model, '_Booster', None))
-            if booster is not None:
-                shap_vals = booster.predict(X_arr, pred_contrib=True)
-                contribs = shap_vals[0, :-1]  # 最後の列はbias
-                # 特徴量名とSHAP値を紐付け、上位3つを抽出
-                feat_contrib = list(zip(features, contribs))
-                feat_contrib_sorted = sorted(feat_contrib, key=lambda x: x[1], reverse=True)
-                top3 = feat_contrib_sorted[:3]
-                # 特徴量名を日本語ラベルに変換
-                feat_label = {
-                    '近5走_中央値スピード指数': '近5走の地力(中央値)',
-                    '近5走_最高スピード指数':   '過去最高スピード指数',
-                    '上昇度_スピード指数':       'スピード指数の上昇度',
-                    '前走_スピード指数':         '前走スピード指数',
-                    '2走前_スピード指数':        '2走前スピード指数',
-                    '過去3走平均スピード指数':   '近3走平均スピード指数',
-                    'コース適性_着順パーセント': 'このコースの適性',
-                    '前走着順パーセント':        '前走の相対着順',
-                    '直近3走着順パーセント':     '直近3走の安定感',
-                    '前走距離補正タイム差':      '前走のタイム差',
-                    '前走上り偏差':              '前走の末脚の切れ味',
-                    '前走_上り順位率':           '前走の末脚ランク',
-                    '休養日数':                  '休養明けの上積み',
-                    '乗り替わりフラグ':          '騎手強化の乗り替わり',
-                    '位置取りショック':          '位置取りの変化',
-                    '穴馬_実力馬の巻き返し':     '前走凡走からの巻き返し',
-                    '穴馬_勝負の乗り替わり':     '勝負の乗り替わり',
-                    '馬場指数':                  '馬場状態への適性',
-                    'レースクラスコード':        'レースグレードへの対応力',
-                    '前走_着順':                 '前走着順',
-                    '過去3走平均着順':           '近3走平均着順',
-                    '同レース逃げ馬頭数':        '展開(逃げ馬の少なさ)',
-                    '距離変更フラグ':            '距離変更への対応',
-                    '馬場替わりフラグ':          '馬場替わりへの対応',
-                }
-                # 除外特徴量: 市場勝率(循環論法)・上り順位率(現レースリーク)
-                _exclude = {'市場勝率', '上り順位率', 'キャリア数'}
-                feat_contrib_filtered = [(f,v) for f,v in zip(features, contribs) if f not in _exclude]
-                top3 = sorted(feat_contrib_filtered, key=lambda x: x[1], reverse=True)[:3]
-                reasons = [feat_label.get(f, f) for f, _ in top3]
-                shap_reason = (
-                    f"AIの推し理由: {best_horse_name}\n"
-                    f"　「{reasons[0]}」「{reasons[1]}」「{reasons[2]}」が高評価"
-                )
-        except Exception as shap_e:
-            shap_reason = ""  # エラー時は何も追加しない
+            if _new_ai:
+                from src.jra_ai import reason_text
+                _rt = reason_text(df_test)
+                if _rt:
+                    shap_reason = f"AIの推し理由: {df_test.iloc[0]['馬名']}\n　{_rt}"
+        except Exception as _re:
+            logger.warning(f'推し理由の作成をスキップ: {_re}')
         # SHAPはreco変数には含めず、topics_listに追加してUI表示のみに使う
         if shap_reason:
             topics_list.append(shap_reason.strip())
 
+        df_test.attrs['対戦'] = _rivals   # 途中の結合で消えるので最後に付ける
         return df_test, topics_list, reco, pace_text, confidence_text, track_type, place, distance, error_log
 
     except Exception as e:

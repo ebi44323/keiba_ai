@@ -111,6 +111,13 @@ jobs:
             pytz==2026.1 huggingface_hub==1.7.2 joblib==1.5.3 streamlit==1.60.0
           python build_horse_tables.py
 
+      # ★2026-12-22: 予想の本体（src/jra_ai.py）の表。馬の力・過去走・騎手や厩舎の上乗せを最新にする（モデルは作り直さない）。
+      - name: JRA AI の表を作り直して HF Hub に置く
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: python build_jra_ai.py
+
       # ★2026-12-20: 👁うちの目（表示専用・src/ume.py）。市場の勝率からのずれだけを学ぶモデルを最新データで作り直す。
       #   失敗しても予想は変わらない（👁 が前のモデルのまま／出ないだけ）。
       - name: うちの目モデルを作り直して HF Hub に置く（表示専用）

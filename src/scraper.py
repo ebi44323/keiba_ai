@@ -14,7 +14,19 @@ logger = logging.getLogger('keiba_ebye')
 # netkeiba レース一覧の格アイコン番号 → 格（2026-10-10 の一覧で実物確認:
 # サウジRC=3 / 御陵S=16 / 紫菊賞=18 / 3歳以上障害OP=5）。不明な番号は付記しない。
 _GRADE_ICON = {1: 'G1', 2: 'G2', 3: 'G3', 5: 'OP', 15: 'L',
-               16: '3勝クラス', 17: '2勝クラス', 18: '1勝クラス'}
+               16: '3勝クラス', 17: '2勝クラス', 18: '1勝クラス',
+               10: 'JG1', 11: 'JG2', 12: 'JG3'}
+
+
+def grade_from_icons(tag) -> str:
+    """レース名の要素（やその中）にある格アイコンの文字。無ければ ''。"""
+    try:
+        for c in re.findall(r'Icon_GradeType(\d+)', str(tag or '')):
+            if int(c) in _GRADE_ICON:
+                return _GRADE_ICON[int(c)]
+    except Exception:
+        pass
+    return ''
 
 
 def _grade_from_icon(parent):
