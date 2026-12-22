@@ -62,6 +62,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--train', action='store_true'); ap.add_argument('--out', default=''); ap.add_argument('--no-upload', action='store_true')
     a = ap.parse_args()
+    if a.out:
+        os.makedirs(a.out, exist_ok=True)
     t = time.time()
     with zipfile.ZipFile(os.path.join(ROOT, 'learning_data_perfect_tier.zip')) as z:
         df = pd.read_csv(z.open([n for n in z.namelist() if n.endswith('.csv')][0]), dtype=str)

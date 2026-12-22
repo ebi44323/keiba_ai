@@ -25,17 +25,26 @@ DEFAULT_SIMS = 4000
 
 
 def sample_orders(win_probs, n_sims: int = DEFAULT_SIMS, seed=None) -> np.ndarray:
-    """Plackett-Luce で着順を n_sims 回サンプリングする。
+    """着順を n_sims 回サンプリングする。2着・3着は勝率の差が縮む（src/tickets.py の G2・G3 と同じ補正・v2026-12-22e）。
 
     戻り値: shape (n_sims, n_horses) の配列。[:, 0] が1着の馬インデックス。
     """
-    w = np.asarray(win_probs, dtype=float)
-    w = np.clip(np.nan_to_num(w, nan=0.0), 1e-9, None)
+    from src.tickets import G2, G3
+    p = np.asarray(win_probs, dtype=float)
+    p = np.where(np.isfinite(p) & (p > 0), p, 0.0)
+    p = p / p.sum() if p.sum() > 0 else np.full(len(p), 1.0 / max(len(p), 1))
+    logw = np.log(np.maximum(p, 1e-12))
     rng = np.random.default_rng(seed)
-    # Gumbel(0,1) = -log(-log(U))
-    u = rng.random((n_sims, len(w)))
-    keys = np.log(w)[None, :] - np.log(-np.log(np.clip(u, 1e-12, 1 - 1e-12)))
-    return np.argsort(-keys, axis=1)
+    out = np.empty((n_sims, len(p)), dtype=int)
+    used = np.zeros((n_sims, len(p)), bool)
+    row = np.arange(n_sims)
+    for k, g in enumerate((1.0, G2)[:len(p)]):
+        out[:, k] = np.where(used, -np.inf, g * logw + rng.gumbel(size=used.shape)).argmax(1)
+        used[row, out[:, k]] = True
+    if len(p) > 2:
+        key = np.where(used, -np.inf, G3 * logw + rng.gumbel(size=used.shape))
+        out[:, 2:] = np.argsort(-key, axis=1)[:, :len(p) - 2]
+    return out
 
 
 def horse_stats(orders: np.ndarray, n_horses: int) -> dict:
