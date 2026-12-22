@@ -853,13 +853,14 @@ def main():
     # まず馬柱ページ（race.netkeiba・1レースで全頭）から父・母・母父を読む。db.netkeiba は Actions から 403（2026-12-22）
     from src import pedigree
     fill, need = pedigree.Filler(ped_dict), set(unique_hids)
-    for rid in df_new_raw.loc[df_new_raw['馬ID'].isin(need), 'レースID'].astype(str).unique():
-        for hid, raw in pedigree.fetch(rid).items():
-            if hid in need and raw.get('父'):
-                ped_dict[hid] = {'馬ID': hid, **fill.full(raw)}
-                new_peds.append(ped_dict[hid])
-                need.discard(hid)
-        safe_sleep(1.0 * _SLEEP_SCALE, 0.3 * _SLEEP_SCALE)
+    for _ in range(2):      # 2周目は1周目で読めなかったレースだけ
+        for rid in df_new_raw.loc[df_new_raw['馬ID'].isin(need), 'レースID'].astype(str).unique():
+            for hid, raw in pedigree.fetch(rid).items():
+                if hid in need and raw.get('父'):
+                    ped_dict[hid] = {'馬ID': hid, **fill.full(raw)}
+                    new_peds.append(ped_dict[hid])
+                    need.discard(hid)
+            safe_sleep(1.0 * _SLEEP_SCALE, 0.3 * _SLEEP_SCALE)
     print(f"  馬柱から血統: {len(unique_hids) - len(need)}/{len(unique_hids)}頭")
     unique_hids = sorted(need)
     for i, hid in enumerate(unique_hids):

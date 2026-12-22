@@ -156,6 +156,7 @@ def test_http_get_retry_semantics():
         res = config.http_get('http://x', retries=2, backoff=1.0)
         assert res.status_code == 200, '一時エラーからの復帰に失敗'
         assert state['n'] == 3, f'リトライ回数が想定外: {state["n"]}'
+        assert 400 in config.RETRY_STATUS, 'netkeiba の空の 400 は読み直せば通る（2026-12-23）'
 
         # 恒久的な 403 → 例外にせずレスポンスを返す（呼び出し側の判定に委ねる）
         class _Blocked:

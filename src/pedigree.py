@@ -52,7 +52,7 @@ def fetch(race_id: str) -> dict:
     """1レース分。失敗したら {}（呼び出し側は「不明」のまま進む）。"""
     from src.config import get_headers, http_get
     try:
-        r = http_get(f'https://race.netkeiba.com/race/shutuba_past.html?race_id={race_id}', headers=get_headers(), timeout=10, retries=1)
+        r = http_get(f'https://race.netkeiba.com/race/shutuba_past.html?race_id={race_id}', headers=get_headers(), timeout=10, retries=2)
         if r.status_code != 200:
             return {}
         try:
