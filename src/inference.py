@@ -255,6 +255,18 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 ped = ped_dict.get(hid, {})
                 for col in ['父','父系','母','母系','母父','母父系']:
                     df_test.at[i, col] = ped.get(col, '不明')
+        # 初めて走る馬は手元に血統が無い（db.netkeiba は Actions から 403）。馬柱ページの父・母・母父で埋める（2026-12-22）
+        _noped = df_test['父'].fillna('不明').isin(['不明', ''])
+        if _noped.any():
+            from src import pedigree
+            _card = pedigree.fetch(str(race_id))
+            _fill = pedigree.Filler(ped_dict) if _card else None
+            for i in df_test.index[_noped]:
+                _raw = _card.get(str(df_test.at[i, '馬ID']).zfill(10))
+                if _raw and _raw.get('父'):
+                    for col, v in _fill.full(_raw).items():
+                        df_test.at[i, col] = v
+            logger.info(f"血統を馬柱で補完: {int(_noped.sum())}頭中 {int((~df_test.loc[_noped, '父'].fillna('不明').isin(['不明', ''])).sum())}頭 race_id={race_id}")
 
         df_test['性別'] = df_test['性齢'].astype(str).str.extract(r'([牡牝セ])')[0]
         df_test['年齢'] = pd.to_numeric(df_test['性齢'].astype(str).str.extract(r'(\d+)')[0], errors='coerce')
@@ -832,6 +844,10 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                                ('複勝率(AI予測)', 'place'), ('力', 'RT'), ('力順', 'RTk')):
                     df_test[_c] = _r[_k].values
                 df_test['AI根拠'] = _r['why'].tolist()
+                df_test['兄姉'] = _r['兄姉'].tolist()
+                if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
+                    from src.pedigree import memo as _pm
+                    df_test['血統メモ'] = [_pm(a, b, c) for a, b, c in zip(df_test['父'], df_test['母父'], df_test['兄姉'])]
                 df_test['AIの版'] = '新'
                 # 想定隊列とペースも、1角の位置を当てるモデルの予想に置き換える（v2026-12-22e）。前走の位置が無い馬が多いレースは出さない
                 if _r['pp'].notna().all() and _r['known'].sum() >= 5:

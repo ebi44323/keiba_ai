@@ -850,6 +850,18 @@ def main():
     unique_hids = [h for h in df_new_raw['馬ID'].unique()
                    if ped_dict.get(h, {}).get('父', '不明') in ('不明', '', None) and h != '0000000000']
     new_peds = []
+    # まず馬柱ページ（race.netkeiba・1レースで全頭）から父・母・母父を読む。db.netkeiba は Actions から 403（2026-12-22）
+    from src import pedigree
+    fill, need = pedigree.Filler(ped_dict), set(unique_hids)
+    for rid in df_new_raw.loc[df_new_raw['馬ID'].isin(need), 'レースID'].astype(str).unique():
+        for hid, raw in pedigree.fetch(rid).items():
+            if hid in need and raw.get('父'):
+                ped_dict[hid] = {'馬ID': hid, **fill.full(raw)}
+                new_peds.append(ped_dict[hid])
+                need.discard(hid)
+        safe_sleep(1.0 * _SLEEP_SCALE, 0.3 * _SLEEP_SCALE)
+    print(f"  馬柱から血統: {len(unique_hids) - len(need)}/{len(unique_hids)}頭")
+    unique_hids = sorted(need)
     for i, hid in enumerate(unique_hids):
         print(f"  血統取得 {i+1}/{len(unique_hids)}: {hid}")
         ped = _get_pedigree_cached(hid)

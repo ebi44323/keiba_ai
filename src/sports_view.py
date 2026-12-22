@@ -163,7 +163,7 @@ function memoOf(rc,no){
   const tags=(h.ume?'<span class="tag">👁うちの目</span>':'')+(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.pf||[]).map(t=>'<span class="tag'+(t[1]==='w'?' d':t[1]==='n'?' n':'')+'">'+t[0]+'</span>').join('')+(h.dg?'<span class="tag d">⚠️危険な人気馬（'+h.dg+'）</span>':'');
   return WQ(h.no,h.wk)+' <b class="n">'+(h.mk||'')+h.nm+'</b>'+[h.sa,h.kg?h.kg+'kg':'',h.j,h.tr,h.st].filter(Boolean).join('・')
     +'<div class="num">勝率<b>'+h.w.toFixed(1)+'%</b>・3着以内<b>'+h.p.toFixed(0)+'%</b>・期待値'+h.ev.toFixed(2)+(h.rk?'・力はメンバー'+h.rk+'位':'')+'</div>'
-    +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+q[1]+' '+q[0]+'着').join('、')+'</div>':'<div>初出走</div>')+(tags?'<div>'+tags+'</div>':'')+(h.pm?'<div style="color:var(--muted)">前走: '+h.pm+'</div>':'');
+    +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+q[1]+' '+q[0]+'着').join('、')+'</div>':'<div>初出走'+(h.bl?'・'+h.bl:'')+'</div>')+(tags?'<div>'+tags+'</div>':'')+(h.pm?'<div style="color:var(--muted)">前走: '+h.pm+'</div>':'');
 }
 function raceHead(rc){
   const a=rc.horses[0], b=rc.horses[1]||{w:0,nm:''}, dg=rc.horses.slice(1).find(h=>h.dg), bm=rc.horses.find(h=>h.bomb);

@@ -398,7 +398,7 @@ function build(){
         +'<span class="barwrap"><span class="bar" style="width:'+barW+'%"></span></span>'
         +'<span class="wr num">'+fmtPct(h.w)+'</span></div>'
         +'<div class="fukline num">複勝率 '+fmtPct(place)+spark(h.sp)+(danger?' <span class="dchip">⚠️危険な人気馬（'+h.dg+'）</span>':'')+'</div>'
-        +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+'</div>'
+        +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+(h.bl?'<div class="pmline">'+h.bl+'</div>':'')+'</div>'
         +'<div class="hend"><div class="odds num">'+(h.o||0).toFixed(1)+'<small>倍</small></div>'
         +'<span class="evchip num '+(evHot?'hot':'')+'">EV '+(h.ev||0).toFixed(2)+'</span></div></div>';
     }).join("");
@@ -640,7 +640,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                     'memo': 1 if has_memo else 0,
                     # 前走で何があったか（表示専用・src/race_flags.py）
                     'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
-                    'pm': str(row.get('前走メモ', '') or ''),
+                    'pm': str(row.get('前走メモ', '') or ''), 'bl': str(row.get('血統メモ', '') or '').replace('nan', ''),
                     # 成長グラフ: 直近6走の力の数字（src/jra_ai.py: recent_runs）
                     'sp': [[q['p'], f"{q['d']} {q['r']} {q['f']}着"] for q in _runs_same(row)
                            if q.get('p') is not None],

@@ -48,7 +48,7 @@ def prep_history(df: pd.DataFrame) -> pd.DataFrame:
         'sf': df['芝/ダート'].map(SURF), '距離': num('距離'), '馬場': df['馬場'].map(BABA),
         '着順': num('着順'), '差': num('タイム差'), '秒': num('走破タイム秒'), '斤量': num('斤量'),
         '騎手': df['騎手'].map(clean_name), '調教師': df['調教師'].map(clean_name),
-        '父': df['父'].astype(str), '母父': df['母父'].astype(str),
+        '父': ped_names(df['父']), '母父': ped_names(df['母父']), '母': ped_names(df['母']) if '母' in df.columns else '',
         '体重': num('当日馬体重'), '上り': num('上り'), 'レース名': df['レース名'].astype(str), 'pace': num('前半ペース値'),
     })
     # 所属（東=美浦 0 / 西=栗東 1）は調教師名の頭の [東]/[西] から。付いていない行は同じ調教師のいちばん多い方
@@ -88,6 +88,13 @@ def attach_events(h: pd.DataFrame, path: str) -> pd.DataFrame:
     for c, w in zip(EV, ('出遅れ|発進不良|立上', '不利|被害|受け', '鼻出血|細動|跛行')):
         h[c] = x.str.contains(w) * 1.0
     return h
+
+
+def ped_names(x: pd.Series) -> pd.Series:
+    """血統の名前の表記をそろえる（同じ父が「ドレフォン」と「ドレフォンDrefong(米)」に割れていた・2026-12-22）。"""
+    from src.pedigree import key
+    x = x.astype(str)
+    return x.map({v: key(v) for v in x.unique()})
 
 
 def clean_name(s) -> str:
@@ -641,8 +648,11 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
             runs[c] = runs[c].astype('category')
         elif runs[c].dtype == 'float64' and c not in ('RT', 'RTp', 'TF', 'J', 'inc', 'pz', 'upx'):
             runs[c] = runs[c].astype('float32')
+    sib = h[h['deb'] & (h['sf'] < 2) & ~h['母'].isin(['', '不明', 'nan'])] if '母' in h.columns else h.iloc[:0].assign(母='')
+    sib = pd.DataFrame({'母': sib['母'], '馬ID': sib['馬ID'], '日付': sib['日付'], '着順': sib['着順'].astype(int),
+                        't0': (sib['着順'] <= 3) * 1.0 - np.minimum(3 / sib['頭数'], 1)}).reset_index(drop=True)
     state = {'version': VERSION, 'runs': runs.reset_index(drop=True), 'rate': rt, 'tabs': tabs, 'dec': dec, 'data_max': str(h['日付'].max().date()),
-             'par': course_par(h),
+             'par': course_par(h), 'sib': sib,
              'names': {'騎手': sorted(h['騎手'].unique()), '調教師': sorted(h['調教師'].unique())}}
     return d, state
 
@@ -838,6 +848,32 @@ def explain(models, X: pd.DataFrame, k: float) -> list:
     return [sorted(((a, round(float(b), 3)) for a, b in r.items()), key=lambda q: -q[1]) for _, r in t.iterrows()]
 
 
+SIB_K, SIB_C = 4.0, 1.7      # 学習外の新馬戦 902R で当てはめ（年ごとに 2.0 / 1.7 / 1.4）
+
+
+def siblings(state: dict, dams, ids, date) -> pd.DataFrame:
+    """同じ母の兄姉（この日より前に JRA の平地でデビューした馬）のデビュー戦。n 頭数・t3 3着内の数・s 頭数から見た見込みとの差（なまし付き）。"""
+    q = state.get('sib')
+    out = pd.DataFrame({'n': 0, 't3': 0, 's': 0.0}, index=range(len(dams)))
+    if q is None or not len(q):
+        return out
+    q = q[(q['日付'] < pd.Timestamp(date)) & q['母'].isin([d for d in dams if d not in ('', '不明', 'nan')])]
+    for i, (d, h) in enumerate(zip(dams, ids)):
+        x = q[(q['母'] == d) & (q['馬ID'] != h)]
+        if len(x):
+            out.loc[i] = [len(x), int((x['着順'] <= 3).sum()), x['t0'].sum() / (len(x) + SIB_K)]
+    return out
+
+
+def debut_shift(e: pd.DataFrame, x: pd.DataFrame, state: dict, date):
+    """全馬が初出走のレースだけ、兄姉のデビュー戦の成績で勝率を動かす（docs/debut_2026-12-22.md）。それ以外のレースは None。
+    2戦目以降は本人の走りの方がずっと確かで、兄姉を足しても当たりは良くならなかった。"""
+    if int(x['sf'].iloc[0]) > 1 or '母' not in e.columns or x['cn'].fillna(0).max() > 0:
+        return None
+    s = siblings(state, e['母'].astype(str).tolist(), e['馬ID'].astype(str).tolist(), date)
+    return s.assign(dv=SIB_C * s['s'].astype(float)) if s['n'].sum() else None
+
+
 def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None) -> pd.DataFrame:
     """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。
     bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。"""
@@ -862,6 +898,12 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         why = explain(model['flat'], X, model['k'])
         coef = model['place_flat']
     p0 = p = race_softmax(z, s, n)
+    sb = debut_shift(entries.reset_index(drop=True), x, state, date)
+    if sb is not None:
+        dv = sb['dv'].values - float(p0 @ sb['dv'].values)
+        p0 = p0 * np.exp(dv)
+        p0 = p = p0 / p0.sum()
+        why = [sorted(w + [('兄姉', round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
     if bias and int(x['sf'].iloc[0]) < 2:
         from src import track_bias as T
         dv = T.shift(bias, x['crm'], x['馬番'])
@@ -871,7 +913,9 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     pp = x['pp'].values if 'pp' in x.columns else np.full(len(x), np.nan)
     out = pd.DataFrame({'pp': pp, 'known': x['c1mean'].notna().values, 'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})
+    out['兄姉'] = [f'兄姉{int(n)}頭のデビュー戦は3着内{int(t)}頭' if n else '' for n, t in zip(sb['n'], sb['t3'])] if sb is not None else ''
     out.attrs['pace'] = pace
+    out.attrs['debut'] = bool(int(x['sf'].iloc[0]) < 2 and x['cn'].fillna(0).max() == 0)
     return out
 
 
@@ -893,7 +937,8 @@ def entries_from_df(df: pd.DataFrame, rid: str, cls, oik: dict, state: dict) -> 
         '枠番': pd.Series(num('枠番')).replace(0, np.nan).values, '場': df['競馬場'].astype(str).values,
         'sf': df['芝/ダート'].astype(str).map(SURF).astype(int).values, '距離': num('距離'),
         '馬場': df['馬場'].astype(str).map(BABA).astype(float).values, 'cls': float(cls), '斤量': num('斤量'),
-        '騎手': name('騎手'), '調教師': name('調教師'), '父': df['父'].astype(str).values, '母父': df['母父'].astype(str).values,
+        '騎手': name('騎手'), '調教師': name('調教師'), '父': ped_names(df['父']).values, '母父': ped_names(df['母父']).values,
+        '母': ped_names(df['母']).values if '母' in df.columns else '',
         '性': sa.str[0].map({'牡': 0, '牝': 1, 'セ': 2}).astype(float).values,
         '年齢': pd.to_numeric(sa.str.extract(r'(\d+)')[0], errors='coerce').astype(float).values,
         'aff': (df['所属'].astype(str).str[:2].map({'美浦': 0.0, '栗東': 1.0}) if '所属' in df.columns else pd.Series(np.nan, df.index)).values,
@@ -920,6 +965,8 @@ def reason_text(df: pd.DataFrame) -> str:
         note['調教'] = f'{grade}評価'
     if str(r.get('騎手', '') or '') not in ('', 'nan'):
         note['騎手'] = str(r['騎手'])
+    if isinstance(r.get('兄姉'), str) and r.get('兄姉'):
+        note['兄姉'] = r['兄姉']
     if str(r.get('父', '') or '') not in ('', 'nan', '不明'):
         note['血統'] = f"父{r['父']}"
     bias = r.get('馬場の偏り')
