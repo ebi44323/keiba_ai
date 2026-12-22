@@ -618,8 +618,8 @@ def recent_runs(state: dict, ids, date, n: int = 6) -> list:
     for i in ids:
         g = by.get(i)
         out.append([] if g is None else [
-            {'d': f'{d:%y/%m}', 'r': _race_name(nm), 'f': int(f), 'p': power(p)}
-            for d, nm, f, p in zip(g['日付'], g['レース名'], g['着順'], g['RTp'])])
+            {'d': f'{d:%y/%m}', 'r': _race_name(nm), 'f': int(f), 'p': power(p), 's': int(sf)}
+            for d, nm, f, p, sf in zip(g['日付'], g['レース名'], g['着順'], g['RTp'], g['sf'])])
     return out
 
 

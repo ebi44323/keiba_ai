@@ -64,9 +64,16 @@ def _is_new(df) -> bool:
     return 'AIの版' in df.columns and str(df['AIの版'].iloc[0]) == '新'
 
 
-def _runs(r) -> list:
+def runs_same(r) -> list:
+    """近走のうち今日と同じ馬場（芝/ダート/障害）のものだけ。力の数字は馬場ごとに別の物差しなので混ぜない。"""
+    from src.jra_ai import SURF
     v = r.get('力の推移')
-    return v if isinstance(v, list) else []
+    v = v if isinstance(v, list) else []
+    s = SURF.get(str(r.get('芝/ダート', '')))
+    return [q for q in v if s is None or q.get('s', s) == s]
+
+
+_runs = runs_same
 
 
 # ─────────────────────────── 一面 ───────────────────────────
@@ -90,10 +97,10 @@ def front_page(results: list) -> dict:
         runs = _runs(a)
         if runs:
             z = runs[-1]
-            l.append(f"前走は{z['r'] or '条件戦'}{z['f']}着")
+            l.append(f"直近の{a.get('芝/ダート', '')}は{z['r'] or '条件戦'}{z['f']}着")
             best = max((q for q in runs if q['p'] is not None), key=lambda q: q['p'], default=None)
             if best is not None:
-                l.append(f"近{len(runs)}走でいちばん走ったのは{best['r'] or best['d']}（力の数字 {best['p']}）")
+                l.append(f"近走でいちばん走ったのは{best['r'] or best['d']}（力の数字 {best['p']}）")
         rk = _f(a.get('力順'))
         if rk:
             l.append(f"力の比較はメンバー{int(rk)}位")
@@ -161,9 +168,9 @@ def _trend(r):
     if len(p) < 3:
         return ''
     if p[-1] >= max(p[:-1]):
-        return f'前走が近{len(p)}走でいちばんの走り（{p[-1]}）'
+        return f'直近が近走でいちばんの走り（{p[-1]}）'
     if p[-1] <= max(p) - 12:
-        return f'前走は{p[-1]}と崩れたが、{max(p)}で走った実績がある'
+        return f'直近は{p[-1]}と崩れたが、{max(p)}で走った実績がある'
     return ''
 
 

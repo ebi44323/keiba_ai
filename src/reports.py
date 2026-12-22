@@ -258,7 +258,7 @@ __FORMATION_ASSETS__
 </div>
 <footer>
   勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。数値は参考情報で的中を保証しません。<br>
-  折れ線と「前走」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別々に測っています。<br>
+  折れ線と「直近」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別の物差しなので、今日と同じ馬場の走りだけを出しています。<br>
   伊藤ホンメと風穴あけるズは架空の記者で、コメントはAIの数字から自動で組み立てています。<br>
   👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
   keiba-ebye — オフライン表示OK / スマホ最適
@@ -318,7 +318,7 @@ function spark(s){
   const best=Math.max.apply(null,v.map(x=>x[0])), last=v[v.length-1][0];
   return '<span class="spk" title="'+v.map(x=>x[1]+' '+x[0]).join(' / ')+'"><svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true"><polyline points="'
     +v.map((x,i)=>X(i).toFixed(1)+','+Y(x[0]).toFixed(1)).join(' ')+'"/><circle cx="'+X(v.length-1).toFixed(1)+'" cy="'+Y(last).toFixed(1)+'" r="3"/></svg>'
-    +'<span class="num">前走'+last+(best>last?('・最高'+best):'・自己最高')+'</span></span>';
+    +'<span class="num">直近'+last+(best>last?('・最高'+best):'・自己最高')+'</span></span>';
 }
 function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div class="rivh">⚔️ 因縁の対決</div>'+a.map(x=>'<div class="rivl"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')+'</div>'; }
 function wrHtml(w){ if(!w||!w.h) return ''; return '<div class="wr2"><div class="w1"><b>🎯 伊藤ホンメ</b><small>本命党・推しは'+w.h.k+'</small><p>'+w.h.c+'</p></div>'
@@ -330,7 +330,7 @@ function buildSpecial(){
     const lo=Math.max(60,Math.min.apply(null,all)-2), hi=Math.max.apply(null,all)+2, X=v=>(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*100;
     const tk=[70,80,90,100].filter(v=>v>lo&&v<hi);
     return '<article class="sp"><div class="sp-h"><small>特別号 '+s.rc+(s.t?(' '+s.t):'')+'</small><h2>'+s.title+'</h2></div>'
-      +'<h3>全頭の力くらべ</h3><p class="fp-n">薄い点が近6走それぞれの走り、濃い点が今の力の見積もり。90が古馬2勝クラスの勝ち馬、100がG1の勝ち馬の目安（2歳はまだ低めに出ます）。点を押すとどのレースか出ます。</p>'
+      +'<h3>全頭の力くらべ</h3><p class="fp-n">薄い点が近6走のうち今日と同じ馬場での走り、濃い点が今の力の見積もり。90が古馬2勝クラスの勝ち馬、100がG1の勝ち馬の目安（2歳はまだ低めに出ます）。点を押すとどのレースか出ます。</p>'
       +'<div class="sp-t"><div class="sp-ax"><span></span><div>'+tk.map(v=>'<i class="num" style="left:'+X(v)+'%">'+v+'</i>').join('')+'</div><span class="num">勝率</span></div>'
       +s.rows.map(r=>'<div class="sp-r"><span><em>'+(r.mk||'')+'</em>'+r.no+' '+r.nm+'</span><div class="sp-p">'+tk.map(v=>'<u style="left:'+X(v)+'%"></u>').join('')
         +r.r.map(x=>'<button type="button" class="sp-d" style="left:'+X(x[0])+'%" data-t="'+r.nm+'　'+x[1]+'　'+x[0]+'" aria-label="'+x[1]+' '+x[0]+'"></button>').join('')
@@ -535,6 +535,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
     if all_memos is None:
         all_memos = {}
     try:
+        from src.paper import runs_same as _runs_same
         races_data, special = [], []
         for r in results_list:
             df = r.get('df')
@@ -574,7 +575,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                     'pf': [list(t) for t in _prev_tags(row.get('前走フラグ', ''))],
                     'pm': str(row.get('前走メモ', '') or ''),
                     # 成長グラフ: 直近6走の力の数字（src/jra_ai.py: recent_runs）
-                    'sp': [[q['p'], f"{q['d']} {q['r']} {q['f']}着"] for q in (row.get('力の推移') if isinstance(row.get('力の推移'), list) else [])
+                    'sp': [[q['p'], f"{q['d']} {q['r']} {q['f']}着"] for q in _runs_same(row)
                            if q.get('p') is not None],
                     # 危険な人気馬の理由（src/insights.py: danger_reasons・2026-12-19 改定）
                     'dg': _dgr[_hi] if _hi < len(_dgr) else '',
