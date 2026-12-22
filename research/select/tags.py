@@ -1,5 +1,5 @@
-import sys; sys.path.insert(0,'/home/user/keiba_ai'); import numpy as np,pandas as pd
-S='/tmp/claude-0/s/371934634539/scratchpad/'; r=sys.argv[1]; d=pd.read_pickle(f'd_{r}.pkl'); d['n']=d.groupby('rid')['馬番'].transform('size'); d['rk']=d.groupby('rid').ai.rank(ascending=False,method='first'); d['pop']=d.groupby('rid').mk.rank(ascending=False,method='first')
+import sys; sys.path.insert(0,'.'); import numpy as np,pandas as pd
+S='data/'; r=sys.argv[1]; d=pd.read_pickle(S+f'd_{r}.pkl'); d['n']=d.groupby('rid')['馬番'].transform('size'); d['rk']=d.groupby('rid').ai.rank(ascending=False,method='first'); d['pop']=d.groupby('rid').mk.rank(ascending=False,method='first')
 b=pd.qcut(d['単勝'],40,duplicates='drop').cat.codes; f=pd.cut(d.n,[0,10,14,18]).cat.codes
 for c in('tan','fk'): d['e'+c]=d.groupby([b,f])[c].transform('mean')
 t=pd.read_pickle(S+({'J':'w3/tab3.pkl','N':'nk4/tab.pkl','B':'bn/tab.pkl'}[r])); t['rid']=t.rid.astype(str); t['馬番']=t['馬番'].astype(int); t['日付']=pd.to_datetime(t['日付'])

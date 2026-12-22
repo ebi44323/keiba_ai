@@ -1,5 +1,5 @@
-import sys; sys.path.insert(0,'/home/user/keiba_ai'); import numpy as np,pandas as pd; from src import jra_ai as J; from scipy.optimize import minimize
-S='/tmp/claude-0/s/371934634539/scratchpad/'; r=sys.argv[1]; d=pd.read_pickle(f'd_{r}.pkl'); rg=np.random.default_rng(0)
+import sys; sys.path.insert(0,'.'); import numpy as np,pandas as pd; from src import jra_ai as J; from scipy.optimize import minimize
+S='data/'; r=sys.argv[1]; d=pd.read_pickle(S+f'd_{r}.pkl'); rg=np.random.default_rng(0)
 c=['rid','場','sf','距離','馬場','レース名','頭数','cls']; 
 t=pd.read_pickle(S+('w3/tab3.pkl' if r=='J' else 'nk4/tab.pkl')); t['rid']=t.rid.astype(str); R=t[c+['年齢']].groupby('rid').agg({**{x:'first' for x in c[1:]},'年齢':['min','max']}); R.columns=['場','sf','距離','馬場','レース名','頭数','cls','amin','amax']
 nm=R['レース名'].astype(str); G={}
