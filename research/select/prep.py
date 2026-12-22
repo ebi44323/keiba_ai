@@ -5,7 +5,7 @@ def norm(c):
 def pay(p,src):
     p=p.copy(); p.columns=['rid','k','c','pay']; p['rid']=p.rid.astype(str); return p
 P={}
-a=pd.read_csv('payouts.csv',dtype=str); b=pd.read_csv('/home/user/keiba_ai/payouts_exotic.csv',dtype=str); P['J']=pd.concat([pay(a,0),pay(b,0)])
+a=pd.read_csv('payouts.csv',dtype=str); b=pd.read_csv('payouts_exotic.csv',dtype=str); P['J']=pd.concat([pay(a,0),pay(b,0)])
 P['N']=pay(pd.read_pickle(S+'nar_all/nar_pay.pkl'),0); P['B']=pay(pd.read_pickle(S+'ban/nar_pay.pkl'),0)
 o={}
 v=pd.read_pickle(S+'w3/oos_v3.pkl'); v['rid']=v.rid.astype(str); o['J']=v[['rid','馬番','日付','着順','ai','単勝','cls']]
