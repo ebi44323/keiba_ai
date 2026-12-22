@@ -2,11 +2,12 @@
 
 JRA の朝刊・夕刊（src/sports_view.py）と同じ見た目で、「いつもの」と切り替えられる。予想は作らず、build_race() の結果を並べ替えて見せるだけ。
 中身: 一面 → 本日の番付・人気と割れたレース・人気薄の印 → 全レースの印 → 場ごとの馬柱（右が1番・馬を押すと一口メモ）。
-馬柱の印は3段: AI（勝率の順）・3着内（3着以内の見込みの順）・近走（前3走の、勝ち馬との秒差の平均が小さい順）。
+馬柱の印は3段: AI（勝率の順）・力（相手関係から出した力の順）・時計（馬場の速さをならした時計の順）。
+力と時計が無いレース（v2 の AI を使わないレース）は 3着内（3着以内の見込みの順）・近走（前3走の、勝ち馬との秒差の平均が小さい順）。
 """
 import json
 
-from src.nankan import umatan, sanrentan, kin_txt
+from src.nankan import form_box, umatan, sanrentan, kin_txt
 from src.formation_view import waku_of
 from src.sports_view import SPORTS_BASE
 
@@ -39,7 +40,8 @@ def race_data(info: dict, tag_cls) -> dict:
                     'ev': round(h['期待値'], 2) if h.get('期待値') is not None else None, 'o': h.get('オッズ') or 0, 'nk': h.get('人気') or 0,
                     'j': h.get('騎手', ''), 'sa': h.get('性齢', ''), 'kg': kg,
                     'bw': (f"{h['馬体重']}kg" + (f'({d:+d})' if d is not None else '')) if h.get('馬体重') else '',
-                    'tags': [[t, tag_cls(t)] for t in h.get('tags', [])], 'l3': (h.get('近走') or [])[:3]})
+                    'tags': [[t, tag_cls(t)] for t in h.get('tags', [])], 'l3': (h.get('近走') or [])[:3],
+                    'rk': h.get('力順'), 'tk': h.get('時計順')})
     bets = []
     if hs:
         um = umatan(hs)
@@ -51,12 +53,12 @@ def race_data(info: dict, tag_cls) -> dict:
                 bets.append(['三連単', [[f'{a}→{b}→{c}', f'{p * 100:.1f}%'] for p, a, b, c in st]])
     return {'k': str(info.get('race_id', '')), 'v': info['place'], 'r': info['R'], 't': info.get('time', ''), 'title': info.get('name', ''),
             'g': (info.get('grade_name') or '重賞') if info.get('grade') else '', 'c': info.get('course') or '', 'b': {'稍': '稍重', '不': '不良'}.get(info.get('baba') or '', info.get('baba') or ''),
-            'ai': 1 if info.get('ai') else 0, 'yoso': 1 if info.get('odds_status') == 'yoso' else 0, 'pace': info.get('pace') or '', 'bets': bets, 'horses': out}
+            'ai': 1 if info.get('ai') else 0, 'v2': 1 if info.get('v2') else 0, 'yoso': 1 if info.get('odds_status') == 'yoso' else 0, 'pace': info.get('pace') or '', 'bets': bets, 'horses': out}
 
 
 def script(races, date_txt: str, tag_cls) -> str:
     data = json.dumps([race_data(r, tag_cls) for r in races if r.get('ranked')], ensure_ascii=False).replace('</', '<\\/')
-    return ('<script>\nconst R=' + data + ';\nconst DATE_S=' + json.dumps(date_txt, ensure_ascii=False) + ';\n' + SPORTS_BASE + _JS + '</script>')
+    return ('<script>\nconst R=' + data + ';\nconst FB=' + json.dumps(form_box(races), ensure_ascii=False).replace('</', '<\\/') + ';\nconst DATE_S=' + json.dumps(date_txt, ensure_ascii=False) + ';\n' + SPORTS_BASE + _JS + '</script>')
 
 
 _JS = r"""
@@ -85,8 +87,8 @@ function raceHead(rc){
 const mg=h=>{const v=(h.l3||[]).map(q=>q[2]).filter(x=>x!=null).map(x=>Math.max(0,x)); return v.length>=2?-v.reduce((p,q)=>p+q,0)/v.length:null;};
 let SV='';
 function bashira(rc){
-  const hs=rc.horses.slice().sort((a,b)=>a.no-b.no), m2=rankMk(hs,h=>h.p), m3=rankMk(hs,mg), top=rc.horses[0].no;
-  const lab='<div class="hl nk">'+['番',rc.ai?'AI':'目安','3着内','近走','馬名','性齢','騎手','単勝','勝率','前走','2走','3走'].map(x=>'<span>'+x+'</span>').join('')+'</div>';
+  const hs=rc.horses.slice().sort((a,b)=>a.no-b.no), m2=rankMk(hs,rc.v2?h=>h.rk?-h.rk:null:h=>h.p), m3=rankMk(hs,rc.v2?h=>h.tk?-h.tk:null:mg), top=rc.horses[0].no;
+  const lab='<div class="hl nk">'+['番',rc.ai?'AI':'目安',rc.v2?'力':'3着内',rc.v2?'時計':'近走','馬名','性齢','騎手','単勝','勝率','前走','2走','3走'].map(x=>'<span>'+x+'</span>').join('')+'</div>';
   return '<div class="bk"><div class="bkr">'+lab+hs.map((h,i)=>'<button type="button" class="hc nk'+(h.no===top?' on':'')+'" data-no="'+h.no+'" aria-label="'+h.no+'番 '+esc(h.nm)+'"><span class="wn '+WK(h.wk)+'">'+h.no+'</span><span class="m1">'+(h.mk||'')+'</span><span class="m2">'+m2[i]+'</span><span class="m2">'+m3[i]+'</span>'
       +'<span class="vn vv'+(h.nm.length>7?' l':'')+'">'+VV(h.nm)+'</span><span>'+esc(h.sa)+'</span><span class="vj vv'+((h.j||'').length>4?' l':'')+'">'+VV(h.j)+'</span><span class="od">'+(h.nk?h.o.toFixed(1)+'<small>'+h.nk+'人気</small>':'—')+'</span><span class="pw'+(h.no===top?' t':'')+'">'+(h.w<9.95?h.w.toFixed(1):Math.round(h.w))+'%</span>'
       +[0,1,2].map(k=>{const q=(h.l3||[])[k]; return '<span class="rn3">'+(q?'<b class="'+(q[1]===1?'g1':'')+'">'+(q[1]||'—')+'</b><small>'+esc((q[0]||'').slice(0,2))+'</small>':'')+'</span>';}).join('')+'</button>').join('')+'</div></div>';
@@ -94,7 +96,7 @@ function bashira(rc){
 function memoOf(rc,no){
   const h=rc.horses.find(x=>x.no===no), L=h.l3||[];
   return WQ(h.no,h.wk)+' <b class="n">'+(h.mk||'')+esc(h.nm)+'</b>'+[h.sa,h.kg,h.bw,h.j].filter(Boolean).map(esc).join('・')
-    +'<div class="num">'+W(rc)+'<b>'+h.w.toFixed(1)+'%</b>'+(h.p!=null?'・3着以内<b>'+h.p+'%</b>':'')+(h.ev!=null?'・期待値'+h.ev.toFixed(2):'')+'</div>'
+    +'<div class="num">'+W(rc)+'<b>'+h.w.toFixed(1)+'%</b>'+(h.p!=null?'・3着以内<b>'+h.p+'%</b>':'')+(h.ev!=null?'・期待値'+h.ev.toFixed(2):'')+(h.rk?'・力'+h.rk+'位':'')+(h.tk?'・時計'+h.tk+'位':'')+'</div>'
     +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+esc(q[0])+(q[1]?q[1]+'着':'')+(q[2]!=null&&q[1]!==1?'（'+Math.max(0,q[2]).toFixed(1)+'秒差）':'')).join('、')+'</div>':'')
     +(h.tags.length?'<div>'+h.tags.map(t=>'<span class="tag '+t[1]+'">'+esc(t[0])+'</span>').join(' ')+'</div>':'');
 }
@@ -124,10 +126,11 @@ function buildSports(){
   if(sp.length) h+='<section class="bx y"><h3>1番人気を下げたレース</h3>'+sp.map(x=>bz(x.r,'1人気',x.f,'AI'+(x.r.horses.indexOf(x.f)+1)+'番手','s','・◎は'+x.r.horses[0].no+' '+esc(x.r.horses[0].nm))).join('')+'<p>1番人気をAIが3番手以下にしたレース。学習していない年の成績では、勝つ回数は1番人気のほうが多い。</p></section>';
   const lo=[]; ai.forEach(r=>r.horses.slice(0,5).forEach(x=>{if(x.nk>=6)lo.push([r,x]);})); lo.sort((p,q)=>(q[1].p||0)-(p[1].p||0));
   if(lo.length) h+='<section class="bx b"><h3>人気薄の印（6番人気以下）</h3>'+lo.slice(0,5).map(q=>bz(q[0],'印',q[1],q[1].o.toFixed(1)+'倍','s',q[1].p!=null?'・3着以内'+q[1].p+'%':'')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
+  [[FB.jk,'乗れてる騎手','鞍'],[FB.tk,'乗れてる厩舎','頭']].forEach(q0=>{ if(q0[0].length) h+='<section class="bx b"><h3>'+q0[1]+'</h3>'+q0[0].map(x=>{const r=R.find(q=>q.v+q.r+'R'===x.rc); return '<button type="button" class="bz s" data-k="'+(r?r.k:'')+'"><em style="font-size:12px;white-space:nowrap">'+esc(x.j)+'</em><span><b>'+esc(x.rc+' '+x.m)+'</b><small>3着以内 '+x.t+'回／'+x.n+q0[2]+'（いつもどおりなら'+Math.round(x.x)+'回）</small></span><i class="num">+'+Math.round(x.t-x.x)+'</i></button>';}).join('')+'<p>直近60日。馬の力といつもの腕から見込まれる回数より、どれだけ多く3着以内に来たか。AIの勝率にも入っています。</p></section>'; });
   h+='</div><div class="sh">全レースの印<small>左から◎〇▲（色は枠）。数字は◎の勝率</small></div><table class="it"><thead><tr><th style="width:auto">レース</th><th>発走</th><th>◎〇▲</th><th>勝率</th></tr></thead><tbody>'
     +R.map(r=>'<tr><td class="num" style="width:auto;white-space:nowrap;padding:0 8px">'+r.v+r.r+'R</td><td class="num">'+r.t+'</td><td><button type="button" data-k="'+r.k+'" aria-label="'+r.v+r.r+'Rへ"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span></button></td><td class="num">'+Math.round(r.horses[0].w)+'%'+(r.ai?'':'<small>目安</small>')+'</td></tr>').join('')+'</tbody></table>';
   h+='<div class="vt" role="group" aria-label="競馬場">'+vs.map(v=>'<button type="button" data-v="'+v+'">'+v+'</button>').join('')+'</div>'
-    +'<p class="fp-n" style="font-size:12.5px;color:var(--muted);margin:9px 0 0;line-height:1.6">馬柱は右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から 勝率・3着以内の見込み・近走（前3走の、勝ち馬との秒差の平均が小さい順）の順位。近走の印は場やクラスの違いを直していません。</p><div id="sp-races"></div>';
+    +'<p class="fp-n" style="font-size:12.5px;color:var(--muted);margin:9px 0 0;line-height:1.6">馬柱は右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から 勝率・力（誰にどれだけの差で勝ち負けしたか）・時計（その日の馬場の速さを直した時計）の順位。力と時計が無いレースは 3着以内の見込み・近走（前3走の秒差の平均）です。</p><div id="sp-races"></div>';
   el.innerHTML=h; buildVenue();
   el.addEventListener('click',e=>{
     const t=e.target.closest('.vt button'); if(t){SV=t.dataset.v; buildVenue(); return;}

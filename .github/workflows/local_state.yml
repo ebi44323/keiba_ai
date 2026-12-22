@@ -1,0 +1,48 @@
+name: 地方の AI の表を作り直す
+
+# 南関東・ばんえいの AI v2 が引く表（馬の力・時計・騎手や厩舎の近況）を、前日までの結果で作り直して HF Hub に置く。再学習ではない。
+# ふだんは auto_morning.yml の最後が毎朝やる。これは手動用。
+#   seed_branch: 結果の蓄積を置いたブランチ（最初の1回だけ。例 nankan-data）。空なら HF Hub の蓄積に足す
+#   start      : この日（YYYYMMDD）から取り直す
+# 【必要な GitHub Secrets】 HF_TOKEN / HF_REPO_ID
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed_branch:
+        description: '結果の蓄積を置いたブランチ（最初の1回だけ）'
+        default: ''
+      start:
+        description: 'この日から取り直す YYYYMMDD'
+        default: ''
+
+concurrency:
+  group: local-state
+  cancel-in-progress: false
+
+jobs:
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: github.event.inputs.seed_branch != ''
+        with:
+          ref: ${{ github.event.inputs.seed_branch }}
+          path: seed_data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install --quiet requests==2.32.5 huggingface_hub==1.7.2 lightgbm==4.6.0 pandas==2.3.3 numpy==2.4.2 scipy
+      - name: 表を作る
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+          SEED:  ${{ github.event.inputs.seed_branch }}
+          START: ${{ github.event.inputs.start }}
+        run: |
+          ARGS=""
+          if [ -n "$SEED" ]; then ARGS="$ARGS --seed seed_data"; fi
+          if [ -n "$START" ]; then ARGS="$ARGS --start $START"; fi
+          python build_local_state.py $ARGS

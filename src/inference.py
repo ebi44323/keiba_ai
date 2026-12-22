@@ -843,6 +843,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                         pace_text = f"{_pc['emoji']} 想定{_pc['label']}｜前に行きそうな馬 {_pc['front']}頭/{_pc['n']}頭"
                 df_test['力の推移'] = jra_ai.recent_runs(_st, df_test['馬ID'], race_date_obj)
                 df_test['騎手の調子'] = jra_ai.jockey_form(_st, _e['騎手'], race_date_obj)
+                df_test['厩舎の調子'] = jra_ai.jockey_form(_st, _e['調教師'], race_date_obj, col='調教師')
                 _rivals = jra_ai.rivals(_st, df_test['馬ID'], race_date_obj)
         except Exception as _je:
             logger.warning(f'JRA AI での予想に失敗（旧AIのまま）: {_je}', exc_info=True)

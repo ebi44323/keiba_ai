@@ -17,7 +17,7 @@ v2026-12-21aa から印・勝率は AI（src/banei_ai.py・banei_ai/）。AI が
 import re
 import datetime
 
-from src.nankan import _get, _txt, _BASE, fetch_odds, race_list
+from src.nankan import _get, _txt, _BASE, _power, fetch_odds, power_txt, race_list
 
 PLACE = '65'
 N_LAST = 3
@@ -52,6 +52,8 @@ def parse_shutuba(html: str) -> dict:
         if not m:
             continue
         h['馬番'] = int(m.group(1))
+        m = re.search(r'class="Waku(\d)"', row)
+        h['枠番'] = int(m.group(1)) if m else 0
         m = re.search(r'class="HorseName">.*?/horse/(\w+)"[^>]*>([^<]+)<', row, re.S)
         h['馬ID'], h['馬名'] = (m.group(1), m.group(2).strip()) if m else ('', '')
         m = re.search(r'class="Age">\s*([^<\s]+)', row)
@@ -63,6 +65,8 @@ def parse_shutuba(html: str) -> dict:
         h['斤量'] = float(m.group(1)) if m else None
         m = re.search(r'class="Jockey">.*?title="([^"]+)"', row, re.S)
         h['騎手'] = m.group(1) if m else ''
+        m = re.search(r'class="Trainer">.*?title="([^"]*)"', row, re.S)
+        h['厩舎'] = m.group(1).strip() if m else ''
         m = re.search(r'class="Weight">\s*(\d+)\s*<small>\(([+-]?\d+)\)', row)
         h['馬体重'] = int(m.group(1)) if m else None
         h['馬体重増減'] = int(m.group(2)) if m else None
@@ -177,9 +181,12 @@ def build_race(race_id: str) -> dict:
         h['tags'] = tags_of(h, past.get(h['馬番'], []))
         h['近走'] = [('ばん', r['着'], r['差']) for r in past.get(h['馬番'], [])[:3]]
     try:
-        from src.banei_ai import predict as _ai_predict
-        wt = {h['馬番']: (h['馬体重'], h['馬体重増減']) for h in info['horses'] if h.get('馬体重')}
-        pr = _ai_predict(phtml, race_id, wt)
+        # v2026-12-22g〜 相手関係の力・斤量・近況まで見る v2（src/banei_power.py）。表が読めないときだけ馬柱だけの v1
+        pr = _power(info, phtml, race_id, 'banei_power')
+        if not pr:
+            from src.banei_ai import predict as _ai_predict
+            wt = {h['馬番']: (h['馬体重'], h['馬体重増減']) for h in info['horses'] if h.get('馬体重')}
+            pr = _ai_predict(phtml, race_id, wt)
     except Exception:
         pr = {}
     for h in info['horses']:
@@ -222,7 +229,7 @@ def format_race(info: dict) -> str:
     for h in hs:
         mk = h['印'] or '　'
         nk = f"{h['人気']}人" if h.get('人気') else ''
-        tg = ' ' + ' '.join(h['tags']) if h['tags'] else ''
+        tg = (f' {power_txt(h)}' if power_txt(h) else '') + (' ' + ' '.join(h['tags']) if h['tags'] else '')
         if not h['印'] and not h['tags']:
             continue
         if info.get('ai'):
@@ -238,11 +245,11 @@ def format_race(info: dict) -> str:
     return '\n'.join(lines)
 
 
-FOOTER_AI = ('🤖ばんえいは AI の勝率（AI%）・3着内率（複%）・期待値。AI はばんえいの 6,296R（2023-06〜2026-12）で学習'
-             '（前5走の着順・勝ち馬との秒差・タイム・斤量の上げ下げ・体重・間隔・騎手・厩舎など。人気とオッズは入れていない）。'
-             '学習外の年（2024〜2026・5,180R）で ◎の勝率 26%（1番人気は 35%）・AUC 0.70（市場 0.79）・勝率の当たり具合は予測どおり。'
+FOOTER_AI = ('🤖ばんえいは AI の勝率（AI%）・3着内率（複%）・期待値。AI は 2023〜の全レースの結果から、相手の強さ・秒差・斤量差で出した「力」と、'
+             '水分をならした時計・騎手と厩舎の近況・前5走を見る。人気とオッズは入れていない。'
+             '学習外の年（2024〜2026）で ◎の勝率 32%（前の版 26%・1番人気は 35%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI8位以下。タグは表示だけ。'
-             '市場の方が正確で、人気薄が売れすぎる（全馬の単勝で72%）。100%は超えない。')
+             '市場の方がまだ正確で、100%は超えない。')
 
 FOOTER = ('ばんえいの目安勝率 = 単勝オッズの勝率 × 💤前走大差負け0.77 だけ。ほかのタグは表示だけ。'
           'ばんえいは人気薄が売れすぎる（全馬の単勝を買うと72%）ので、穴より人気どうしの組の方がまし。')

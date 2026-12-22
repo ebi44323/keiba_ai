@@ -634,7 +634,7 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
         o = oik.drop_duplicates(['rid', '馬番']).set_index(['rid', '馬番'])['oik']
         d['oik'] = o.reindex(pd.MultiIndex.from_frame(d[['rid', '馬番']])).values
     d = race_features(d.sort_values(['日付', 'rid', '馬番']).reset_index(drop=True))
-    runs = h[RUN_COLS + ['dB', 'wet']]
+    runs = h[RUN_COLS + ['dB', 'wet', '調教師']]
     runs = runs[runs['馬ID'].isin(runs.loc[runs['日付'] >= runs['日付'].max() - pd.Timedelta(days=1200), '馬ID'])].copy()
     for c in runs.columns:                       # 置き場所の節約
         if c in ('騎手', 'レース名', '場'):
@@ -930,22 +930,22 @@ def _race_name(s) -> str:
     return re.sub(r'^第\d+回', '', str(s or ''))
 
 
-def jockey_form(state: dict, names, date, days: int = 60) -> list:
-    """騎手ごとの直近 days 日の成績（前日まで・平地）[{n 騎乗数, w 勝ち, t 3着内, x いつもどおりなら何回3着内か}]。朝刊の表示専用。
-    いつもどおり = 乗った馬の力の見込み ＋ その騎手がその前の1年に見込みより多く（少なく）来ていた分。"""
+def jockey_form(state: dict, names, date, days: int = 60, col: str = '騎手') -> list:
+    """騎手（col='調教師' なら厩舎）ごとの直近 days 日の成績（前日まで・平地）[{n 騎乗数, w 勝ち, t 3着内, x いつもどおりなら何回3着内か}]。朝刊の表示専用。
+    いつもどおり = 乗った馬の力の見込み ＋ その騎手・厩舎がその前の1年に見込みより多く（少なく）来ていた分。"""
     date = pd.Timestamp(date)
     q = state['runs']
     q = q[(q['日付'] < date) & (q['日付'] >= date - pd.Timedelta(days=days + 365)) & (q['sf'] < 2)]
     new = q['日付'] >= date - pd.Timedelta(days=days)
-    if not new.any():
+    if not new.any() or col not in q.columns:
         return [None] * len(list(names))
-    q = q.assign(騎手=q['騎手'].astype(str), e3=over_expected(q)[1])
+    q = q.assign(**{col: q[col].astype(str), 'e3': q['e3'] if 'e3' in q.columns else over_expected(q)[1]})
     q = q[q['着順'].notna()]
     q['t'], q['w'] = q['着順'] <= 3, q['着順'] == 1
     new = q['日付'] >= date - pd.Timedelta(days=days)
-    o = q[~new].groupby('騎手')['e3'].agg(['sum', 'count'])
+    o = q[~new].groupby(col)['e3'].agg(['sum', 'count'])
     usual = o['sum'] / (o['count'] + 60)
-    g = q[new].groupby('騎手').agg(n=('t', 'size'), w=('w', 'sum'), t=('t', 'sum'), e=('e3', 'sum'))
+    g = q[new].groupby(col).agg(n=('t', 'size'), w=('w', 'sum'), t=('t', 'sum'), e=('e3', 'sum'))
     return [{'n': int(g.n[k]), 'w': int(g.w[k]), 't': int(g.t[k]), 'x': round(float(g.t[k] - g.e[k] + g.n[k] * usual.get(k, 0.0)), 1)} if k in g.index else None
             for k in map(str, names)]
 

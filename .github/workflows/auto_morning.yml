@@ -106,3 +106,13 @@ jobs:
           git add latest.html meta.json picks.json
           git commit -q -m "朝刊 $(date -u -d '+9 hours' +%Y-%m-%d)"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" morning-report
+
+      - name: 地方（南関東・ばんえい）の AI の表を前日までの結果で更新
+        # JRA の開催が無い日も動く。失敗しても前の表がそのまま残る（build_local_state.py）
+        if: always() && github.event.inputs.no_post != 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          HF_TOKEN:   ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
+        run: python build_local_state.py

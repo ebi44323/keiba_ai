@@ -811,7 +811,7 @@ def test_nankan_sports_view():
     info = dict(race_id='202642122111', place='浦和', R=11, name='テスト特別', time='17:45', course='ダ1500', baba='不', ranked=hs, horses=hs, ai=True, nankan=True)
     page = build_html([info], '20261222')
     assert '<title>keiba-ebye 地方 2026-12-22</title>' in page and 'data-view="std"' in page and 'function buildSports' in page
-    j = json.loads(re.search(r'const R=(\[.*?\]);\nconst DATE_S', page, re.S).group(1))
+    j = json.loads(re.search(r'const R=(\[.*?\]);\nconst FB=', page, re.S).group(1))
     assert j[0]['b'] == '不良' and j[0]['horses'][0]['l3'] == [['浦和', 2, .3], ['大井', None, None]] and len(re.findall('</script>', page)) == len(re.findall('<script', page))
     assert build_html([], '20261222')
 
@@ -1419,6 +1419,75 @@ def test_heavy_able_tag():
     assert f == [True, False, True, False, True, False, False, False, False, False], f
     assert not any('不良能力' in str(x) for x in attach_today_flags(df.assign(馬場='重'))['前走フラグ'])
     assert not any('不良能力' in str(x) for x in attach_today_flags(df.assign(**{'芝/ダート': '障害'}))['前走フラグ'])
+
+def _toy_local(n_days=30, banei=False):
+    """地方の結果の蓄積の形をした作り物（1日4R×8頭・同じ馬が何度も走る）。"""
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(1)
+    pw = rng.normal(0, 1, 90)
+    rows = []
+    for k, d in enumerate(pd.date_range('2025-01-06', periods=n_days, freq='6D')):
+        hs = rng.permutation(90)[:32].reshape(4, 8)
+        for r in range(4):
+            s = 100 - pw[hs[r]] + rng.normal(0, .8, 8)
+            if banei:
+                s = s * 1.2
+            rk = s.argsort().argsort() + 1
+            for i in range(8):
+                x = {'rid': f"2025{'65' if banei else '44'}{d:%m%d}{r + 1:02d}", '馬番': i + 1, '枠番': i + 1, '着順': rk[i], '馬ID': f'h{hs[r][i]}', '性齢': '牡4',
+                     '斤量': 600. + 10 * (i % 3) if banei else 56., '騎手': f'j{i}太郎', '調教師': f't{i}', '秒': round(s[i], 1), '体重': 480, 'レース名': 'C1'}
+                x.update({'騎手ID': f'j{i}', '水分': 2.0} if banei else {'騎手名': f'j{i}太郎', '調教師名': f't{i}', 'c1': i + 1, 'c4': rk[i], '上り': 39 + i * .1,
+                         '父': f's{i % 3}', '母父': 'b', '距離': 1600, '馬場': 0., 'cls': 2., 'prize': 200., 'y2': 0, 'y3': 0, 'pace': 61.})
+                rows.append(x)
+    return pd.DataFrame(rows)
+
+
+def test_local_power_no_leak():
+    """地方の AI v2: 前日までの表から本番の引き方をした特徴量 = 学習の表の値（＝その日の結果を覗いていない）。"""
+    import numpy as np
+    import pandas as pd
+    import warnings
+    from src import nankan_power as NP, banei_power as BP, jra_ai as J
+    warnings.simplefilter('ignore')
+    for mod, ban in ((NP, False), (BP, True)):
+        h = _toy_local(banei=ban)
+        last = h['rid'].str[6:10].max()
+        d, st0 = mod.build(h) if ban else mod.build(h, {})
+        _, st = mod.build(h[h['rid'].str[6:10] < last]) if ban else mod.build(h[h['rid'].str[6:10] < last], {})
+        assert st['data_max'] < st0['data_max']
+        rid = h.loc[h['rid'].str[6:10] == last, 'rid'].iloc[0]
+        q = h[h['rid'] == rid].reset_index(drop=True)
+        e = q[['rid', '馬ID', '馬番', '枠番', '斤量', '騎手', '調教師', 'レース名']].assign(性=0, 年齢=4.0)
+        e = e.assign(水分=2.0) if ban else e.assign(場='44', 距離=1600., 馬場=0., cls=2., prize=200., y2=0, y3=0, 父=q['父'], 母父='b', 騎手=q['騎手名'].map(J.clean_name))
+        date = f'2025-{last[:2]}-{last[2:]}'
+        x = mod.features_from_state(e, st, date).set_index('馬番')
+        t = d[d['rid'] == rid].set_index('馬番').reindex(x.index)
+        for c in mod.POWER_FEATS:
+            if c in J.POS or c == '馬番':
+                continue
+            a, b = x[c].astype(float).values, t[c].astype(float).values
+            assert np.allclose(a, b, atol=1e-3, equal_nan=True), (mod.__name__, c, a, b)
+        # 後の結果が入った表から作り直しても、力は変わらない（振り返りの作り直し）
+        if not ban:
+            y = mod.features_from_state(e, st0, date).set_index('馬番')
+            assert np.allclose(y['RT'], x['RT'], atol=.03)
+        f = J.jockey_form({'runs': st['runs']}, ['t1', 'いない'], date, col='調教師')
+        assert f[0]['n'] > 0 and f[1] is None
+
+
+def test_local_parsers():
+    """地方の結果の読み取りの部品: 通過順・前半のペース・区分・2つの AI の混ぜ方・力の表示。"""
+    from src import nankan_power as NP, nankan as K
+    assert NP.corner_rank('11,9,(3,12),7,1') == {11: 1, 9: 2, 3: 3, 12: 3, 7: 5, 1: 6}
+    assert NP.to_sec('1:52.8') == 112.8 and NP.to_sec('59.9') == 59.9 and NP.to_sec('') != NP.to_sec('')
+    assert abs(NP.front_pace([12.0] * 7, 1400) - 60) < 1e-9 and NP.front_pace([12.], 1400) != NP.front_pace([12.], 1400)
+    assert NP.class_key(float('nan'), 200, 1, 0) > 200 and NP.class_key(3.0, 200, 0, 0) == 3 and NP.class_key(float('nan'), 200, 0, 0) >= 100
+    b = K.blend({1: (.6, .9), 2: (.3, .8), 3: (.1, .7), 4: (.0001, .6)}, {1: (.3, .8), 2: (.5, .9), 3: (.1, .7), 4: (.1, .6)})
+    assert abs(sum(v[0] for v in b.values()) - 1) < 1e-9 and all(v[1] >= v[0] for v in b.values())
+    assert K.blend({}, {1: (1., 1.)}) == {1: (1., 1.)} and K.power_txt({'力順': 1, '時計順': 3}) == '力1位・時計3位' and K.power_txt({}) == ''
+    assert K.form_box([{'place': '大井', 'R': 1, 'ranked': []}]) == {'jk': [], 'tk': []}
+
 
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

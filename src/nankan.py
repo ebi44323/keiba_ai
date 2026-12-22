@@ -129,6 +129,8 @@ def parse_shutuba(html: str) -> dict:
         if not m:
             continue
         h['馬番'] = int(m.group(1))
+        m = re.search(r'class="Waku(\d)"', row)
+        h['枠番'] = int(m.group(1)) if m else 0
         m = re.search(r'class="HorseName">.*?/horse/(\d+)"[^>]*>([^<]+)<', row, re.S)
         h['馬ID'], h['馬名'] = (m.group(1), m.group(2).strip()) if m else ('', '')
         m = re.search(r'class="Age">\s*([^<\s]+)', row)
@@ -143,6 +145,8 @@ def parse_shutuba(html: str) -> dict:
         h['所属'] = m.group(1).strip() if m else ''
         m = re.search(r'class="Trainer">.*?/trainer/(?:result/recent/)?([0-9a-z]+)', row, re.S)
         h['調教師ID'] = m.group(1) if m else ''
+        m = re.search(r'class="Trainer">.*?title="([^"]*)"', row, re.S)
+        h['厩舎'] = m.group(1).strip() if m else ''
         m = re.search(r'class="Popular Txt_R">\s*([\d.]+)', row)
         h['オッズ'] = float(m.group(1)) if m else None
         m = re.search(r'class="Popular Txt_C[^"]*">\s*<span>(\d+)', row)
@@ -504,6 +508,54 @@ def umatan(hs: list, k=3):
     return out[:k]
 
 
+def _power(info: dict, phtml: str, race_id: str, mod: str) -> dict:
+    """v2 の AI（src/nankan_power.py・src/banei_power.py）→ {馬番: (勝率, 3着内率)}。馬に 力・力順・時計順・騎手と厩舎の調子 も付ける。使えなければ {}。"""
+    import importlib
+    try:
+        pr = importlib.import_module('src.' + mod).predict([dict(h, レース名=info.get('name', '')) for h in info['horses']], phtml, race_id)
+    except Exception as e:
+        print(f'{race_id}: v2 の AI が使えません（{type(e).__name__}: {e}）')
+        return {}
+    for k, name in (('rt', '力順'), ('tf', '時計順')):
+        s = sorted((v[k] for v in pr.values() if v.get(k) is not None), reverse=True)
+        for h in info['horses']:
+            v = (pr.get(h['馬番']) or {}).get(k)
+            h[name] = s.index(v) + 1 if v is not None else None
+    for h in info['horses']:
+        v = pr.get(h['馬番']) or {}
+        h['力'], h['騎手の調子'], h['厩舎の調子'] = v.get('rt'), v.get('jf'), v.get('sf')
+    info['v2'] = bool(pr)
+    return {k: (v['w'], v['t']) for k, v in pr.items()}
+
+
+def blend(a: dict, b: dict) -> dict:
+    """2つの AI の (勝率, 3着内率) を幾何平均で半々に混ぜ、勝率は合計1・3着内率は合計3にそろえる。片方しか無ければそのまま。"""
+    ks = [k for k in a if k in b]
+    if len(ks) < 2:
+        return a or b
+    w = {k: (a[k][0] * b[k][0]) ** .5 for k in ks}
+    t = {k: (a[k][1] * b[k][1]) ** .5 for k in ks}
+    sw, st = sum(w.values()), sum(t.values()) / min(3, len(ks))
+    return {k: (w[k] / sw, max(min(t[k] / st, .97), w[k] / sw)) for k in ks}
+
+
+def form_box(races: list, n: int = 4) -> dict:
+    """乗れてる騎手・厩舎（JRA の朝刊と同じ数え方）。{'jk': [...], 'tk': [...]}"""
+    import pandas as pd
+    from src.paper import jockey_box
+    ok = [{'place': r['place'], 'num': r['R'], 'df': pd.DataFrame([{'馬番': h['馬番'], '馬名': h['馬名'], '騎手': h.get('騎手', ''), '厩舎': h.get('厩舎', ''),
+           '勝率(AI予測)': h['目安勝率'], '騎手の調子': h.get('騎手の調子'), '厩舎の調子': h.get('厩舎の調子')} for h in r['ranked']])}
+          for r in races if r.get('v2') and r.get('ranked')]
+    if not ok:
+        return {'jk': [], 'tk': []}
+    return {'jk': jockey_box(ok, n), 'tk': jockey_box(ok, n, col='厩舎', key='厩舎の調子', least=20)}
+
+
+def power_txt(h: dict) -> str:
+    """'力1位・時計3位'。v2 の AI が使えなかったレースは空。"""
+    return '・'.join(f'{a}{h[b]}位' for a, b in (('力', '力順'), ('時計', '時計順')) if h.get(b))
+
+
 def build_race(race_id: str, grade: str = '') -> dict:
     """1レース分を取ってきて整える。失敗したら None。"""
     html = _get(f'{_BASE}/race/shutuba.html?race_id={race_id}')
@@ -559,16 +611,22 @@ def build_race(race_id: str, grade: str = '') -> dict:
             pr = _k_predict(phtml, race_id)
         except Exception:
             pr = {}
+        if info['nankan']:
+            # 南関東の交流重賞は、力・時計を見る南関東 v2 と半々（幾何平均）。73R（2024〜2026・学習外）で
+            # logloss 1.863→1.731・◎勝率 33→41%（docs/nankan_ai2_2026-12-22.md）
+            pr = blend(pr, _power(info, phtml, race_id, 'nankan_power'))
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
     elif info['nankan'] or info['kochi']:
         # 南関東は nankan_ai/、高知ファイナルは高知の馬柱で学習した kochi_ai/（勝率を p^0.75 でならす）
+        # v2026-12-22g〜 南関東は力・時計・近況まで見る v2（src/nankan_power.py）。表が読めないときだけ馬柱だけの v1
+        pr = {} if info['kochi'] else _power(info, phtml, race_id, 'nankan_power')
         try:
             from src.nankan_ai import predict as _ai_predict
-            pr = _ai_predict(phtml, race_id, model='kochi' if info['kochi'] else 'nankan')
+            pr = pr or _ai_predict(phtml, race_id, model='kochi' if info['kochi'] else 'nankan')
         except Exception:
-            pr = {}
+            pr = pr or {}
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
@@ -642,6 +700,8 @@ def format_race(info: dict) -> str:
         tg = ' ' + ' '.join(h['tags']) if h['tags'] else ''
         kt = kin_txt(h)
         kt = f' {kt}' if kt else ''
+        if power_txt(h):
+            tg = f' {power_txt(h)}' + tg
         if info.get('ai'):
             fk = f" 複{h['AI複勝率']*100:.0f}%" if h.get('AI複勝率') else ''
             ev = f" 期待値{h['期待値']:.2f}" if h.get('期待値') is not None else ''
@@ -669,10 +729,10 @@ FOOTER_KOCHI = ('🤖高知ファイナルは AI の勝率（AI%）・3着内率
 
 
 FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・期待値（AI勝率×単勝）。印は AI の順。'
-             'AI は南関東の 13,130R（2022-12〜2026-12）の馬柱で学習（前5走の着順・着差・上り・位置・騎手・厩舎・血統・斤量・体重など。人気とオッズは入れていない）。'
-             '学習外の年（2024〜2026）で ◎の勝率 34〜36%（1番人気は 41〜44%）・勝率の当たり具合は予測どおり。'
+             'AI は南関東4場の全レースの結果（2022-12〜）から、相手関係で出した「力」・馬場の速さを直した「時計」・騎手と厩舎と父の近況・レースの流れを見る。人気とオッズは入れていない。'
+             '学習外の年（2024〜2026・9,632R）で ◎の勝率 39%（前の版 35%・1番人気は 43%）・3着内 71%（65%・74%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI9位以下。'
-             '市場（単勝オッズ）の方が正確で、AI の印も期待値も払戻は見込みどおり（100%は超えない）。タグは表示だけ。')
+             '市場（単勝オッズ）の方がまだ正確で、100%は超えない。タグは表示だけ。')
 
 
 FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東の交流重賞は掛けない）× 7歳以上0.8 × 父の型（🟫ダート血統1.08・🌱芝血統0.91）。'

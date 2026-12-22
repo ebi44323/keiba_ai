@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-22f`
+- 現在: `v2026-12-22g`
 
 ---
 
@@ -34,6 +34,7 @@ fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の�
 auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
 build_jra_ai.py            JRA の予想AI（src/jra_ai.py）の表（毎週 weekly_update.yml）とモデル（--train・手動は jra_ai.yml）を HF Hub に置く
+build_local_state.py       地方の AI v2 の表を前日までの結果で作り直して HF Hub に置く（auto_morning.yml の最後・手動は local_state.yml。再学習ではない）
 build_race_flags.py        （jra_si.csv＝交流重賞AI用の中央馬の直近6走のスピード指数も作る）展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
 
 src/
@@ -63,6 +64,8 @@ src/
   banei.py                 ばんえいの最終3レース（夕方投稿・v2026-12-21aa から印・勝率は AI（banei_ai.py）。AI が無いときは単勝の勝率×前走大差負け0.77・タグは表示だけ）
   kouryu_ai.py             交流重賞（Jpn・G）の AI（どの場でも。335R で学習した12項目の条件付きロジット・モデルは kouryu_ai/model.json・中央馬のスピード指数は jra_si.csv。v2026-12-21ac）
   banei_ai.py              ばんえいの AI（馬柱から前5走・LightGBM 1着/3着内・モデルは banei_ai/。学習は research/banei_ai_*.py）
+  nankan_power.py          ★南関東の AI v2（v2026-12-22g）: 相手関係の力・時計・騎手/厩舎/父の近況＋馬柱。モデル nankan_ai2/・表は HF Hub nankan_state.pkl（毎朝）。読めないときは nankan_ai.py
+  banei_power.py           ★ばんえいの AI v2（v2026-12-22g）: 同じ考え方＋斤量。モデル banei_ai2/・表 banei_state.pkl。読めないときは banei_ai.py
   nankan_html.py           地方のアーティファクト用HTML（nankan-report ブランチ経由で定期タスクが差し替える・v2026-12-21ab から JRA の朝刊と同じカードの見た目＋隊列予想図）
   formation_view.py        隊列予想図（1角の想定隊列の静止画・SVG・JS なし。朝刊・アプリ・地方で共用。v2026-12-21ab でアニメーションのレースシミュレーターから置き換え）
   ume.py                   👁うちの目（市場の勝率からのずれだけ学ぶモデルで、1〜5倍の馬を1.15倍以上に見直したら印。表示専用）
@@ -79,6 +82,7 @@ src/
   discord_notify.yml       5分ごと Discordキューを読んで送信
   discord_weekly_report.yml 週次レポート→Discord
   weekly_update.yml        週次データ更新
+  local_state.yml          地方の AI v2 の表の作り直し（手動。ふだんは auto_morning.yml の最後）
 
 学習データ:
   learning_data_perfect_tier.zip   34MB（git管理・GitHub Actions retrain.yml が使用）
@@ -387,6 +391,12 @@ git push origin main
 ## 現在の状況（2026-12-22 時点）★最新
 
 ### ★JRA の予想AIを作り直した（v2026-12-22a・`docs/jra_ai_2026-12-22.md`）
+- **地方も作り直した（v2026-12-22g・`docs/nankan_ai2_2026-12-22.md`）**: 南関東とばんえいに 相手関係の力・馬場の速さを直した時計・騎手/厩舎の近況 を入れた v2。
+  学習外: 南関東 9,632R で ◎勝率 35→**39%**（1番人気 43）・3着内 65→71・logloss は市場との差が半分に（混ぜたときの AI の重み 0→0.15〜0.22）。ばんえい 5,180R で ◎勝率 26→**32%**（1番人気 35）・◎単回93（1番人気81・100は超えない）。
+  南関東の交流重賞は交流専用 AI と半々（73R で logloss 1.863→1.731）。高知は全レースの結果が無いので v1 のまま。
+  結果の蓄積 `nankan_hist.csv.gz` `banei_hist.csv.gz` と表 `nankan_state.pkl` `banei_state.pkl` は HF Hub。毎朝 `build_local_state.py` が足す。
+  特徴量を変えたら `VERSION` を上げて、モデル（`research/nankan2_train.py` / `banei2_train.py`）と表の両方を作り直す（合わないと v1 に戻る）。
+  地方のページに 力N位・時計N位、乗れてる騎手・厩舎。JRA の朝刊にも「乗れてる厩舎」（表 `runs` に調教師の列が入る次の水曜の更新から出る）。
 - 予想の本体は **`src/jra_ai.py`**。相手と着差で更新する馬の力・場の速さをならした時計・馬の力を差し引いた騎手/厩舎の腕・1着を直接当てる学習。**オッズは一切使わない**。
   学習外 9,875R: ◎勝率 28.3→**30.6%**・複回 84.0→**85.9**・logloss 2.110→2.027（市場 1.909・1番人気 33.9%）。市場にはまだ負けていて100%も超えない。
 - 上の「モデル構成」「特徴量」「AUC」「Optuna」「アンサンブル重み」の章は**旧AI（読めないときの代わり）**の説明。👁うちの目は今も旧AIの特徴量を使う。
