@@ -12,6 +12,7 @@
 """
 import argparse
 import datetime
+import gzip
 import os
 import pickle
 import sys
@@ -32,6 +33,13 @@ MAX_DAYS = 40
 def _hub(name):
     from huggingface_hub import hf_hub_download
     return hf_hub_download(repo_id=os.environ['HF_REPO_ID'], filename=name, repo_type='dataset', token=os.environ.get('HF_TOKEN'))
+
+
+def _pickle(path):
+    with open(path, 'rb') as f:
+        gz = f.read(2) == b'\x1f\x8b'
+    with (gzip.open if gz else open)(path, 'rb') as f:
+        return pickle.load(f)
 
 
 def _upload(path, name):
@@ -101,7 +109,7 @@ def main():
         try:
             t = time.time()
             if k == 'nankan':
-                jst = pickle.load(open(a.jra or _hub(JRA_STATE), 'rb'))
+                jst = _pickle(a.jra or _hub(JRA_STATE))
                 mod, st = NP, NP.build(hists[k], NP.jra_power(jst))[1]
             else:
                 mod, st = BP, BP.build(hists[k])[1]
