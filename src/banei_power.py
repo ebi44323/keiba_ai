@@ -263,7 +263,7 @@ def predict(horses, past_html, rid, state=None, model=None) -> dict:
     n = len(x)
     w = J.race_softmax(meta['k'] * z, np.array([0]), np.array([n]))
     t = J.place_prob(w, np.full(n, n), meta['place'])
-    t = np.maximum(np.clip(t * min(3, n) / t.sum(), 0, .97), w)
+    t = np.maximum(J.to_top3(t, 3), w)
     f = lambda v: None if v != v else round(float(v), 2)                                    # noqa: E731
     out = {int(b): {'w': float(a), 't': float(c), 'rt': f(r), 'tf': f(tf)} for b, a, c, r, tf in zip(x['馬番'], w, t, x['dadj'], x['TFmean'])}
     return with_form(out, x, state['runs'], date)

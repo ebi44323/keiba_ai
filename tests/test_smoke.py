@@ -1483,6 +1483,10 @@ def test_local_parsers():
     assert NP.to_sec('1:52.8') == 112.8 and NP.to_sec('59.9') == 59.9 and NP.to_sec('') != NP.to_sec('')
     assert abs(NP.front_pace([12.0] * 7, 1400) - 60) < 1e-9 and NP.front_pace([12.], 1400) != NP.front_pace([12.], 1400)
     assert NP.class_key(float('nan'), 200, 1, 0) > 200 and NP.class_key(3.0, 200, 0, 0) == 3 and NP.class_key(float('nan'), 200, 0, 0) >= 100
+    import numpy as np
+    from src.jra_ai import to_top3
+    q = to_top3([.9, .8, .3, .2, .1], 3)
+    assert abs(q.sum() - 3) < 1e-6 and (np.diff(q) < 0).all() and .9 < q[0] < .98 and to_top3([.5, .5], 3).tolist() == [.5, .5]
     b = K.blend({1: (.6, .9), 2: (.3, .8), 3: (.1, .7), 4: (.0001, .6)}, {1: (.3, .8), 2: (.5, .9), 3: (.1, .7), 4: (.1, .6)})
     assert abs(sum(v[0] for v in b.values()) - 1) < 1e-9 and all(v[1] >= v[0] for v in b.values())
     assert K.blend({}, {1: (1., 1.)}) == {1: (1., 1.)} and K.power_txt({'力順': 1, '時計順': 3}) == '力1位・時計3位' and K.power_txt({}) == ''

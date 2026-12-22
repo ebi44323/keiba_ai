@@ -765,6 +765,18 @@ JF = ['力', '時計', '初障害', '障害2戦目', '平地の力', '初障害�
       '調教', '騎手', '厩舎']
 
 
+def to_top3(t, k: float) -> np.ndarray:
+    """1レース分の3着内率を、合計が k（ふつう3）になるようにそろえる。掛け算でそろえると強い馬が100%近くまで上がりすぎるので、オッズ比を全馬同じだけ動かす。"""
+    L = np.log(np.clip(t, 1e-6, 1 - 1e-6) / (1 - np.clip(t, 1e-6, 1 - 1e-6)))
+    if len(L) <= k:
+        return np.clip(t, 0, .97)
+    a, b = -20.0, 20.0
+    for _ in range(50):
+        c = (a + b) / 2
+        a, b = (c, b) if (1 / (1 + np.exp(-(L + c)))).sum() < k else (a, c)
+    return 1 / (1 + np.exp(-(L + c)))
+
+
 def jump_design(d: pd.DataFrame) -> pd.DataFrame:
     """障害レースの項目（レース内の平均との差）。1年160Rほどしか無いので少ない項目だけにする。"""
     g = d['rid']

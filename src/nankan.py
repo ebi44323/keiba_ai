@@ -535,8 +535,9 @@ def blend(a: dict, b: dict) -> dict:
         return a or b
     w = {k: (a[k][0] * b[k][0]) ** .5 for k in ks}
     t = {k: (a[k][1] * b[k][1]) ** .5 for k in ks}
-    sw, st = sum(w.values()), sum(t.values()) / min(3, len(ks))
-    return {k: (w[k] / sw, max(min(t[k] / st, .97), w[k] / sw)) for k in ks}
+    from src.jra_ai import to_top3
+    sw, q = sum(w.values()), dict(zip(ks, to_top3([t[k] for k in ks], 3)))
+    return {k: (w[k] / sw, max(float(q[k]), w[k] / sw)) for k in ks}
 
 
 def form_box(races: list, n: int = 4) -> dict:
