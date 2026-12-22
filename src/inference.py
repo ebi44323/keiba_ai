@@ -814,7 +814,19 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             if _st is not None:
                 _e = jra_ai.entries_from_df(df_test, str(race_id), _race_class,
                                             {u: v.get('評価', '') for u, v in _oikiri_data.items()}, _st)
-                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj)
+                # 馬場の偏り（同じ場・同じ芝ダの最近の結果から・オッズ不使用・src/track_bias.py）2026-12-22
+                _bias = None
+                try:
+                    from src import track_bias
+                    _tdays = track_bias.ensure(race_date_obj, _st, live=not skip_live_scrape)
+                    if int(_e['sf'].iloc[0]) < 2:
+                        _bias = track_bias.bias_of(_st, _tdays, race_date_obj, str(_e['場'].iloc[0]),
+                                                   int(_e['sf'].iloc[0]), int(str(race_id)[-2:]))
+                except Exception as _be:
+                    logger.warning(f'馬場の偏りをスキップ（偏り無しの勝率で予想）: {_be}')
+                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj, bias=_bias)
+                df_test['勝率(偏り前)'] = _r['win0'].values
+                df_test['馬場の偏り'] = [_bias] * len(df_test)
                 for _c, _k in (('勝率(AI予測)', 'win'), ('勝率(補正前)', 'win'), ('AIスコア(較正前)', 'win'),
                                ('複勝率(AI予測)', 'place'), ('力', 'RT'), ('力順', 'RTk')):
                     df_test[_c] = _r[_k].values

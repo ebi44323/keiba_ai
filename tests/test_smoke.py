@@ -544,23 +544,86 @@ def test_today_flags_area_jockey():
         os.unlink(f.name)
 
 
+def test_track_bias():
+    """馬場の偏り（2026-12-22）: 外が走れた日は外枠の勝率が上がる・合計1・2つ前のレースまでしか使わない。"""
+    import pandas as pd
+    import numpy as np
+    from src import track_bias as T
+    n = 10
+    p = np.full(n, 1 / n)
+    uma, crm = np.arange(1, n + 1), np.full(n, .5)
+    q = T.apply(p, {'F': 0., 'G': .1}, crm, uma)
+    assert abs(q.sum() - 1) < 1e-9 and all(np.diff(q) > 0), q
+    q = T.apply(p, {'F': -.1, 'G': 0.}, np.linspace(0, 1, n), uma)
+    assert all(np.diff(q) < 0), '前が有利なら前に行く馬の勝率が上がる'
+    assert np.allclose(T.apply(p, {'F': 0., 'G': 0.}, crm, uma), p), '偏りが無ければ勝率は変わらない'
+    L = T.level({'F': 0., 'G': .2})
+    assert L['lg'] == 2 and '外' in L['gt'] and L['lf'] == 0
+    # 当日のレースは「今のレース番号−2」まで
+    runs = pd.DataFrame([{'rid': '202606010199', '日付': pd.Timestamp('2026-12-01'), '場': '中山', 'sf': 1, '馬番': i + 1, '頭数': n,
+                          'c1': i / 9, 'RT': 0., 'RTp': .1 * i, '着順': i + 1} for i in range(n)])
+    st = {'runs': runs}
+    s = T.race_sums(runs).iloc[0]
+    days = {f'2026060101{r:02d}': {'d': '2026-12-20', 'v': '中山', 's': 1, 'R': r, 'sum': [float(s[c]) for c in s.index if c in ('a', 'b', 'c', 'e')]}
+            for r in range(1, 8)}
+    try:
+        b = T.bias_of(st, days, '2026-12-20', '中山', 1, 7)
+    except KeyError as e:
+        raise AssertionError(f'結果の形が変わった: {e}')
+    assert b['today'] == 5, b
+
+
+def test_evening_material():
+    """夕刊の材料: 朝の◎の答え合わせは外れも数え、◎が替わったレースを出す。"""
+    import pandas as pd
+    from src import evening as E
+    df = pd.DataFrame({'馬番': [2, 1], '馬名': ['ビー', 'エー'], '印': ['◎', '〇'], '勝率(AI予測)': [.6, .4], '単勝オッズ': [3., 2.], '馬場': ['重', '重']})
+    mk = lambda rid, num: {'rid': rid, 'place': '中山', 'num': num, 'df': df, 'time': '15:00', 'title': '', 'track': 'ダート'}     # noqa: E731
+    pk = E.picks([mk('1', '1'), mk('2', '2'), mk('3', '11')], '2026-12-20')
+    top = lambda no: [{'no': no, 'f': 1, 'nm': 'x', 'nk': 3, 'w': 1, 'c1': 1, 'c4': 1}]                                       # noqa: E731
+    days = {'1': {'top': top(2), 'tan': {'2': 300}, 'fuk': {'2': 130}}, '2': {'top': top(1), 'tan': {'1': 200}, 'fuk': {'1': 110}}}
+    s = E.score(pk, days)
+    assert (s['n'], s['win'], s['tan'], s['fuk']) == (2, 1, 150, 65), s
+    assert [r['rk'] for r in s['rows']] == [1, 2]
+    now = mk('3', '11')
+    now['df'] = df.iloc[::-1].assign(**{'勝率(AI予測)': [.55, .45], '馬場': '不良'}).reset_index(drop=True)
+    m = E.moves(pk, [now])
+    assert len(m) == 1 and m[0]['chg'] and m[0]['x'] == '1番エー' and '重から不良' in m[0]['why'], m
+
+
+def test_sports_view():
+    """朝刊: 2つの見た目が入り、置き換え忘れの目印が残っていない。夕刊は題字が変わる。"""
+    import pandas as pd
+    import re as _re
+    from src.reports import generate_pdf_report
+    df = pd.DataFrame({'枠番': [1, 2], '馬番': [1, 2], '馬名': ['エー', 'ビー'], '印': ['◎', '〇'], '勝率(AI予測)': [.6, .4], '複勝率(AI予測)': [.9, .8],
+                       '単勝オッズ': [2., 3.], '期待値': [1.2, 1.2], '騎手': ['山田', '田中'], '斤量': [57.0, 55.0]})
+    r = [{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'track': 'ダート', 'dist': '1200', 'date': '2026-12-20', 'rid': '1',
+          'confidence': '', 'pace': '', 'topics': [], 'reco': ''}]
+    for ed, ja in (('morning', '朝刊'), ('evening', '夕刊')):
+        h = generate_pdf_report(r, edition=ed).decode('utf-8')
+        assert f'<title>keiba-ebye {ja} ' in h and 'data-view="std"' in h and 'function buildSports' in h
+        assert not _re.search(r'__[A-Z_0-9]{3,}__', h), _re.search(r'__[A-Z_0-9]{3,}__', h).group()
+        assert '"wk": 1' in h and '"j": "山田"' in h
+
+
 def test_danger_favorites():
-    """危険な人気馬（2026-12-19 改定）: 1〜3番人気 × (AI9位以下 or 美浦の馬が京都・阪神・中京)。"""
+    """危険な人気馬（2026-12-22 改定）: 1〜3番人気 × (AI6位以下 or 美浦の馬が京都・阪神・中京)。"""
     import pandas as pd
     from src.insights import danger_reasons, danger_favorites
     n = 12
-    odds = [13, 6, 7, 8, 9, 10, 11, 12, 2.0, 3.0, 4.0, 50]  # AI順に並んだ表。AI9位=2.0倍(1人気)
+    odds = [13, 6, 7, 8, 3.0, 2.0, 11, 12, 9, 10, 4.0, 50]  # AI順に並んだ表。AI5位=2人気（付かない）・AI6位=1人気（付く）
     df = pd.DataFrame({'馬番': range(1, n + 1), '馬名': [f'H{i}' for i in range(n)], '単勝オッズ': odds,
                        'オッズ取得': [True] * n, '所属': ['栗東'] * n, '競馬場': ['阪神'] * n})
     df.loc[0, '所属'] = '美浦'          # AI1位・13倍 → 人気でないので付かない
     df.loc[10, 'オッズ取得'] = False    # オッズ未取得 → 付かない
     r = danger_reasons(df)
-    assert r[8] == 'AI9位' and r[9] == 'AI10位', r
+    assert r[4] == '' and r[5] == 'AI6位', r
     assert r[0] == '' and r[10] == '' and r[11] == ''
     df2 = df.copy(); df2.loc[1, ['単勝オッズ', '所属']] = [1.5, '美浦']   # AI2位・1人気・美浦×阪神
     assert danger_reasons(df2)[1] == '関東馬の西遠征'
     assert danger_reasons(df2.assign(競馬場='中山'))[1] == ''
-    assert [x[3] for x in danger_favorites(df)] == ['AI9位', 'AI10位']
+    assert [x[3] for x in danger_favorites(df)] == ['AI6位']
 
 
 def test_win5_plan():

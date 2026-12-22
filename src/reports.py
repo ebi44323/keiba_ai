@@ -48,7 +48,7 @@ def _build_gemini_html(r: dict) -> str:
 #  __DATA__ に races_data(JSON)、__DATE__ に日付を差し込む。外部通信ゼロ。
 # ════════════════════════════════════════════════════════════════════════
 _MORNING_TEMPLATE = """<meta charset="utf-8">
-<title>keiba-ebye 朝刊 __DATE__</title>
+<title>keiba-ebye __EDITION_JA__ __DATE__</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{
@@ -226,14 +226,16 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .sp-s{padding:6px 0;border-top:1px solid var(--line2);font-size:13px;line-height:1.55}.sp-s b,.sp-s span{display:block}.sp-s span{color:var(--muted)}
 </style>
 __FORMATION_ASSETS__
+__SPORTS_CSS__
 <div class="wrap">
   <header class="top">
     <div class="brand">
-      <h1>🐴 keiba-ebye 朝刊</h1>
+      <h1>🐴 keiba-ebye<span class="ed"> __EDITION_JA__</span></h1>
       <span class="date num">__DATE__</span>
-      <button class="themebtn" id="themebtn" type="button">◐ 表示</button>
+      <div class="seg" role="group" aria-label="紙面の切り替え"><button type="button" data-view="sports" aria-pressed="true">スポーツ紙</button><button type="button" data-view="std" aria-pressed="false">いつもの</button></div>
+      <button class="themebtn" id="themebtn" type="button" aria-label="明るさの切り替え">◐</button>
     </div>
-    <div class="controls">
+    <div class="controls std">
       <div class="ctl-row" id="sortRow">
         <span class="ctl-lab">並替</span>
         <button class="chip" data-sort="venue" aria-pressed="true" type="button">競馬場順</button>
@@ -250,10 +252,12 @@ __FORMATION_ASSETS__
       </div>
     </div>
   </header>
-  <section id="summary" class="summary"></section>
+  <section id="sports" class="spo"></section>
+  <section id="ev-std" class="ev std"></section>
+  <section id="summary" class="summary std"></section>
   <section id="special"></section>
-  <main id="main"></main>
-  <div class="empty" id="empty" style="display:none">該当するレースがありません</div>
+  <main id="main" class="std"></main>
+  <div class="empty std" id="empty" style="display:none">該当するレースがありません</div>
   __WIN5__
 </div>
 <footer>
@@ -267,6 +271,7 @@ __FORMATION_ASSETS__
 const R = __DATA__;
 const FRONT = __FRONT__;
 const SPECIAL = __SPECIAL__;
+const EVE = __EVE__, EDITION = "__EDITION__", DATE_S = "__DATE__";
 const CONF_ORDER={"勝負":0,"通常":1,"回避":2};
 const fmtPct=x=>(x||0).toFixed(1)+"%";
 let sort="venue", filter="all";
@@ -471,6 +476,7 @@ document.getElementById("themebtn").addEventListener("click",function(){
   r.setAttribute("data-theme",dark?"light":"dark");
 });
 buildVenueChips(); buildSummary(); buildSpecial(); build();
+__SPORTS_JS__
 </script>"""
 
 
@@ -512,6 +518,24 @@ def _win5_section(win5) -> str:
         return ''
 
 
+def _card_cols(row, nk) -> dict:
+    """馬柱（スポーツ紙の表示）用の列。"""
+    def n(v):
+        try:
+            return int(float(v))
+        except (TypeError, ValueError):
+            return 0
+    t = lambda c: str(row.get(c, '') or '').replace('nan', '')                                # noqa: E731
+    from src.jra_ai import SURF
+    s = SURF.get(str(row.get('芝/ダート', '')))
+    runs = row.get('力の推移')
+    kg = str(row.get('斤量', '') or '').replace('.0', '')
+    return {'wk': n(row.get('枠番')), 'j': t('騎手'), 'sa': t('性齢'), 'kg': '' if kg == 'nan' else kg, 'tr': t('調教師'), 'nk': n(nk) if nk == nk else 0,
+            'rk': n(row.get('力順')),
+            'l3': [[q['f'], q['r'], {0: '芝', 1: 'ダ', 2: '障'}.get(q.get('s'), ''), q['p'] if q.get('s') == s else None]
+                   for q in (runs if isinstance(runs, list) else [])[-3:]]}
+
+
 def _esc_tree(x):
     """dict/list の中の文字列を HTML エスケープ（JS が innerHTML に入れるため）。"""
     import html as _h
@@ -524,18 +548,22 @@ def _esc_tree(x):
     return x
 
 
-def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None):
+def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None,
+                        edition: str = 'morning', extra: dict = None):
     """
     朝刊予想をスマホ最適・オフライン自己完結HTML（bytes）で返す。
     - 外部通信ゼロ（インラインCSS/JS）→ ダウンロードすればオフラインで閲覧可
     - 並べ替え（競馬場/発走時刻/信頼度/最高EV）・絞り込み（勝負/EV/競馬場）をJSで実行
     - 各カード: ◎〇▲…をAI勝率バー付き表示・全頭折りたたみ・買い目/根拠/馬券メモ/危険人気馬
+    - 「スポーツ紙」と「いつもの」の2つの見た目を切り替えられる（src/sports_view.py）
+    - edition='evening' は夕刊。extra は馬場診断・答え合わせ・朝からの変化（src/evening.py: build）
     ※ 複勝率は inference 側でキャリブレーション済み（勝率<複勝率を保証）の値をそのまま使用。
     """
     if all_memos is None:
         all_memos = {}
     try:
         from src.paper import runs_same as _runs_same
+        from src.paper import ninki as _ninki
         races_data, special = [], []
         for r in results_list:
             df = r.get('df')
@@ -548,6 +576,10 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 _dgr = danger_reasons(df)
             except Exception:
                 _dgr = [''] * len(df)
+            try:
+                _nk = _ninki(df).tolist()
+            except Exception:
+                _nk = [None] * len(df)
             for _hi, (_, row) in enumerate(df.iterrows()):
                 name = str(row.get('馬名', ''))
                 has_memo = name in all_memos
@@ -579,6 +611,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                            if q.get('p') is not None],
                     # 危険な人気馬の理由（src/insights.py: danger_reasons・2026-12-19 改定）
                     'dg': _dgr[_hi] if _hi < len(_dgr) else '',
+                    **_card_cols(row, _nk[_hi]),
                 })
                 if has_memo:
                     latest = sorted(all_memos[name], key=lambda x: x.get('日付', ''), reverse=True)[0]
@@ -681,7 +714,12 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             front = _esc_tree(front_page(results_list))
         except Exception as _fe:
             logger.warning(f'一面の生成をスキップ: {_fe}')
+        from src.sports_view import SPORTS_CSS, SPORTS_JS
+        eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves')}
         html = (_MORNING_TEMPLATE
+                .replace('__SPORTS_CSS__', SPORTS_CSS).replace('__SPORTS_JS__', SPORTS_JS)
+                .replace('__EVE__', json.dumps(_esc_tree(eve), ensure_ascii=False))
+                .replace('__EDITION_JA__', '夕刊' if edition == 'evening' else '朝刊').replace('__EDITION__', edition)
                 .replace('__FRONT__', json.dumps(front, ensure_ascii=False))
                 .replace('__SPECIAL__', json.dumps(special, ensure_ascii=False))
                 .replace('__FORMATION_ASSETS__', _FM_ASSETS)

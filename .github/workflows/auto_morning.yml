@@ -103,6 +103,6 @@ jobs:
           git init -q -b morning-report
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add latest.html meta.json
+          git add latest.html meta.json picks.json
           git commit -q -m "朝刊 $(date -u -d '+9 hours' +%Y-%m-%d)"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" morning-report

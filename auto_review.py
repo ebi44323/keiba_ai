@@ -576,6 +576,8 @@ def run(date_str: str = None):
                 # 2026-12-22: 新AI（src/jra_ai.py）で予想したか・力のレーティング
                 "AIの版": str(_hr.get("AIの版", "") or ""),
                 "力": (round(float(_hr["力"]), 3) if pd.notna(_hr.get("力", None)) else None),
+                # 2026-12-22: 馬場の偏り（src/track_bias.py）を入れる前の勝率。効いているかを後で測るため
+                "AI勝率(偏り前)": (round(float(_hr["勝率(偏り前)"]), 4) if pd.notna(_hr.get("勝率(偏り前)", None)) else None),
                 "複勝率": round(float(_hr.get("複勝率(AI予測)", 0) or 0), 4),
                 "EV": round(float(_hr.get("期待値", 0) or 0), 2),
                 "複勝EV": round(float(_hr.get("複勝期待値", 0) or 0), 2),

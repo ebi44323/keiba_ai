@@ -195,6 +195,16 @@ def time_figure(h: pd.DataFrame) -> np.ndarray:
     return (h['rid'].map(mp['par']) + h['rid'].map(mp['tv']) - sec).clip(-6, 3).values
 
 
+def course_par(h: pd.DataFrame) -> dict:
+    """(場, 馬場面, 距離) → 基準の時計（秒/1000m・力が 0 の馬に直した値）。当日の馬場の速さを言うために使う（夕刊・表示専用）。"""
+    top = h[(h['着順'] <= 5) & h['秒'].notna() & h['RT'].notna()]
+    r = pd.DataFrame({'日付': top['日付'], 'rid': top['rid'], 'v': top['場'].astype(str), 's': top['sf'], 'k': top['距離'],
+                      'x': top['秒'] / (top['距離'] / 1000) + top['RT']})
+    r = r.groupby('rid').agg({'日付': 'first', 'v': 'first', 's': 'first', 'k': 'first', 'x': 'mean'}).sort_values('日付')
+    return {(v, int(s), int(k)): float(g.ewm(halflife=60).mean().iloc[-1])
+            for (v, s, k), g in r.groupby(['v', 's', 'k'])['x'] if len(g) >= 8}
+
+
 # ─────────────────────────── 騎手・厩舎・血統・枠の表 ───────────────────────────
 #  名前: (キー列, 値の列, なまし, 絞り込み)
 TABLES = {
@@ -365,6 +375,7 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
         elif runs[c].dtype == 'float64' and c not in ('RT', 'RTp', 'TF', 'J'):
             runs[c] = runs[c].astype('float32')
     state = {'version': VERSION, 'runs': runs.reset_index(drop=True), 'rate': rt, 'tabs': tabs, 'data_max': str(h['日付'].max().date()),
+             'par': course_par(h),
              'names': {'騎手': sorted(h['騎手'].unique()), '調教師': sorted(h['調教師'].unique())}}
     return d, state
 
@@ -529,8 +540,9 @@ def explain(models, X: pd.DataFrame, k: float) -> list:
     return [sorted(((a, round(float(b), 3)) for a, b in r.items()), key=lambda q: -q[1]) for _, r in t.iterrows()]
 
 
-def predict_race(entries: pd.DataFrame, state: dict, model: dict, date) -> pd.DataFrame:
-    """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。"""
+def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None) -> pd.DataFrame:
+    """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。
+    bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。"""
     x = features_from_state(entries, state, date)
     s = np.array([0]); n = np.array([len(x)])
     if int(x['sf'].iloc[0]) == 2:
@@ -544,8 +556,14 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date) -> pd.Da
         z = model['k'] * raw_score(model['flat'], X)
         why = explain(model['flat'], X, model['k'])
         coef = model['place_flat']
-    p = race_softmax(z, s, n)
-    return pd.DataFrame({'win': p, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
+    p0 = p = race_softmax(z, s, n)
+    if bias and int(x['sf'].iloc[0]) < 2:
+        from src import track_bias as T
+        dv = T.shift(bias, x['crm'], x['馬番'])
+        p = p0 * np.exp(dv)
+        p = p / p.sum()
+        why = [sorted(w + [('馬場の偏り', round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
+    return pd.DataFrame({'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})
 
 
@@ -595,6 +613,13 @@ def reason_text(df: pd.DataFrame) -> str:
         note['騎手'] = str(r['騎手'])
     if str(r.get('父', '') or '') not in ('', 'nan', '不明'):
         note['血統'] = f"父{r['父']}"
+    bias = r.get('馬場の偏り')
+    if isinstance(bias, dict):
+        from src.track_bias import level
+        L = level(bias)
+        t = '・'.join(x for k, x in ((L['lg'], L['gt']), (L['lf'], L['ft'])) if k)
+        if t:
+            note['馬場の偏り'] = t
     tag = lambda k: k + (f'（{note[k]}）' if k in note else '')                               # noqa: E731
     up = [tag(k) for k, v in why if v >= .05][:3]
     dn = [tag(k) for k, v in why[::-1] if v <= -.05][:1]

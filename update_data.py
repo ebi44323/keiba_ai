@@ -349,10 +349,11 @@ def _fetch_result_soup(rid):
     return None, None
 
 
-def scrape_one_race(rid, date_str):
+def scrape_one_race(rid, date_str, page=None):
+    """page: 取得済みの (soup, 'db'|'race')。省略すると取りに行く。"""
     rows = []
     try:
-        soup, src = _fetch_result_soup(rid)
+        soup, src = page or _fetch_result_soup(rid)
         if soup is None:
             return []
         table = (soup.find('table', class_='race_table_01') or soup.select_one('#All_Result_Table'))

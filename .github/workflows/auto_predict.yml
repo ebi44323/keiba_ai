@@ -40,6 +40,9 @@ on:
       window_max:
         description: '予想対象: 発走まで最大何分前か'
         default: '28'
+      evening_date:
+        description: '夕刊の試し刷り YYYYMMDD（投稿せず evening-test ブランチに置く。空なら何もしない）'
+        default: ''
 
 concurrency:
   group: auto-predict
@@ -51,7 +54,7 @@ permissions:
 jobs:
   predict:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40   # 14:30 の回は夕刊（残り約10レースの予想し直し）も作る
 
     steps:
       - name: リポジトリをチェックアウト
@@ -87,6 +90,37 @@ jobs:
           WMIN=${{ github.event.inputs.window_min || '8' }}
           WMAX=${{ github.event.inputs.window_max || '28' }}
           python predict_auto.py --window-min $WMIN --window-max $WMAX
+
+      # 夕刊（2026-12-22〜）: 14:15〜15:30 の最初の回だけ動く。残りのレースを当日の馬場と結果を入れて予想し直し、
+      # Discord に1通投稿して、朝刊のページを夕刊に差し替える。ほかの回と開催の無い日は何もしない。
+      - name: 夕刊
+        if: always()
+        continue-on-error: true
+        env:
+          HF_TOKEN:            ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          ARGS=""
+          if [ -n "${{ github.event.inputs.evening_date }}" ]; then ARGS="--date ${{ github.event.inputs.evening_date }} --force --no-post"; fi
+          python auto_evening.py $ARGS
+
+      - name: 夕刊のページを morning-report ブランチへ置く（アーティファクト更新の取得元）
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f morning_out/latest.html ]; then echo "今回は夕刊を作っていない"; exit 0; fi
+          cd morning_out
+          BR=morning-report
+          if [ -n "${{ github.event.inputs.evening_date }}" ]; then BR=evening-test; fi
+          git init -q -b "$BR"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest.html meta.json picks.json
+          git commit -q -m "夕刊 $(date -u -d '+9 hours' +%Y-%m-%d)"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$BR"
 
       # 南関東の夕方投稿（2026-12-19〜）と地方全場の重賞（2026-12-21〜）。
       # 16:30 より前の回は、発走40分前以内になった地方の重賞だけ投稿する。南関東 10〜12R と

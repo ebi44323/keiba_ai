@@ -1,0 +1,224 @@
+"""朝刊・夕刊の「スポーツ紙」表示（v2026-12-22d〜・表示専用）。src/reports.py のページに差し込む CSS と JS。
+
+- 「いつもの」表示と切り替えられる（選んだ方をブラウザが覚える）。データは同じ races_data（JS の R）を使い、予想は作らない。
+- 中身: 一面の大見出し → 馬場診断（夕刊は答え合わせと朝からの変化も）→ 本日の番付・割れた馬・穴の一発・危険な人気馬
+  → 全レースの印 → 場ごとの馬柱（縦書き・右が1番。馬を押すとその馬の一口メモ）。
+- 馬柱の印は4段: AI（勝率の順）・力（レーティングの順）・近走（直近の走り）・最高（近6走でいちばんの走り）。すべて数字の順位。
+- 見出しは数字の条件で選ぶ。実在の新聞の題字や体裁は使わない。画像・外部通信なし。
+"""
+
+SPORTS_CSS = """
+<style>
+.seg{display:flex;margin-left:auto;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--ink);font:inherit;font-size:12.5px;font-weight:800;padding:7px 10px;cursor:pointer;min-height:34px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+.brand .themebtn{margin-left:0;min-height:34px;font-size:17px;line-height:1}
+body[data-view="sports"] .brand h1{font-size:15px}body[data-view="sports"] .brand .date,body[data-view="sports"] .brand h1 .ed{display:none}
+body[data-view="sports"] .std{display:none!important}
+body:not([data-view="sports"]) .spo{display:none!important}
+body[data-view="sports"]{--bg:#fff;--card:#fff;--ink:#111;--muted:#555;--line:#111;--line2:#d8d8d8;--accent:#d7000f;--accent-soft:#fff3b0;--shadow:none;
+  --yel:#ffe100;--red:#e0001b;--blu:#0b3b9e;--onred:#fff;--fade:#f3f3f1}
+:root[data-theme="dark"] body[data-view="sports"]{--bg:#141414;--card:#141414;--ink:#f4f2ec;--muted:#b3b0a8;--line:#f4f2ec;--line2:#3a3a3a;--accent:#ff5a4d;--accent-soft:#3a3305;
+  --yel:#ffd90a;--red:#e0001b;--blu:#2b62d6;--fade:#212121}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body[data-view="sports"]{--bg:#141414;--card:#141414;--ink:#f4f2ec;--muted:#b3b0a8;--line:#f4f2ec;--line2:#3a3a3a;--accent:#ff5a4d;--accent-soft:#3a3305;
+  --yel:#ffd90a;--red:#e0001b;--blu:#2b62d6;--fade:#212121}}
+body[data-view="sports"] .wrap{max-width:900px}
+body[data-view="sports"] header.top{border-bottom:3px solid var(--ink);box-shadow:none}
+body[data-view="sports"] .sp,body[data-view="sports"] .kw5{border-radius:0;border:2px solid var(--ink)}
+.t1{margin:10px -12px 0;position:relative;overflow:hidden;background:var(--red);color:#fff}
+.t1-mast{display:flex;align-items:center;gap:10px;background:#111;color:#fff;padding:6px 14px}
+.t1-mast b{font-size:25px;font-weight:900;font-style:italic;letter-spacing:-.02em;color:#ffe100;line-height:1.1}
+.t1-mast span{font-size:12px;font-weight:700;line-height:1.35}
+.t1-mast i{margin-left:auto;font-style:normal;font-weight:900;font-size:19px;background:var(--red);padding:3px 11px}
+.t1-pic{position:relative;height:clamp(390px,104vw,500px);background:#ffe100}
+.t1-pic svg.ray{position:absolute;inset:0;width:100%;height:100%}
+.t1-v{position:absolute;right:12px;top:16px;bottom:62px;display:flex;flex-direction:column;align-items:center;font-weight:900;line-height:1;color:#fff;
+  -webkit-text-stroke:7px #111;paint-order:stroke fill;white-space:nowrap;z-index:2}
+.vv i{font-style:normal;display:block;height:1em;width:1em;line-height:1;text-align:center;flex:0 0 auto}.vv i.b{transform:rotate(90deg) scaleY(-1)}.vv i.k{transform:translate(.13em,-.13em)}.vv i.d{transform:translate(.3em,-.3em)}
+.t1-k{position:absolute;left:14px;top:16px;z-index:2;width:min(56%,330px);font-size:clamp(27px,7.6vw,46px);font-weight:900;line-height:1.12;color:#ffe100;-webkit-text-stroke:6px #111;paint-order:stroke fill;overflow-wrap:anywhere}
+.t1-z{position:absolute;left:10px;bottom:56px;width:min(50%,250px);z-index:1}
+.t1-b{position:absolute;left:0;right:0;bottom:0;background:#111;color:#fff;padding:9px 14px;font-size:17px;font-weight:900;z-index:3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:46px;line-height:28px}
+.t1-n{display:grid;grid-template-columns:1fr 1fr;background:var(--red)}
+.t1-n div{padding:6px 14px 9px;font-size:13.5px;font-weight:800}.t1-n div+div{border-left:2px solid #fff}
+.t1-n b{font-size:50px;line-height:1;font-weight:900;letter-spacing:-.04em;margin-right:2px}
+.t1-t{background:var(--card);color:var(--ink);padding:12px 14px 2px;font-size:15px;line-height:1.75}
+.sh{font-size:23px;font-weight:900;line-height:1.2;margin:28px 0 10px;padding:5px 0 5px;border-top:6px solid var(--ink);border-bottom:1.5px solid var(--ink);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sh small{font-size:12.5px;font-weight:600;color:var(--muted)}
+.s2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:16px}
+.bx{border:2px solid var(--ink);padding:0 0 10px;min-width:0}.bx h3{margin:0 0 8px;background:var(--ink);color:var(--card);font-size:18px;font-weight:900;padding:5px 11px}
+.bx.y{background:var(--yel);color:#111;border-color:#111}.bx.y h3{background:#111;color:#ffe100}.bx.r h3{background:var(--red);color:#fff}.bx.b h3{background:var(--blu);color:#fff}
+.bx p{margin:6px 11px 0;font-size:13.5px;line-height:1.6}
+.vs2{display:flex;align-items:flex-end;gap:14px;padding:0 11px}.vs2 b{font-size:46px;font-weight:900;line-height:1;letter-spacing:-.04em}.vs2 span{font-size:13px;font-weight:800;display:block}
+.bz{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line2);background:none;color:inherit;font:inherit;text-align:left;padding:7px 11px;cursor:pointer;min-height:44px}
+.bz em{font-style:normal;font-weight:900;font-size:14px;color:var(--accent)}.bz b{font-weight:900;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.bz small{font-size:12px;color:var(--muted);display:block}.bz i{font-style:normal;font-weight:900;font-size:22px}.bz:first-of-type b{font-size:22px;white-space:normal;line-height:1.2}
+.bz.s b,.bz.s:first-of-type b{font-size:16px}.bz.s i{font-size:17px}
+.it{width:100%;border-collapse:collapse;font-size:14px}.it th{background:var(--ink);color:var(--card);font-size:13px;padding:5px 2px}.it td{border:1px solid var(--line2);padding:0;text-align:center}
+.it td:first-child{font-weight:900;width:34px}.it button{width:100%;border:0;background:none;color:var(--ink);font:inherit;padding:5px 1px;cursor:pointer;min-height:44px;line-height:1.15}
+.it .fire{background:var(--accent-soft)}.it .nk{display:flex;justify-content:center;gap:2px}.it small{font-size:11px;color:var(--muted);display:block;margin-top:2px}.it .off{color:var(--muted)}
+.wq{display:inline-flex;width:23px;height:21px;align-items:center;justify-content:center;font-weight:900;font-size:13.5px;border:1px solid #777;font-variant-numeric:tabular-nums}
+.kw1{background:#fff;color:#111}.kw2{background:#111;color:#fff}.kw3{background:#e0001b;color:#fff}.kw4{background:#1457c8;color:#fff}.kw5{background:#ffe100;color:#111}.kw6{background:#118442;color:#fff}.kw7{background:#f08300;color:#111}.kw8{background:#f59ab8;color:#111}
+.vt{display:flex;gap:0;margin-top:26px;border-bottom:5px solid var(--red);position:sticky;top:55px;background:var(--bg);z-index:12}
+.vt button{flex:1;border:2px solid var(--ink);border-bottom:0;background:none;color:var(--ink);font:inherit;font-weight:900;font-size:19px;padding:8px 4px;cursor:pointer;min-height:46px}
+.vt button+button{border-left:0}.vt button[aria-pressed="true"]{background:var(--red);color:#fff}
+.rc{margin:20px 0 34px;scroll-margin-top:118px}
+.rch{display:flex;align-items:stretch;background:var(--ink);color:var(--card)}
+.rch .rn{background:var(--red);color:#fff;font-size:27px;font-weight:900;padding:6px 11px;display:flex;align-items:center;letter-spacing:-.04em}
+.rch .ti{padding:7px 11px;min-width:0;flex:1}.rch .ti b{display:block;font-size:18px;font-weight:900;line-height:1.25}.rch .ti span{font-size:12.5px;font-weight:600}
+.han{flex:0 0 auto;align-self:center;margin-right:9px;width:46px;height:46px;border-radius:50%;border:3px solid #ff5a4d;color:#ff5a4d;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;transform:rotate(-12deg);line-height:1}
+body .han{background:#fff;color:#d7000f;border-color:#d7000f}body .han.回避{color:#0b3b9e;border-color:#0b3b9e}
+.hd2{font-size:21px;font-weight:900;line-height:1.3;margin:10px 0 8px}
+.bk{overflow-x:auto;direction:rtl;border:2px solid var(--ink);-webkit-overflow-scrolling:touch}
+.bkr{display:flex;flex-direction:row;width:max-content;min-width:100%}
+.hc,.hl{direction:ltr;width:39px;flex:1 0 39px;border-left:1px solid var(--line2);display:grid;grid-template-rows:26px repeat(4,22px) 136px 22px 66px 36px 30px repeat(3,39px);text-align:center;font-size:12px;padding:0;background:none;color:var(--ink);border-width:0 0 0 1px;font-family:inherit;cursor:pointer}
+.hl{position:sticky;right:0;flex:0 0 33px;width:33px;background:var(--fade);z-index:2;font-weight:800;font-size:11.5px;border-left:2px solid var(--ink);cursor:default}
+.hc>*,.hl>*{border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden}
+.hc.on{background:var(--accent-soft)}.hc .wn{font-size:16px;font-weight:900}.hc .m1{font-size:18px;font-weight:900;color:var(--accent)}.hc .m2{font-size:14px;font-weight:700}
+.hc .vn{flex-direction:column;font-size:17px;font-weight:900;justify-content:flex-start;padding-top:5px}.hc .vn.l{font-size:14.2px}
+.hc .vj{flex-direction:column;font-size:14px;font-weight:600;justify-content:flex-start;padding-top:4px}.hc .vj.l{font-size:11.5px}
+.hc .od{flex-direction:column;line-height:1.15;font-weight:800;font-size:12.5px;font-variant-numeric:tabular-nums}.hc .od small{font-size:10.5px;font-weight:600;color:var(--muted)}
+.hc .pw{font-weight:900;font-size:13.5px;font-variant-numeric:tabular-nums}.hc .pw.t{color:#fff;background:var(--red)}
+.hc .rn3{flex-direction:column;line-height:1.1}.rn3 b{font-size:17px;font-weight:900}.rn3 b.g1{color:var(--accent)}.rn3 small{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hk{border:2px solid var(--ink);border-top:0;padding:9px 11px;font-size:13.5px;line-height:1.6;background:var(--fade)}
+.hk b.n{font-size:18px;font-weight:900;margin-right:6px}.hk .tag{font-size:11.5px;margin-right:4px;border-radius:0}.hk div{margin-top:2px}
+.rx{margin-top:10px;font-size:14px;line-height:1.7}.rx b.c{color:var(--accent)}
+.rx details{border-top:1px solid var(--line2);margin-top:8px}.rx summary{font-weight:900;cursor:pointer;padding:11px 0;font-size:14px}
+body[data-view="sports"] .fm,body[data-view="sports"] .gx,body[data-view="sports"] .wr2>div{border-radius:0}
+.ev{margin-top:12px}.ev .trk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,165px),1fr));gap:9px}
+.tk{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 10px;min-width:0}.tk details{margin-top:6px;font-size:12.5px;color:var(--muted)}.tk summary{cursor:pointer;padding:4px 0}
+body[data-view="sports"] .tk{border:2px solid var(--ink);border-radius:0}
+.tk h4{margin:0 0 7px;font-size:16px;font-weight:900;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.tk h4 small{font-size:12px;color:var(--muted);font-weight:600}
+.gg{display:grid;grid-template-columns:14px minmax(0,1fr) 14px;gap:6px;align-items:center;font-size:13px;font-weight:700;margin-top:5px}.gg>span:last-child{text-align:right}
+.gg div{position:relative;height:14px;background:var(--line2);border-radius:7px}.gg div:before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1.5px;background:var(--muted)}
+.gg i{position:absolute;top:1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--accent)}
+.tk p{margin:8px 0 0;font-size:13.5px;line-height:1.55}.tk p.w{color:var(--muted);font-size:12.5px}
+.et{width:100%;border-collapse:collapse;font-size:13.5px}.et td{padding:7px 4px;border-bottom:1px solid var(--line2);vertical-align:top}.et td:first-child{white-space:nowrap;font-weight:700}.et td:last-child{text-align:right;white-space:nowrap}
+.et .h{color:var(--fire);font-weight:900}body[data-view="sports"] .et .h{color:var(--accent)}
+.ed2 summary{cursor:pointer;font-weight:800;padding:9px 0;font-size:14px}
+.evh{font-size:15px;font-weight:800;margin:18px 0 8px}body[data-view="sports"] .evh{font-size:23px;font-weight:900;border-top:6px solid var(--ink);border-bottom:1.5px solid var(--ink);padding:5px 0;margin-top:26px}
+.evs{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:6px;font-size:13px}.evs b{font-size:26px;font-weight:900;margin-right:3px}
+.mv{border-left:4px solid var(--accent);padding:3px 0 3px 10px;margin:9px 0;font-size:14px;line-height:1.55}.mv b{font-weight:800}.mv small{display:block;color:var(--muted);font-size:12.5px}
+@media (min-width:640px){.ev .trk{grid-template-columns:repeat(3,minmax(0,1fr))}.t1-pic{height:440px}.t1-v{right:26px}}
+</style>
+"""
+
+SPORTS_JS = r"""
+const VV=s=>Array.from(s||'').map(c=>'<i class="'+(c==='ー'?'b':'ァィゥェォャュョッヮ'.indexOf(c)>=0?'k':'.．・'.indexOf(c)>=0?'d':'')+'">'+c+'</i>').join('');
+const WK=n=>'kw'+n, WQ=(no,w)=>'<span class="wq '+WK(w)+'">'+no+'</span>';
+const MKS=['◎','〇','▲','△','☆'];
+function rankMk(hs,val){ const v=hs.map(val), ok=v.filter(x=>x!=null); if(ok.length<Math.max(5,hs.length*.6)) return hs.map(()=>''); const s=ok.slice().sort((a,b)=>b-a); return v.map(x=>x==null?'':(MKS[s.indexOf(x)]||'')); }
+function evHtml(){
+  const e=EVE||{}; let h='';
+  if(e.tracks&&e.tracks.length){
+    const X=(v,m)=>50+Math.max(-1,Math.min(1,v/m))*46;
+    h+='<div class="evh">'+(EDITION==='evening'?'今日の馬場':'今週の馬場')+'</div><div class="trk">'+e.tracks.map(t=>'<div class="tk"><h4>'+t.v+t.s+(t.b?'（'+t.b+'）':'')+'<small>'+(t.n?'今日'+t.n+'R・':'')+'前日まで'+t.m+'R</small></h4>'
+      +'<div class="gg"><span>内</span><div><i style="left:'+X(t.g,.9)+'%"></i></div><span>外</span></div><div class="gg"><span>前</span><div><i style="left:'+X(t.f,.45)+'%"></i></div><span>後</span></div>'
+      +'<p><b>'+t.gt+'・'+t.ft+'</b>'+(t.tm?'。'+t.tm+(Math.abs(t.tv)>=.3?'（1000mあたり'+(t.tv>0?'+':'')+t.tv.toFixed(1)+'秒）':''):'')+'</p>'
+      +(t.w.length?'<details><summary>勝ち馬の位置</summary>'+t.w.map(w=>'<div>'+w.R+'R '+w.no+'番（'+w.n+'頭）'+(w.c?w.c+'番手':'')+'</div>').join('')+'</details>':'')+'</div>').join('')+'</div>'
+      +'<p class="fp-n">印の位置は、力どおりなら真ん中。力の見込みより走れた馬が外（内）・後ろ（前）に多いほど寄ります。勝率にも反映しています。</p>';
+  }
+  const s=e.score||{};
+  if(s.n) h+='<div class="evh">朝の◎ 答え合わせ</div><div class="evs num"><span><b>'+s.n+'</b>戦</span><span><b>'+s.win+'</b>勝</span><span><b>'+s.in3+'</b>回 3着以内</span><span>単勝回収 <b>'+s.tan+'</b>%</span><span>複勝回収 <b>'+s.fuk+'</b>%</span></div>'
+    +'<details class="ed2"><summary>全'+s.n+'レースの内訳</summary><table class="et">'+s.rows.map(q=>'<tr><td>'+q.v+q.R+'R</td><td>◎'+q.no+' '+q.nm+(q.f===1?'':'<br><span style="color:var(--muted)">勝ったのは'+q.wn+' '+q.wm+(q.wk?'（'+q.wk+'番人気'+(q.rk?'・朝のAI '+q.rk+'番手':'')+'）':'')+'</span>')+'</td><td class="num '+(q.f?'h':'')+'">'+(q.f?q.f+'着':'着外')+(q.t?'<br>単'+q.t+'円':q.fk?'<br>複'+q.fk+'円':'')+'</td></tr>').join('')+'</table></details>';
+  if(e.moves&&e.moves.length) h+='<div class="evh">朝からの変化</div>'+e.moves.map(m=>'<div class="mv"><b>'+m.rc+'</b> '+(m.chg?'◎が '+m.o+' から <b>'+m.x+'（'+m.xp+'%）</b> に替わりました':'◎は '+m.x+' のまま（'+m.op+'% → '+m.xp+'%）')
+    +m.mv.filter(x=>!(!m.chg&&m.x.indexOf(x.no+'番')===0)).map(x=>'<small>'+x.no+'番'+x.nm+' '+x.a+'% → '+x.b+'%</small>').join('')+(m.why?'<small>'+m.why+'</small>':'')+'</div>').join('');
+  return h;
+}
+function kicker(rc){
+  const a=rc.horses[0], b=rc.horses[1]||{w:0};
+  if(a.nk>=4) return '世間は'+a.nk+'番人気<br>AIは◎';
+  if(a.w>=35&&a.w>=2*b.w) return '頭ひとつ<br>抜けた';
+  if(a.w<20) return '大混戦<br>AIの答えは';
+  if(a.nk===1) return 'AIも世間も<br>この馬';
+  return 'AIの答えは<br>この馬';
+}
+function rays(){ let s=''; for(let i=0;i<24;i+=2){const a=i*15*Math.PI/180,b=(i+1)*15*Math.PI/180; s+='<path d="M35 62L'+(35+200*Math.cos(a)).toFixed(1)+' '+(62+200*Math.sin(a)).toFixed(1)+'L'+(35+200*Math.cos(b)).toFixed(1)+' '+(62+200*Math.sin(b)).toFixed(1)+'Z"/>';} return '<svg class="ray" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g fill="#e0001b">'+s+'</g></svg>'; }
+const CAP=['','#fff','#111','#e0001b','#1457c8','#ffe100','#118442','#f08300','#f59ab8'];
+function zekken(h,rc){
+  const c=CAP[h.wk]||'#fff', n=String(h.no);
+  return '<svg class="t1-z" viewBox="0 0 240 232" role="img" aria-label="'+h.no+'番 '+h.nm+'"><g transform="rotate(-7 120 120)">'
+    +'<path d="M26 84h196v134q-98 14-196 0z" fill="#111" opacity=".35"/><path d="M18 74h196v134q-98 14-196 0z" fill="#fff" stroke="#111" stroke-width="5"/>'
+    +'<path d="M18 74h34v139q-20-2-34-5z" fill="'+c+'" stroke="#111" stroke-width="3"/>'
+    +'<text x="134" y="'+(n.length>1?191:193)+'" text-anchor="middle" font-size="'+(n.length>1?104:112)+'" font-weight="900" fill="#111" textLength="'+(n.length>1?128:74)+'" lengthAdjust="spacingAndGlyphs">'+n+'</text>'
+    +'<text x="134" y="101" text-anchor="middle" font-size="16" font-weight="900" fill="#111">'+rc.v+rc.r+'R</text>'
+    +'<g transform="translate(16 -10) scale(.92)"><path d="M70 60q4-46 52-46 46 0 52 42l34 8q2 10-14 9l-124-1q-4-5 0-12z" fill="'+c+'" stroke="#111" stroke-width="5" stroke-linejoin="round"/><path d="M82 52q8-26 34-28" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".55"/></g></g></svg>';
+}
+let SV='';
+function bashira(rc){
+  const hs=rc.horses.slice().sort((a,b)=>a.no-b.no), last=h=>h.sp.length?h.sp[h.sp.length-1][0]:null, best=h=>h.sp.length?Math.max.apply(null,h.sp.map(x=>x[0])):null;
+  const m2=rankMk(hs,h=>h.rk?-h.rk:null), m3=rankMk(hs,last), m4=rankMk(hs,best), top=rc.horses[0].no;
+  const lab='<div class="hl">'+['番','AI','力','近走','最高','馬名','性齢','騎手','単勝','勝率','前走','2走','3走'].map(x=>'<span>'+x+'</span>').join('')+'</div>';
+  return '<div class="bk"><div class="bkr">'+lab+hs.map((h,i)=>{
+    const L=(h.l3||[]).slice().reverse();
+    return '<button type="button" class="hc'+(h.no===top?' on':'')+'" data-no="'+h.no+'" aria-label="'+h.no+'番 '+h.nm+'"><span class="wn '+WK(h.wk)+'">'+h.no+'</span><span class="m1">'+(h.mk||'')+'</span><span class="m2">'+m2[i]+'</span><span class="m2">'+m3[i]+'</span><span class="m2">'+m4[i]+'</span>'
+      +'<span class="vn vv'+(h.nm.length>7?' l':'')+'">'+VV(h.nm)+'</span><span>'+(h.sa||'')+'</span><span class="vj vv'+((h.j||'').length>4?' l':'')+'">'+VV(h.j)+'</span><span class="od">'+(h.nk?h.o.toFixed(1)+'<small>'+h.nk+'人気</small>':'—')+'</span><span class="pw'+(h.no===top?' t':'')+'">'+(h.w<9.95?h.w.toFixed(1):Math.round(h.w))+'%</span>'
+      +[0,1,2].map(k=>{const q=L[k]; return '<span class="rn3">'+(q?'<b class="'+(q[0]===1?'g1':'')+'">'+q[0]+'</b><small>'+q[2]+(q[3]!=null?q[3]:'')+'</small>':'')+'</span>';}).join('')+'</button>';}).join('')+'</div></div>';
+}
+function memoOf(rc,no){
+  const h=rc.horses.find(x=>x.no===no), L=(h.l3||[]).slice().reverse();
+  const tags=(h.ume?'<span class="tag">👁うちの目</span>':'')+(h.bomb?'<span class="tag d">💣穴馬</span>':'')+(h.pf||[]).map(t=>'<span class="tag'+(t[1]==='w'?' d':t[1]==='n'?' n':'')+'">'+t[0]+'</span>').join('')+(h.dg?'<span class="tag d">⚠️危険な人気馬（'+h.dg+'）</span>':'');
+  return WQ(h.no,h.wk)+' <b class="n">'+(h.mk||'')+h.nm+'</b>'+[h.sa,h.kg?h.kg+'kg':'',h.j,h.tr,h.st].filter(Boolean).join('・')
+    +'<div class="num">勝率<b>'+h.w.toFixed(1)+'%</b>・3着以内<b>'+h.p.toFixed(0)+'%</b>・期待値'+h.ev.toFixed(2)+(h.rk?'・力はメンバー'+h.rk+'位':'')+'</div>'
+    +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+q[1]+' '+q[0]+'着').join('、')+'</div>':'<div>初出走</div>')+(tags?'<div>'+tags+'</div>':'')+(h.pm?'<div style="color:var(--muted)">前走: '+h.pm+'</div>':'');
+}
+function raceHead(rc){
+  const a=rc.horses[0], b=rc.horses[1]||{w:0,nm:''}, dg=rc.horses.slice(1).find(h=>h.dg), bm=rc.horses.find(h=>h.bomb);
+  if(rc.horses.length<2) return a.nm;
+  if(a.w>=35&&a.w>=2*b.w) return '頭ひとつ抜けた◎'+a.nm;
+  if(a.w>=35) return '◎'+a.nm+'の優勢';
+  if(a.nk>=4) return a.nk+'番人気の'+a.nm+'に◎';
+  if(dg&&dg.nk===1) return '1番人気'+dg.nm+'に危険信号';
+  if(a.w<20) return '混戦、わずかに'+a.nm;
+  if(a.w-b.w<3) return a.nm+'と'+b.nm+(a.w+b.w>=50?'の一騎打ち':'が並ぶ');
+  if(bm) return '本線は'+a.nm+'、穴は'+bm.nm;
+  return '◎'+a.nm+'が中心';
+}
+function buildVenue(){
+  const el=document.getElementById('sp-races'); if(!el) return;
+  el.innerHTML=R.filter(r=>r.v===SV).sort((a,b)=>a.r-b.r).map(rc=>'<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.title||'')+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.track+rc.dist+'m',rc.baba,rc.horses.length+'頭'].filter(Boolean).join('　')+'</span></span>'
+    +(rc.conf!=='通常'?'<span class="han '+rc.conf+'">'+rc.conf+'</span>':'')+'</div><div class="hd2">'+raceHead(rc)+'</div>'+bashira(rc)+'<div class="hk" aria-live="polite">'+memoOf(rc,rc.horses[0].no)+'</div>'
+    +'<div class="rx">'+((rc.reason&&rc.reason!=='—')?'<div><b class="c">AIの見解</b> '+rc.reason+'</div>':'')+'<div><b class="c">買い目</b> '+(rc.reco||'—')+'</div>'+wrHtml(rc.wr)
+    +'<details><summary>展開予想図・因縁・くわしいデータ</summary>'+fmHtml(rc)+rsnHtml(rc)+rivHtml(rc.riv)+gxHtml(rc)+'</details></div></article>').join('');
+  document.querySelectorAll('.vt button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===SV?'true':'false'));
+}
+function goSports(k){ const rc=R.find(r=>r.k===k); if(!rc) return; if(rc.v!==SV){SV=rc.v; buildVenue();} const e=document.getElementById('sr-'+k); if(e) e.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'}); }
+function buildSports(){
+  const el=document.getElementById('sports'); if(!el||!R.length) return;
+  const f=FRONT||{}, vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);}); vs.sort((a,b)=>a.localeCompare(b,'ja')); SV=vs[0];
+  const hr=(f.hero&&R.find(r=>r.v+r.r+'R'===f.hero.rc))||R[0], a=hr.horses[0]; let h='';
+  h+='<div class="t1"><div class="t1-mast"><b>keiba-ebye</b><span>競馬AI新聞<br><span class="num">'+DATE_S+'</span></span><i>'+(EDITION==='evening'?'夕刊':'朝刊')+'</i></div>'
+    +'<div class="t1-pic">'+rays()+zekken(a,hr)+'<div class="t1-k">'+kicker(hr)+'</div><div class="t1-v vv" id="t1v" role="img" aria-label="'+a.nm+'">'+VV(a.nm)+'</div><div class="t1-b">'+hr.v+hr.r+'R '+(hr.title||'')+(hr.t?' '+hr.t+'発走':'')+'</div></div>'
+    +'<div class="t1-n num"><div>勝つ<br><b>'+Math.round(a.w)+'</b>%</div><div>3着以内<br><b>'+Math.round(a.p)+'</b>%</div></div>'
+    +'<div class="t1-t">'+(f.hero?a.no+'番'+(a.j?'・'+a.j:'')+'。'+f.hero.l.join('。')+(f.hero.l.length?'。':'')+f.hero.b+'。':'')+'</div></div>';
+  h+='<div id="ev-sp" class="ev"></div>';
+  const bz=(x,l,r,c)=>'<button type="button" class="bz '+(c||'')+'" data-k="'+x.k+'"><em>'+l+'</em><span><b>'+x.nm+'</b><small>'+x.rc+'</small></span><i class="num">'+r+'</i></button>';
+  const all=[]; R.forEach(r=>r.horses.forEach((x,i)=>all.push({k:r.k,rc:r.v+r.r+'R '+(r.title||''),nm:(x.mk||'')+x.no+' '+x.nm,h:x,i:i})));
+  const top=all.filter(x=>x.i===0).sort((p,q)=>q.h.w-p.h.w).slice(0,5), bm=all.filter(x=>x.h.bomb).sort((p,q)=>q.h.p-p.h.p).slice(0,5), dg=all.filter(x=>x.h.dg&&x.i>0).sort((p,q)=>p.h.nk-q.h.nk||p.h.w-q.h.w).slice(0,5);
+  h+='<div class="s2"><section class="bx r"><h3>本日の番付（◎の勝率）</h3>'+top.map((x,i)=>bz(x,['横綱','大関','関脇','小結','前頭'][i],Math.round(x.h.w)+'%')).join('')+'</section>';
+  if(f.split){const s=f.split; h+='<section class="bx y"><h3>AIと世間が真っ二つ</h3><p style="font-size:21px;font-weight:900;line-height:1.3">'+s.rc+' '+s.nm+'</p><div class="vs2 num" style="margin-top:9px"><div><span>AI</span><b>'+s.ai+'%</b></div><div><span>世間</span><b>'+s.mk+'%</b></div><div><span>単勝</span><b>'+s.o.toFixed(1)+'</b></div></div>'
+    +'<p>世間の1番人気は'+s.fv+'（'+s.fm+'%）、AIは'+s.fr+'番手・'+s.fa+'%。過去3年、割れたときに勝ったのは◎19%・1番人気28%で、当たるのは世間のほうが多い。</p></section>';}
+  if(bm.length) h+='<section class="bx b"><h3>穴の一発（6番人気以下）</h3>'+bm.map(x=>bz(x,'💣',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
+  if(dg.length) h+='<section class="bx"><h3>この人気馬、危険</h3>'+dg.map(x=>bz(Object.assign({},x,{rc:x.rc+'（'+x.h.dg+'）'}),x.h.nk+'人気',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>1〜3番人気なのにAIが6位以下、または関東馬の西遠征。</p></section>';
+  h+='</div><div class="sh">全レースの印<small>左から◎〇▲（色は枠）。数字は◎の勝率</small></div><table class="it"><thead><tr><th></th>'+vs.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'
+    +Array.from(new Set(R.map(r=>+r.r))).sort((p,q)=>p-q).map(n=>'<tr><td class="num">'+n+'</td>'+vs.map(v=>{const r=R.find(x=>x.v===v&&+x.r===n); return r?'<td class="'+(r.conf==='勝負'?'fire':'')+'"><button type="button" data-k="'+r.k+'"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span><small class="num">'+Math.round(r.horses[0].w)+'%'+(r.conf==='回避'?' 回避':r.conf==='勝負'?' 勝負':'')+'</small></button></td>':'<td class="off">—</td>';}).join('')+'</tr>').join('')+'</tbody></table>';
+  h+='<div class="vt" role="group" aria-label="競馬場">'+vs.map(v=>'<button type="button" data-v="'+v+'">'+v+'</button>').join('')+'</div>'
+    +'<p class="fp-n">馬柱は右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から AI＝勝率、力＝レーティング、近走＝直近の走り、最高＝近走でいちばんの走り、の順位。近走の欄は着順と、今日と同じ馬場なら力の数字。</p><div id="sp-races"></div>';
+  el.innerHTML=h; buildVenue();
+  el.addEventListener('click',e=>{
+    const t=e.target.closest('.vt button'); if(t){SV=t.dataset.v; buildVenue(); return;}
+    const c=e.target.closest('.hc'); if(c){const art=c.closest('.rc'), rc=R.find(r=>r.k===art.dataset.k); art.querySelectorAll('.hc.on').forEach(x=>x.classList.remove('on')); c.classList.add('on'); art.querySelector('.hk').innerHTML=memoOf(rc,+c.dataset.no); return;}
+    const b=e.target.closest('[data-k].bz,.it button'); if(b) goSports(b.dataset.k);
+  });
+}
+function fitName(){ const v=document.getElementById('t1v'); if(!v||!v.offsetParent) return; const H=v.parentNode.clientHeight-62-14-10; v.style.fontSize=Math.min(88,Math.floor(H/(v.children.length*1.0)))+'px'; }
+function setView(v,save){
+  document.body.dataset.view=v; document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v?'true':'false'));
+  const h=evHtml(), p=document.getElementById(v==='sports'?'ev-sp':'ev-std'), q=document.getElementById(v==='sports'?'ev-std':'ev-sp'); if(q) q.innerHTML=''; if(p) p.innerHTML=h;
+  if(v==='sports') fitName();
+  if(save){ try{localStorage.setItem('kb-view',v);}catch(e){} }
+}
+buildSports();
+document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){setView(b.dataset.view,true); window.scrollTo(0,0);}});
+{ let v='sports'; try{v=localStorage.getItem('kb-view')||v;}catch(e){} setView(v,false); }
+window.addEventListener('resize',fitName);
+"""

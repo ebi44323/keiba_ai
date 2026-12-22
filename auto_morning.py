@@ -392,15 +392,18 @@ def _send_alert(text: str) -> bool:
 # メイン処理
 # ─────────────────────────────────────────────────────────────
 
-def export_for_artifact(html: str, date_str8: str, races: int):
-    """朝刊HTMLを書き出す。ワークフローが公開ブランチへ置き、アーティファクト更新に使う。"""
+def export_for_artifact(html: str, date_str8: str, races: int, edition: str = "morning", picks: dict = None, now=None):
+    """朝刊・夕刊のHTMLを書き出す。ワークフローが公開ブランチへ置き、アーティファクト更新に使う。
+    picks は朝の印（夕刊の答え合わせ用。ブランチは毎回まるごと置き換わるので夕刊でも書き直す）。"""
     os.makedirs(MORNING_OUT_DIR, exist_ok=True)
     with open(os.path.join(MORNING_OUT_DIR, "latest.html"), "w", encoding="utf-8") as f:
         f.write(html)
-    meta = {"date": date_str8, "races": races,
-            "generated_at": datetime.datetime.now(JST).isoformat(timespec="seconds")}
+    meta = {"date": date_str8, "races": races, "edition": edition,
+            "generated_at": (now or datetime.datetime.now(JST)).isoformat(timespec="seconds")}
     with open(os.path.join(MORNING_OUT_DIR, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False)
+    with open(os.path.join(MORNING_OUT_DIR, "picks.json"), "w", encoding="utf-8") as f:
+        json.dump(picks or {}, f, ensure_ascii=False)
 
 
 def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_post: bool = False):
@@ -531,7 +534,17 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
         logger.info(f"WIN5: {'あり' if win5 else '無し/対象レース未取得'}")
     except Exception as _we:
         logger.warning(f"WIN5 コーナーの作成をスキップ: {_we}")
-    html_bytes = generate_pdf_report(results_list, ev_threshold=1.5, all_memos=all_memos, win5=win5)
+    # 馬場診断（先週までの偏り・表示用）と、夕刊の答え合わせに使う朝の印
+    extra, _picks = {}, {}
+    try:
+        from src import evening, jra_ai, track_bias
+        _picks = evening.picks(results_list, date_hf)
+        _st, _ = jra_ai.load()
+        if _st is not None:
+            extra = evening.build(_st, track_bias.ensure(date_hf, _st, live=False), date_hf, results_list, {})
+    except Exception as _ee:
+        logger.warning(f"馬場診断の作成をスキップ: {_ee}")
+    html_bytes = generate_pdf_report(results_list, ev_threshold=1.5, all_memos=all_memos, win5=win5, extra=extra)
     full_html  = html_bytes.decode("utf-8") if html_bytes else ""
     full_txt   = generate_txt_report(results_list, ev_threshold=1.5, all_memos=all_memos)
     if win5:
@@ -552,12 +565,12 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
     if no_post:
         # 朝刊を作り直してアーティファクト用のHTMLだけ置き直す（Discord には投稿しない・投稿済みの目印も触らない）
         if full_html:
-            export_for_artifact(full_html, date_str8, ok_count)
+            export_for_artifact(full_html, date_str8, ok_count, picks=_picks)
         logger.info(f"--no-post: Discord へは投稿せず HTML だけ作成 ({ok_count}レース分)")
         return
     ok = post_files_to_discord(DISCORD_WEBHOOK_URL, summary, full_txt, full_html, date_label)
     if full_html:
-        export_for_artifact(full_html, date_str8, ok_count)
+        export_for_artifact(full_html, date_str8, ok_count, picks=_picks)
     if ok:
         logger.info(f"Discord投稿完了 ({ok_count}レース分)")
         posted_races_mark(MORNING_MARK, date_hf)
