@@ -2,7 +2,7 @@
 
   front_page(results)     … 一面: 今日の主役・AIと世間が割れた馬・自信の◎・全レースの◎一覧
   rivals_lines(df)        … 因縁の対決（2年以内の直接対決）
-  two_writers(df, r)      … 記者2人の見解（メインと重賞）。本命党「伊藤ホンメ」/ 穴党「風穴あけるズ」（どちらも架空）
+  two_writers(df, r)      … 記者2人の見解（メインと重賞）。能力党「伊藤ホンメ」/ 展開党「単穴あけるズ」（どちらも架空）
   special_issue(df, r)    … G1 の特別号（全頭の力くらべ・対戦表・3つの筋書き）
 
 「力の数字」は src/jra_ai.py のレーティング（古馬2勝クラスの勝ち馬 = 90・G1の勝ち馬 ≈ 100・未勝利の勝ち馬 ≈ 80）。
@@ -178,68 +178,144 @@ def _pace_word(pace: str) -> str:
     return 'ハイ' if 'ハイ' in pace else 'スロー' if 'スロー' in pace else ''
 
 
-def two_writers(df, r) -> dict:
-    """{'h': {n, c, k}, 'a': {...}}。文章はすべて df の数字から組み立てる。"""
+# 記者が見る材料（src/jra_ai.py の計算の内訳 AI根拠 の束の名前）
+ABILITY = ('力の比較', '相手のその後', '時計', '上がりの質', '近走の内容', '相手のクラス', '力')
+FLOW = ('展開', 'コース・枠', '馬場の偏り', '前走の流れ')
+
+
+def _points(df, names) -> list:
+    """各馬の、指定した束だけの評価の合計（メンバー平均との差・対数の目盛り）。"""
+    out = []
+    for w in (df['AI根拠'] if 'AI根拠' in df.columns else [None] * len(df)):
+        out.append(sum(float(v) for k, v in w if k in names) if isinstance(w, list) else 0.0)
+    return out
+
+
+def _bet(kind, pts, hit) -> str:
+    from src.tickets import pts_text
+    return f"{kind} {pts_text(kind, pts)}（当たる見込み{hit * 100:.0f}%）"
+
+
+def _honme(df, pick) -> dict:
+    """伊藤ホンメ: 能力の絶対主義。力・時計・近走の中身だけで順番を付ける（枠・展開・騎手・馬場は見ない）。馬券も能力だけの勝率で組む。"""
+    import numpy as np
+    from src import tickets as K
+    ab = np.asarray(_points(df, ABILITY))
+    o = np.argsort(-ab, kind='stable')
+    a, b, c = (df.iloc[int(i)] for i in o[:3])
+    q = np.exp(ab - ab.max())
+    q = q / q.sum()
+    gap = ab[o[0]] - ab[o[1]]
+    h = []
+    if gap >= .5:
+        h.append(pick(['能力が違う。それだけだ。', '脚力が一枚も二枚も上。ほかに言うことはない。', '強い馬が勝つ。今日はその見本だ。']))
+    elif gap < .1:
+        h.append(pick(['脚力は横並び。だが、差が無いことと順番が無いことは違う。', '紙一重だ。それでも力の順番は付く。', '僅差だろうと、上は上だ。']))
+    else:
+        h.append(pick(['展開だの枠だのは言い訳だ。走る馬が走る。', '競馬は能力検定だ。順番どおりに買えばいい。', '風向きは読まない。脚だけを見る。']))
+    p = _pw(a.get('力'))
+    rk = _f(a.get('力順'))
+    if p is not None:
+        h.append(f"{a['馬名']}の力の数字は{p}" + ('でメンバー最上位。' if rk == 1 else f'、メンバー{int(rk)}位でも中身がいい。' if rk else '。'))
+    t = _trend(a)
+    if t:
+        h.append(t + '。')
+    else:
+        r = [x for x in _runs(a) if x['p'] is not None]
+        if r:
+            z = max(r, key=lambda x: x['p'])
+            h.append(f"{z['r'] or z['d']}で{z['p']}まで走っている。この裏づけが能力だ。")
+    aft = dict(a['AI根拠']).get('相手のその後', 0) if isinstance(a.get('AI根拠'), list) else 0
+    if aft >= .06:
+        h.append('前に戦った相手が、その後も走っている。着順より中身を取る。')
+    top = df.iloc[0]
+    if top['馬番'] != a['馬番']:
+        w = top.get('AI根拠')
+        ot = next((k for k, v in w if k not in ABILITY and v >= .05), None) if isinstance(w, list) else None
+        h.append(f"AIは{top['馬名']}を上に取った" + (f"が、{ot}の分の上積みだろう。" if ot else 'が、') + '俺は脚力だけで決める。')
+    nos = [int(float(df.iloc[int(i)]['馬番'])) for i in o]
+    t = K.build(q[o], nos)
+    P = K.order_probs(q[o])
+    if t and t['go']:
+        kind, pts, hit = t['kind'], t['pts'], t['hit']
+    else:                                                  # 見送りはしない。力の上位3頭で組む
+        cs = [(0, 1), (0, 2), (1, 2)]
+        kind, pts, hit = '馬連', [sorted((nos[x], nos[y])) for x, y in cs], K.any_prob(P, '馬連', cs)
+    if gap >= .5:                       # 能力が抜けているなら単勝で勝負する
+        kind, hit = '単勝', float(q[o[0]])
+    say = {'単勝': '複勝でお茶は濁さない。頭で買う。', '複勝': '相手は知らん。この馬だけ買う。', '馬連': '力の上から順に組む。ほかは要らない。',
+           'ワイド': '力の1位と2位。並べて買えばいい。', '三連複': '力の上位で決まる。余計な穴は拾わない。'}[kind]
+    return {'k': _name(a), 'c': ''.join(h) + f"相手は{b['馬名']}、{c['馬名']}の順。", 'b': _bet(kind, pts, hit), 's': say}
+
+
+def _tanana(df, r, pick, avoid=None) -> dict:
+    """単穴あけるズ: 展開読みの専門。隊列とペースを先に読み、その流れで得をする伏兵を1頭選ぶ（AI 2〜8番手から）。"""
+    import numpy as np
+    from src import tickets as K
     from src.insights import _PACE_STYLE_FIT
+    pw = _pace_word(r.get('pace', '') or '')
+    fl = np.asarray(_points(df, FLOW))
+    nk = ninki(df).values
+    zone = [_s(z) for z in df['想定ゾーン']] if '想定ゾーン' in df.columns else [''] * len(df)
+    order = pd.to_numeric(df['想定隊列順'], errors='coerce') if '想定隊列順' in df.columns else pd.Series(np.nan, df.index)
+    fit = [(_PACE_STYLE_FIT.get((pw, z)) or ('', ''))[0] for z in zone]
+    sc = fl + np.array([{'good': .10, 'warn': -.10}.get(f, 0) for f in fit])
+    p = pd.to_numeric(df['勝率(AI予測)'], errors='coerce').fillna(0).values
+    c = [i for i in range(1, min(8, len(df))) if p[i] >= .03]
+    far = [i for i in c if nk[i] == nk[i] and nk[i] >= 4]              # 人気どころは選ばない（オッズがあるとき）
+    c = far or c or [1]
+    i = max(c, key=lambda k: (sc[k], p[k]))
+    x = df.iloc[i]
+    g = [pick(['レースは隊列で決まる！', '先に展開、馬はそのあと！', '1コーナーの形、もう見えてます！', '脚質の並びを見ればわかります！'], 1)]
+    f = _s((r.get('pace') or '').split('｜')[0]).lstrip('🔥⚡➖🐢💤❓ ').replace('想定', '')
+    lead = df.loc[order.sort_values().index[:3]] if order.notna().sum() >= 5 else None
+    if lead is not None:
+        L = [str(q['馬名']) for _, q in lead.iterrows()]
+        g.append(f"ハナは{L[0]}、番手に{L[1]}と{L[2]}。")
+        if pw == 'ハイ':
+            g.append(f"前がやり合って{f}、直線で脚が上がります！")
+        elif pw == 'スロー':
+            g.append(f"競りかける馬がいなくて{f}、前が楽をします！")
+        elif f:
+            g.append(f"流れは{f}、位置取りの差がそのまま出ます！")
+    b = x.get('馬場の偏り')
+    if isinstance(b, dict):
+        from src.track_bias import level
+        v = level(b)
+        t = '・'.join(q for k, q in ((v['lg'], v['gt']), (v['lf'], v['ft'])) if k)
+        if t:
+            g.append(f"しかも今の馬場は{t}！")
+    z = zone[i]
+    od = order.iloc[i]
+    if z and od == od:
+        ends = {('ハイ', '中団'): '前が止まったところを差し込む', ('ハイ', '後方'): '前が総崩れなら最後にまとめて飲み込む',
+                ('スロー', '逃げ'): '誰にも競られずそのまま粘り込む', ('スロー', '先行'): '前のすぐ後ろで脚をためて抜け出す'}
+        e = ends.get((pw, z)) or {'逃げ': '自分のペースで運んで粘り込む', '先行': '好位から早めに抜け出す', '中団': '馬群の真ん中で脚をためて伸びてくる',
+                                  '後方': '仕掛けをぎりぎりまで待って外から来る'}[z]
+        g.append(f"そこで{x['馬名']}！ {int(od)}番手あたりの{z}から、{e}絵です！")
+    else:
+        g.append(f"そこで{x['馬名']}！")
+    if nk[i] == nk[i] and nk[i] >= 6:
+        g.append(f"これで{int(nk[i])}番人気なら文句なし！")
+    # 馬券: 同じ流れで一緒に来る馬（同じ側の脚質でいちばん勝率が高い馬）と、AIの◎へワイド
+    front = z in ('逃げ', '先行')
+    mate = [k for k in range(len(df)) if k != i and k != 0 and zone[k] and (zone[k] in ('逃げ', '先行')) == front]
+    cs = [(0, i)] + ([(mate[0], i)] if mate else [])
+    nos = [int(float(v)) for v in df['馬番']]
+    P = K.order_probs(p)
+    hit = K.any_prob(P, 'ワイド', cs)
+    pts = [sorted((nos[u], nos[v])) for u, v in cs]
+    say = (f"◎{df.iloc[0]['馬名']}と、同じ流れで一緒に来る{df.iloc[mate[0]]['馬名']}へ！" if mate else f"◎{df.iloc[0]['馬名']}へ1点！")
+    return {'k': _name(x), 'c': ''.join(g), 'b': _bet('ワイド', pts, hit), 's': say, 'p': round(p[i] * 100)}
+
+
+def two_writers(df, r) -> dict:
+    """{'h': {k 推し, c 本文, b 馬券, s ひとこと}, 'a': {...}}。文章も馬券も df の数字から組み立てる。どちらも架空の記者。"""
     if df is None or len(df) < 5:
         return {}
     seed = sum(map(ord, str(r.get('rid', '') or r.get('place', '')))) + int(_f(r.get('num')) or 0)
     pick = lambda xs, k=0: xs[(seed + k) % len(xs)]                                          # noqa: E731
-    pw = _pace_word(r.get('pace', '') or '')
-    nk = ninki(df)
-    a, b = df.iloc[0], df.iloc[1]
-    pa, pb = _f(a.get('勝率(AI予測)')) or 0, _f(b.get('勝率(AI予測)')) or 0
-    # ── 伊藤ホンメ: ◎について ──
-    h = []
-    if pa >= .35:
-        h.append(pick(['ここは迷わない。', '数字より馬を見ろ、と言いたいところだが今日は数字も馬も同じ答えだ。', '軸は決まっている。']))
-    elif pa < .20:
-        h.append(pick(['正直、抜けた馬はいない。', '難しい一戦だ。', '頭を抱えるメンバー構成だな。']))
-    else:
-        h.append(pick(['順当に考えたい。', '奇をてらう場面じゃない。', '積み上げてきたものを信じる。']))
-    rk = _f(a.get('力順'))
-    if rk:
-        h.append(f"{a['馬名']}は力の比較で" + (f'メンバー{int(rk)}位。' if rk > 1 else 'メンバー最上位。'))
-    t = _trend(a)
-    if t:
-        h.append(t + '。')
-    z = _s(a.get('想定ゾーン'))
-    fit = _PACE_STYLE_FIT.get((pw, z))
-    if fit:
-        h.append(f"想定は{z}の位置取り。{fit[1]}" + ('、そこだけは覚えておきたい。' if fit[0] == 'warn' else '。'))
-    if pa - pb < .04:
-        h.append(f"{b['馬名']}との差は紙一重だが、")
-    h.append(f"{_name(a)}から入ります。")
-    # ── 風穴あけるズ: AI上位6頭のうち、いちばん人気が無い馬（💣があればそれ） ──
-    top = df.iloc[1:7]
-    bomb = top[top['穴馬'].astype(str) == '💣'] if '穴馬' in df.columns else top.iloc[:0]
-    if len(bomb):
-        x = bomb.iloc[0]
-    elif nk.notna().mean() >= .8:
-        x = df.loc[nk.loc[top.index].idxmax()]
-    else:
-        x = top.iloc[min(3, len(top) - 1)]
-    i = df.index.get_loc(x.name)
-    n = nk.loc[x.name]
-    g = [pick(['穴を当てるのは芸術だ！', 'みんな同じ馬を見すぎです！', '来ました、ぼくの時間！', '人気なんて飾りです！'], 1)]
-    if n == n and n > i + 1:
-        g.append(f"{x['馬名']}、AIは{i + 1}番手に置いているのに{int(n)}番人気！")
-    else:
-        g.append(f"推すのは{x['馬名']}、AIの{i + 1}番手！")
-    t = _trend(x)
-    if t:
-        g.append(t + '！')
-    z = _s(x.get('想定ゾーン'))
-    fit = _PACE_STYLE_FIT.get((pw, z))
-    if fit and fit[0] == 'good':
-        g.append(fit[1] + '、これです！')
-    why = x.get('AI根拠')
-    if isinstance(why, list) and why and why[0][1] > .05 and why[0][0] != '力の比較':
-        g.append(f"買い材料は{why[0][0]}！")
-    p = _f(x.get('勝率(AI予測)')) or 0
-    pl = _f(x.get('複勝率(AI予測)')) or 0
-    g.append(f"3着以内は{pl * 100:.0f}%、" + ('十分ロマンの範囲です！' if pl < .3 else '穴と呼ぶのが失礼なくらいです！'))
-    return {'h': {'k': _name(a), 'c': ''.join(h)}, 'a': {'k': _name(x), 'c': ''.join(g)}, 'p': [round(pa * 100), round(p * 100)]}
+    return {'h': _honme(df, pick), 'a': _tanana(df, r, pick)}
 
 
 # ─────────────────────────── 特別号 ───────────────────────────

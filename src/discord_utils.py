@@ -208,7 +208,7 @@ def send_discord_prediction(res_df, topics, reco, pace_text, conf_text,
             lines.append("")
 
         if reco:
-            lines.append(f"**🎯 推奨** {reco[:200]}{'…' if len(reco)>200 else ''}")
+            lines.append(f"**🎫 馬券** {reco[:300]}{'…' if len(reco)>300 else ''}")
 
         lines.append("")
         lines.append("-# keiba-ebye AI予想 / 馬券は自己責任でお願いします")
@@ -229,13 +229,13 @@ def send_discord_prediction(res_df, topics, reco, pace_text, conf_text,
                     "",
                 ]
                 if honmei.get('comment'):
-                    alines.append(f"🎯 **伊藤ホンメ（本命党）**")
+                    alines.append(f"💪 **伊藤ホンメ（能力党）**")
                     alines.append(f"> {honmei['comment'][:200]}")
                     if honmei.get('bet'):
                         alines.append(f"> 💰 {honmei['bet'][:80]}")
                     alines.append("")
                 if ana.get('comment'):
-                    alines.append(f"💣 **風穴あけるズ（穴党）**")
+                    alines.append(f"🏇 **単穴あけるズ（展開党）**")
                     alines.append(f"> {ana['comment'][:200]}")
                     if ana.get('bet'):
                         alines.append(f"> 🎰 {ana['bet'][:80]}")

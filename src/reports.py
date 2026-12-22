@@ -30,12 +30,12 @@ def _build_gemini_html(r: dict) -> str:
   <div class="gemini-title">🤖 AI思考モード（{model}）</div>
   <div class="gemini-row">
     <div class="gemini-honmei">
-      <div class="gemini-analyst">🎯 本命党「伊藤ホンメ」</div>
+      <div class="gemini-analyst">💪 能力党「伊藤ホンメ」</div>
       <p>{hc}</p>
       <div class="gemini-bet">💰 買い目: {hb}</div>
     </div>
     <div class="gemini-ana">
-      <div class="gemini-analyst">💣 穴党「風穴あけるズ」</div>
+      <div class="gemini-analyst">🏇 展開党「単穴あけるズ」</div>
       <p>{ac}</p>
       <div class="gemini-bet">🎰 買い目: {ab}</div>
     </div>
@@ -210,6 +210,11 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .spk polyline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.spk circle{fill:var(--accent)}
 .riv{font-size:12.5px;line-height:1.5}.rivh{font-weight:800;color:var(--accent);margin-bottom:2px}
 .rivl{padding:4px 0;border-top:1px solid var(--line2)}.rivl b,.rivl span{display:block}.rivl span{color:var(--muted);font-size:11.5px}
+.tkt{display:flex;gap:11px;align-items:stretch;border:1.5px solid var(--accent);border-radius:9px;overflow:hidden;background:var(--card)}
+.tk-k{flex:0 0 74px;display:flex;align-items:center;justify-content:center;text-align:center;background:var(--accent);color:var(--card);font-weight:900;font-size:16px;letter-spacing:.04em}
+.tk-b{padding:8px 10px 8px 0;min-width:0}.tk-b b{display:block;font-size:16px;font-weight:900;line-height:1.35}.tk-b small{display:block;color:var(--muted);font-size:12.5px;line-height:1.5}
+.tkt.no{border-color:var(--muted)}.tkt.no .tk-k{background:var(--muted)}.tkt.no .tk-b b{font-size:13.5px}
+.wr2 .wb{border-top:1px dashed var(--muted);padding-top:5px;margin-top:6px}
 .wr2{display:grid;gap:8px}.wr2>div{border-radius:9px;padding:9px 11px;font-size:13px;line-height:1.6;background:var(--calm-bg)}.wr2 .w2{background:var(--warn-bg)}
 .wr2 small{color:var(--muted);margin-left:8px;font-size:11.5px}.wr2 p{margin:3px 0 0}
 .sp{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-top:12px}
@@ -263,7 +268,7 @@ __SPORTS_CSS__
 <footer>
   勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。数値は参考情報で的中を保証しません。<br>
   折れ線と「直近」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別の物差しなので、今日と同じ馬場の走りだけを出しています。<br>
-  伊藤ホンメと風穴あけるズは架空の記者で、コメントはAIの数字から自動で組み立てています。<br>
+  伊藤ホンメと単穴あけるズは架空の記者で、コメントはAIの数字から自動で組み立てています。<br>
   👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
   keiba-ebye — オフライン表示OK / スマホ最適
 </footer>
@@ -326,8 +331,14 @@ function spark(s){
     +'<span class="num">直近'+last+(best>last?('・最高'+best):'・自己最高')+'</span></span>';
 }
 function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div class="rivh">⚔️ 因縁の対決</div>'+a.map(x=>'<div class="rivl"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')+'</div>'; }
-function wrHtml(w){ if(!w||!w.h) return ''; return '<div class="wr2"><div class="w1"><b>🎯 伊藤ホンメ</b><small>本命党・推しは'+w.h.k+'</small><p>'+w.h.c+'</p></div>'
-  +'<div class="w2"><b>💣 風穴あけるズ</b><small>穴党・推しは'+w.a.k+'</small><p>'+w.a.c+'</p></div></div>'; }
+function tkHtml(rc){
+  const t=rc.tk; if(!t||!t.n) return '<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>';
+  if(!t.go) return '<div class="tkt no"><div class="tk-k">見送り</div><div class="tk-b"><b>'+t.w+'</b><small>どうしても買うなら◎'+t.p+'の複勝まで（3着以内 '+t.h+'%）</small></div></div>';
+  const o=t.o.length?('・配当の目安 '+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
+  return '<div class="tkt"><div class="tk-k">'+t.n+'</div><div class="tk-b"><b class="num">'+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>';
+}
+function wrHtml(w){ if(!w||!w.h) return ''; const one=(c,ic,nm,pa,x)=>'<div class="'+c+'"><b>'+ic+' '+nm+'</b><small>'+pa+'・◎は'+x.k+'</small><p>'+x.c+'</p>'+(x.b?'<p class="wb"><b>馬券</b> <span class="num">'+x.b+'</span><br>'+x.s+'</p>':'')+'</div>';
+  return '<div class="wr2">'+one('w1','💪','伊藤ホンメ','能力党',w.h)+one('w2','🏇','単穴あけるズ','展開党',w.a)+'</div>'; }
 function buildSpecial(){
   const el=document.getElementById("special"); if(!SPECIAL.length){el.remove();return;}
   el.innerHTML=SPECIAL.map(function(s){
@@ -392,8 +403,8 @@ function build(){
     }).join("");
     const g=rc.gemini;
     const gemHtml=g?('<div class="gemini"><div class="gtitle">🤖 AI思考モード '+(g.model?('('+g.model+')'):'')+'</div>'
-      +((g.h&&g.h.c)?('<div class="gcard"><b>🎯 本命党</b> '+g.h.c+(g.h.b?('<div class="gbet">💰 '+g.h.b+'</div>'):'')+'</div>'):'')
-      +((g.a&&g.a.c)?('<div class="gcard"><b>💣 穴党</b> '+g.a.c+(g.a.b?('<div class="gbet">🎰 '+g.a.b+'</div>'):'')+'</div>'):'')
+      +((g.h&&g.h.c)?('<div class="gcard"><b>💪 能力党</b> '+g.h.c+(g.h.b?('<div class="gbet">💰 '+g.h.b+'</div>'):'')+'</div>'):'')
+      +((g.a&&g.a.c)?('<div class="gcard"><b>🏇 展開党</b> '+g.a.c+(g.a.b?('<div class="gbet">🎰 '+g.a.b+'</div>'):'')+'</div>'):'')
       +'</div>'):'';
     const extra=rc.horses.length>5;
     const distLine=(rc.track||'')+(rc.dist?rc.dist+'m':'')+(rc.baba?' '+rc.baba:'');
@@ -415,7 +426,7 @@ function build(){
       +wrHtml(rc.wr)
       +gxHtml(rc)
       +simHtml(rc)
-      +'<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>'
+      +tkHtml(rc)
       +gemHtml
       +'</div>';
     if(extra){
@@ -546,6 +557,16 @@ def _esc_tree(x):
     if isinstance(x, dict):
         return {k: _esc_tree(v) for k, v in x.items()}
     return x
+
+
+def _ticket_card(df) -> dict:
+    """カード用の馬券の束（src/tickets.py: from_df の結果。無ければ空＝従来の買い目の文を出す）。"""
+    t = df.attrs.get('馬券') if hasattr(df, 'attrs') else None
+    if not t:
+        return {}
+    from src.tickets import pts_text
+    return {'go': 1 if t['go'] else 0, 's': t['shape'], 'n': t['kind'], 'p': pts_text(t['kind'], t['pts']) if t['go'] else str(t['pts'][0][0]),
+            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0}
 
 
 def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None,
@@ -698,7 +719,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 'conf': _race_confidence_category(r.get('confidence', '')),
                 'pace': (r.get('pace', '') or '').replace('**', ''),
                 'reason': _race_reason(r.get('topics', [])),
-                'reco': reco, 'horses': horses, 'memos': memos, 'gemini': gem,
+                'reco': reco, 'tk': _ticket_card(df), 'horses': horses, 'memos': memos, 'gemini': gem,
                 'fm': fm, 'sim': sim_bets, 'rsn': reasons,
                 'gd': grade[0], 'gc': grade[1],
             })
@@ -811,13 +832,13 @@ def generate_txt_report(results_list, ev_threshold=1.5, all_memos: dict = None):
         if _gh or _ga:
             out.append(f"[🤖 AI思考モード ({r.get('gemini_model','')})]")
             if _gh.get('comment'):
-                out.append(f"  🎯 伊藤ホンメ（本命党）:")
+                out.append(f"  💪 伊藤ホンメ（能力党）:")
                 out.append(f"    {_gh['comment']}")
             if _gh.get('bet'):
                 out.append(f"    💰 買い目: {_gh['bet']}")
             out.append("")
             if _ga.get('comment'):
-                out.append(f"  💣 風穴あけるズ（穴党）:")
+                out.append(f"  🏇 単穴あけるズ（展開党）:")
                 out.append(f"    {_ga['comment']}")
             if _ga.get('bet'):
                 out.append(f"    🎰 買い目: {_ga['bet']}")

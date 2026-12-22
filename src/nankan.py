@@ -529,6 +529,7 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['父'] = sires.get(h['馬番'], '')
         h['転入'] = transfer_tags(runs)
         h['仕上がり'] = form_tags(runs, rdate, h.get('馬体重増減'))
+        h['近走'] = [(r[0], r[1], r[6]) for r in runs[:3]]      # スポーツ紙の馬柱用（場・着順・勝ち馬との秒差）
         h['前走芝'] = bool(runs) and len(runs[0]) > 4 and runs[0][4] == '芝'
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
         h['前走南関勝ち'] = bool(runs) and runs[0][0] in NANKAN_PLACES and runs[0][1] == 1

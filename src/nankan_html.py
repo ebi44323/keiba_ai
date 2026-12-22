@@ -2,6 +2,7 @@
 
 auto_nankan.py が nankan_out/latest.html と meta.json を書き、ワークフローが nankan-report ブランチへ置く。
 クラウドの定期タスクがそれを読んで、地方のアーティファクトを差し替える。
+v2026-12-22e: スポーツ紙の表示（src/nankan_sports.py）を足し、「いつもの」と切り替えられるようにした。
 v2026-12-21ab: 見た目を JRA の朝刊（src/reports.py）にそろえた（カード・勝率の棒・上位5頭＋折りたたみ・明暗の切り替え・隊列予想図）。
 外部通信なし・1ファイルで完結。中身は src/nankan.py / src/banei.py の build_race() の結果だけ。
 """
@@ -11,6 +12,8 @@ import datetime
 
 from src.nankan import umatan, sanrentan, kin_txt, FOOTER
 from src.formation_view import build_formation_html, FORMATION_CSS, WAKU_COLOR, waku_of
+from src.sports_view import SPORTS_CSS
+from src.nankan_sports import NANKAN_SPORTS_CSS, script as sports_script
 
 _WD = '月火水木金土日'
 
@@ -248,7 +251,7 @@ def _summary(races):
                     f'<span class="s-ev num">EV {ev:.2f}</span></a>' for ev, r, h in picks[:5])
     if not items:
         return ''
-    return (f'<section class="summary"><h2>🎯 期待値の高い印 <span class="s-counts">🤖AI {nai}R ・ 全{len(races)}R</span></h2>'
+    return (f'<section class="summary std"><h2>🎯 期待値の高い印 <span class="s-counts">🤖AI {nai}R ・ 全{len(races)}R</span></h2>'
             f'<div class="s-list">{items}</div></section>')
 
 
@@ -277,17 +280,19 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。JRAの朝刊と同じ見た目で、明るい・暗い表示を切り替えられる。">
-<style>{_CSS}</style>{FORMATION_CSS}</head><body>
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。スポーツ紙の表示（一面・番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
+<style>{_CSS}</style>{FORMATION_CSS}{SPORTS_CSS}{NANKAN_SPORTS_CSS}</head><body data-view="sports">
 <div class="wrap">
 <header class="top">
 <div class="brand"><h1>🏇 keiba-ebye 地方</h1><span class="date num">{d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</span>
-<button class="themebtn" id="themebtn" type="button">◐ 表示</button></div>
-<nav class="ctl-row">{chips}</nav>
+<div class="seg" role="group" aria-label="表示の切り替え"><button type="button" data-view="sports" aria-pressed="true">スポーツ紙</button><button type="button" data-view="std" aria-pressed="false">いつもの</button></div>
+<button class="themebtn" id="themebtn" type="button" aria-label="明るい・暗いの切り替え">◐</button></div>
+<nav class="ctl-row std">{chips}</nav>
 </header>
+<section id="sports" class="spo"></section>
 <p class="lead">南関東の10〜12R・高知ファイナル・ばんえい・交流重賞は 🤖AI の勝率・3着内率・期待値（人気とオッズは AI に入れていない）。ほかの重賞は単勝オッズからの目安勝率（📊）。{_e(made)}{gone_txt}</p>
 {_summary(races)}
-<main>{body}</main>
+<main class="std">{body}</main>
 <details class="notes"><summary>📖 タグの意味と根拠</summary>
 <ul>
 <li>🟫ダート血統 / 🌱芝血統: 父の産駒が JRA でダートを走る割合が70%以上 / 50%未満。<b>目安勝率に ×1.08 / ×0.91 を掛けている</b>。市場は名の通った芝の種牡馬の産駒を買いすぎる（複勝回収 67% 対 74%・2023〜2026 毎年同じ向き）。</li>
@@ -315,6 +320,7 @@ def build_html(races, date8, gone=(), made_at=None):
 </div>
 <footer>{_e(FOOTER)}<br>keiba-ebye 地方 — オフライン表示OK / スマホ最適</footer>
 {_JS}
+{sports_script(races, f'{d.month}月{d.day}日（{_WD[d.weekday()]}）', _tag_cls)}
 </body></html>
 """
 

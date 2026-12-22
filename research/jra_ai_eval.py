@@ -24,9 +24,9 @@ def load_zip():
 if __name__ == '__main__':
     mode, W = sys.argv[1], sys.argv[2]
     if mode == 'build':
-        t = time.time(); df = load_zip(); h = J.prep_history(df)
+        t = time.time(); df = load_zip(); h = J.attach_events(J.prep_history(df), ROOT + '/jra_events.csv')
         h.to_pickle(W + '/hist.pkl'); print('prep', h.shape, round(time.time() - t))
-        d, st = J.build(h, load_oik())
+        d, st = J.build(h, load_oik()); d = J.pos_history(d)
         k = df[['レースID', '馬番', '単勝']].rename(columns={'レースID': 'rid'}); k['馬番'] = pd.to_numeric(k['馬番']); k['単勝'] = pd.to_numeric(k['単勝'], errors='coerce')
         d = d.merge(k.drop_duplicates(['rid', '馬番']), on=['rid', '馬番'], how='left')
         p = pd.read_csv(ROOT + '/payouts.csv', dtype={'レースID': str}); p = p[p['券種'] == '複勝'].groupby(['レースID', '馬番'])['払戻'].max().rename('fp').reset_index().rename(columns={'レースID': 'rid'})
@@ -37,7 +37,7 @@ if __name__ == '__main__':
         for i in map(int, sys.argv[4:]):
             t = time.time(); a, b = pd.Timestamp(CUTS[i]), pd.Timestamp(CUTS[i + 1]); c0 = a - pd.Timedelta(days=60)
             tr, va, te = d[d['日付'] < c0], d[(d['日付'] >= c0) & (d['日付'] < a)], d[(d['日付'] >= a) & (d['日付'] < b)].copy()
-            M = [J.fit_booster(tr, J.FEATS, 1500, va, seed=q, threads=2) for q in J.SEEDS]
+            M = [J.fit_booster(tr, J.FEATS, 1500, va, seed=q, threads=int(os.environ.get('TH', 2))) for q in J.SEEDS]
             z = J.raw_score(M, va[J.FEATS].astype('float32')); k = J.fit_scale(z, va['rid'], va['着順'] == 1)
             s, n = J.groups(te['rid']); te['ai'] = J.race_softmax(k * J.raw_score(M, te[J.FEATS].astype('float32')), s, n)
             te[['rid', '馬番', '日付', '着順', '単勝', 'fp', '頭数', 'cls', 'ai']].to_pickle(f'{W}/oos_{kind}_{i}.pkl')

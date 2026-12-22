@@ -832,6 +832,15 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                     df_test[_c] = _r[_k].values
                 df_test['AI根拠'] = _r['why'].tolist()
                 df_test['AIの版'] = '新'
+                # 想定隊列とペースも、1角の位置を当てるモデルの予想に置き換える（v2026-12-22e）。前走の位置が無い馬が多いレースは出さない
+                if _r['pp'].notna().all() and _r['known'].sum() >= 5:
+                    from src.pace_model import formation_from_positions
+                    _sd = .263 if int(_e['sf'].iloc[0]) == 0 else .251
+                    for _c, _v in formation_from_positions(_r['pp'].values, _r['known'].values, _sd).items():
+                        df_test[_c] = _v
+                    _pc = _r.attrs.get('pace')
+                    if _pc:
+                        pace_text = f"{_pc['emoji']} 想定{_pc['label']}｜前に行きそうな馬 {_pc['front']}頭/{_pc['n']}頭"
                 df_test['力の推移'] = jra_ai.recent_runs(_st, df_test['馬ID'], race_date_obj)
                 _rivals = jra_ai.rivals(_st, df_test['馬ID'], race_date_obj)
         except Exception as _je:
@@ -975,6 +984,17 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 _d_nums = "・".join(str(n) for n in _dmark['馬番'].tolist()[:3])
                 reco += f"\n  🎯 モデルD妙味穴: {_d_nums}番 の複勝・ワイドに一考の価値。"
 
+        # 馬券の組み立て（v2026-12-22e・src/tickets.py）: 勝率の並び方から券種・点数を決め、当たる見込みを付ける。見送りも出す
+        _ticket = {}
+        if _new_ai:
+            try:
+                from src import tickets
+                _ticket = tickets.from_df(df_test, has_unraced)
+                if _ticket:
+                    reco = tickets.text(_ticket)
+            except Exception as _te:
+                logger.warning(f'馬券の組み立てをスキップ: {_te}')
+
         # 未出走混在時: 強制見送りはせず注意書きを付記（#3・強制除外撤廃と整合）
         if has_unraced:
             confidence_text += "\n⚠️ 未出走馬が含まれます。過去データが無いため該当馬の評価は不確実です（印はモデル評価に基づきます）。"
@@ -1000,6 +1020,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         if shap_reason:
             topics_list.append(shap_reason.strip())
 
+        df_test.attrs['馬券'] = _ticket
         df_test.attrs['対戦'] = _rivals   # 途中の結合で消えるので最後に付ける
         return df_test, topics_list, reco, pace_text, confidence_text, track_type, place, distance, error_log
 

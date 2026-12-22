@@ -158,7 +158,7 @@ def format_race_txt(race: dict, res_df, reco: str, confidence_text: str,
     if pace_text:
         lines.append(f"【展開】{pace_text.replace('**','')}")
     if reco:
-        lines.append(f"【推奨】{reco.replace('**','').replace(chr(10),' ')[:180]}")
+        lines.append(f"【馬券】{reco.replace('**','').replace(chr(10),' ')[:300]}")
     # SHAP推し理由
     if topics:
         for t in topics:
@@ -181,12 +181,12 @@ def _gemini_html_section(gemini_data: dict) -> str:
   <div style="font-size:12px;font-weight:bold;color:#3a5bc7;margin-bottom:8px">🤖 AI思考モード（{model}）</div>
   <div style="display:flex;gap:10px">
     <div style="flex:1;padding:8px;background:#e8f4e8;border-left:3px solid #4caf50;border-radius:4px;font-size:12px">
-      <div style="font-weight:bold;margin-bottom:4px">🎯 本命党「伊藤ホンメ」</div>
+      <div style="font-weight:bold;margin-bottom:4px">💪 能力党「伊藤ホンメ」</div>
       <div>{h.get('comment','')}</div>
       <div style="margin-top:6px;font-size:11px;color:#555;font-weight:bold">💰 {h.get('bet','')}</div>
     </div>
     <div style="flex:1;padding:8px;background:#fff3e0;border-left:3px solid #ff9800;border-radius:4px;font-size:12px">
-      <div style="font-weight:bold;margin-bottom:4px">💣 穴党「風穴あけるズ」</div>
+      <div style="font-weight:bold;margin-bottom:4px">🏇 展開党「単穴あけるズ」</div>
       <div>{a.get('comment','')}</div>
       <div style="margin-top:6px;font-size:11px;color:#555;font-weight:bold">🎰 {a.get('bet','')}</div>
     </div>

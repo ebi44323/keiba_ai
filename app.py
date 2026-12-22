@@ -29,7 +29,7 @@ logger = logging.getLogger('keiba_ebye')
 st.set_page_config(page_title="keiba-ebye 予測ダッシュボード", page_icon="🐴", layout="wide")
 st.title("🐴 keiba-ebye 予測ダッシュボード")
 st.markdown("えーびーあい (ebi × AI × Eye) が、極限まで高められた精度でお宝馬を暴き出すかも。。。。")
-st.caption("v2026-12-22d")
+st.caption("v2026-12-22e")
 
 from src.features_engine import NUM_FEATURES, CAT_FEATURES, TE_COLS, classify_style
 from src.utils import VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class, resolve_name, get_headers
@@ -321,14 +321,14 @@ def _render_gemini_tab(df_res, pace_text, confidence_text, topics, reco, _key, _
     """tab5 の Gemini アナリスト表示。@st.fragment でページ全体のリフレッシュを防ぐ。"""
     if not _mode:
         st.info("🤖 サイドバーの **「AI思考モード」** をONにすると、2人のAIアナリストがレース展望と買い目を生成します。")
-        st.caption("本命党「伊藤ホンメ」と穴党「風穴あけるズ」が正反対の視点で分析します（Google Gemini 無料枠使用）。")
+        st.caption("能力党「伊藤ホンメ」と展開党「単穴あけるズ」がまったく違う視点で分析します（Google Gemini 無料枠使用）。")
         return
 
     _cache_key = f"gemini_{_key}"
 
     if not st.session_state.get(_cache_key):
         st.markdown("##### 🤖 2アナリスト AI分析")
-        st.caption("本命党と穴党、2人の視点でレース展望と具体的な買い目を生成します。")
+        st.caption("能力党と展開党、2人の視点でレース展望と具体的な買い目を生成します。")
         if st.button("✨ 2人のアナリストに分析させる", type="primary", key=f"gemini_run{_key}"):
             with st.spinner("鉄板師と穴師が分析中... (5〜15秒)"):
                 _result = generate_two_analysts(
@@ -346,14 +346,14 @@ def _render_gemini_tab(df_res, pace_text, confidence_text, topics, reco, _key, _
         st.caption(f"生成モデル: {_gcached.get('model', '')}  ※AI生成テキストです。参考情報としてお読みください。")
         _g_col1, _g_col2 = st.columns(2)
         with _g_col1:
-            st.markdown("#### 🎯 本命党「伊藤ホンメ」")
+            st.markdown("#### 💪 能力党「伊藤ホンメ」")
             _hc = _gcached.get('honmei', {})
             if _hc.get('comment'):
                 st.info(_hc['comment'])
             if _hc.get('bet'):
                 st.success(f"💰 **買い目:** {_hc['bet']}")
         with _g_col2:
-            st.markdown("#### 💣 穴党「風穴あけるズ」")
+            st.markdown("#### 🏇 展開党「単穴あけるズ」")
             _ac = _gcached.get('ana', {})
             if _ac.get('comment'):
                 st.warning(_ac['comment'])

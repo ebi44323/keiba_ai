@@ -6,8 +6,10 @@
      強い相手に小さく負けた馬は上がり、弱い相手に勝っただけの馬は大きくは上がらない。芝・ダート・障害で別々に持つ。
   2. 時計指数 TF: 同じコースの過去の時計から、その日の馬場の速さと相手の強さを差し引いた時計。
   3. 騎手・厩舎・血統: 「馬の力から見込まれる走り」を差し引いた上乗せ分だけを使う。
-  4. 学習は「そのレースで誰が勝つか」を直接当てる条件付きロジット（LightGBM・レース内 softmax）。
-単勝オッズ・人気は特徴量にも◎の決め方にも使わない（ユーザー方針）。検証は docs/jra_ai_2026-12-22.md。
+  4. 学習は「そのレースの1着・2着・3着の順」を直接当てる（LightGBM・レース内 softmax を3着まで重ねる。重み 1 / .5 / .25）。
+  5. v2026-12-22e で足したもの: 相手のその後（前走で戦った馬たちが、その後どれだけ力を上げたか）・1角の位置を当てる専用モデル・
+     前走のペースと位置・上がりの質・出遅れや不利の記録・所属と輸送・季節。
+単勝オッズ・人気は特徴量にも◎の決め方にも使わない（ユーザー方針）。検証は docs/jra_ai_2026-12-22.md と docs/jra_ai_v2_2026-12-22.md。
 
 学習と本番の値のずれを防ぐため、馬ごとの特徴量（horse_features）とレース内の比較（race_features）は
 学習・本番とも同じ関数を通す。本番に要るのは build_state() が作る表（state）だけで、毎週作り直す。
@@ -17,9 +19,9 @@ import re
 import numpy as np
 import pandas as pd
 
-VERSION = 1                         # 特徴量の並びや意味を変えたら上げる（モデルと表の組が合っているかの確認用）
-STATE_FILE = 'jra_ai_state.pkl'     # HF Hub。馬の過去走・レーティング・騎手などの表（毎週）
-MODEL_FILE = 'jra_ai_model.pkl'     # HF Hub。学習済みモデル
+VERSION = 2                         # 特徴量の並びや意味を変えたら上げる（モデルと表の組が合っているかの確認用）
+STATE_FILE = 'jra_ai2_state.pkl'    # HF Hub。馬の過去走・レーティング・騎手などの表（毎週）
+MODEL_FILE = 'jra_ai2_model.pkl'    # HF Hub。学習済みモデル
 SURF = {'芝': 0, 'ダート': 1, '障害': 2}
 BABA = {'良': 0, '稍重': 1, '稍': 1, '重': 2, '不良': 3, '不': 3}
 OIK = {'S': 3, 'A': 3, 'B': 2, 'C': 1, 'D': 0}
@@ -27,7 +29,10 @@ QN, GN = 0.1, 0.003             # 1走ごと・1日ごとに増える「力の�
 S0, NOISE, CAP = 1.6, 0.15, 0.5     # レーティングの分散の上限・1走のばらつき・1回の大敗で下げる上限
 RC = 1.5                            # 「見込みより走った/走らなかった」の上限
 RUN_COLS = ['rid', '日付', '馬ID', '馬番', '枠番', '頭数', '場', 'sf', '距離', '馬場', 'cls', '着順', '差', '斤量',
-            '騎手', '体重', 'c1', 'c4', '上順', 'RT', 'RTp', 'TF', 'J', 'レース名']
+            '騎手', '体重', 'c1', 'c4', '上順', 'RT', 'RTp', 'TF', 'J', 'レース名', 'inc', 'pz', 'upx', 'late', 'hit', 'sick']
+EV = ['late', 'hit', 'sick']         # JRA公式の記録（jra_events.csv）: 出遅れ・不利・疾病
+VEN = {v: i for i, v in enumerate(['札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'])}
+REGION = {'東京': 0, '中山': 0, '福島': 0, '新潟': 0, '京都': 1, '阪神': 1, '中京': 1, '小倉': 1, '札幌': 2, '函館': 2}
 
 
 # ─────────────────────────── 前処理 ───────────────────────────
@@ -44,8 +49,11 @@ def prep_history(df: pd.DataFrame) -> pd.DataFrame:
         '着順': num('着順'), '差': num('タイム差'), '秒': num('走破タイム秒'), '斤量': num('斤量'),
         '騎手': df['騎手'].map(clean_name), '調教師': df['調教師'].map(clean_name),
         '父': df['父'].astype(str), '母父': df['母父'].astype(str),
-        '体重': num('当日馬体重'), '上り': num('上り'), 'レース名': df['レース名'].astype(str),
+        '体重': num('当日馬体重'), '上り': num('上り'), 'レース名': df['レース名'].astype(str), 'pace': num('前半ペース値'),
     })
+    # 所属（東=美浦 0 / 西=栗東 1）は調教師名の頭の [東]/[西] から。付いていない行は同じ調教師のいちばん多い方
+    a = df['調教師'].astype(str).str.extract(r'^\[(.)\]')[0].map({'東': 0.0, '西': 1.0})
+    h['aff'] = a.fillna(h['調教師'].map(a.groupby(h['調教師']).mean().round()))
     sa = df['性齢'].astype(str)
     h['性'] = sa.str[0].map({'牡': 0, '牝': 1, 'セ': 2})
     h['年齢'] = pd.to_numeric(sa.str.extract(r'(\d+)')[0], errors='coerce')
@@ -62,6 +70,23 @@ def prep_history(df: pd.DataFrame) -> pd.DataFrame:
     h['上順'] = g['上り'].rank(pct=True)
     amn, amx = g['年齢'].transform('min').values, g['年齢'].transform('max').values
     h['ck'] = [class_key(c, a, b, m) for c, a, b, m in zip(h['cls'].values, amn, amx, h['日付'].dt.month.values)]
+    return h
+
+
+def attach_events(h: pd.DataFrame, path: str) -> pd.DataFrame:
+    """JRA公式の記録を 出遅れ late・不利 hit・疾病 sick（0/1）にして付ける。ファイルが無ければ全部 0。"""
+    import os
+    for c in EV:
+        h[c] = 0.0
+    if not path or not os.path.exists(path):
+        return h
+    e = pd.read_csv(path, dtype=str).fillna('')
+    e['馬番'] = pd.to_numeric(e['馬番'], errors='coerce')
+    e = e[e['馬番'] > 0]
+    t = (e['フラグ'] + ' ' + e['内容']).groupby([e['レースID'], e['馬番']]).agg(' '.join)
+    x = pd.Series(t.reindex(pd.MultiIndex.from_frame(h[['rid', '馬番']])).fillna('').values, index=h.index)
+    for c, w in zip(EV, ('出遅れ|発進不良|立上', '不利|被害|受け', '鼻出血|細動|跛行')):
+        h[c] = x.str.contains(w) * 1.0
     return h
 
 
@@ -118,7 +143,7 @@ def _prior_level(dm, s, age, other, L):
 
 
 def rate(h: pd.DataFrame, lv: dict):
-    """時系列に1レースずつ更新する。各行に「そのレースの前の力」RT・ぶれ RTv・「そのレースでの走り」RTp を付ける。"""
+    """時系列に1レースずつ更新する。各行に「そのレースの前の力」RT・ぶれ RTv・「そのレースでの走り」RTp・「その1走で動いた力」inc を付ける。"""
     km = (h['距離'] / 1000).values
     m = (h["差"].clip(0, 6) / km).values
     sf = h['sf'].astype(int).values
@@ -132,7 +157,7 @@ def rate(h: pd.DataFrame, lv: dict):
     H = len(hid_u)
     R, V, last = np.full((H, 3), np.nan), np.full((H, 3), np.nan), np.full(H, np.nan)
     dm = [{}, {}, {}]
-    pre, prv, perf = (np.full(len(h), np.nan) for _ in range(3))
+    pre, prv, perf, inc = (np.full(len(h), np.nan) for _ in range(4))
     for a, b in zip(st, en):
         ix = np.arange(a, b)
         hh, s = ids[ix], sf[a]
@@ -151,12 +176,13 @@ def rate(h: pd.DataFrame, lv: dict):
         R[hh[ok], s] = (r + K * (p - r))[ok]
         V[hh[ok], s] = ((1 - K) * v + QN)[ok]
         last[hh] = day[a]
+        inc[ix] = np.where(ok, K * (p - r), 0.0)
         perf[ix] = np.where(ok, run, np.nan)
         for j in np.flatnonzero(deb & ok):
             k = int(age[ix[j]]) if age[ix[j]] < 4 else 4
             dm[s][k] = 0.98 * dm[s].get(k, -0.8) + 0.02 * (max(run[j] - L, -3) if run[j] == run[j] else 0)
     st_ = pd.DataFrame(np.c_[R, V, last], index=hid_u, columns=['R0', 'R1', 'R2', 'V0', 'V1', 'V2', 'last'])
-    return pre, prv, perf, {'horse': st_, 'dm': dm, 'level': lv}
+    return pre, prv, perf, inc, {'horse': st_, 'dm': dm, 'level': lv}
 
 
 def _current(R, V, last, day, s, age, dm, L):
@@ -195,6 +221,21 @@ def time_figure(h: pd.DataFrame) -> np.ndarray:
     return (h['rid'].map(mp['par']) + h['rid'].map(mp['tv']) - sec).clip(-6, 3).values
 
 
+def pace_figure(h: pd.DataFrame) -> np.ndarray:
+    """前半の速さ（同じコースのそれまでの平均より何σ速いか・大きいほど速い流れ）。レース後に決まる値で、使うのは次走以降。"""
+    r = h.drop_duplicates('rid')[['rid', '日付', '場', 'sf', '距離', 'pace']].sort_values(['日付', 'rid'])
+    g = r.groupby(['場', 'sf', '距離'])['pace']
+    mu, sd = g.transform(lambda x: x.shift(1).expanding(8).mean()), g.transform(lambda x: x.shift(1).expanding(8).std())
+    r['pz'] = -((r['pace'] - mu) / sd).clip(-3, 3)
+    return h['rid'].map(r.set_index('rid')['pz']).values
+
+
+def last3f_figure(h: pd.DataFrame) -> np.ndarray:
+    """上がりの質: そのレースの平均より何秒速かったか＋メンバーの力。"""
+    g = h.groupby('rid')
+    return ((g['上り'].transform('mean') - h['上り']).clip(-4, 3) + .6 * g['RT'].transform('mean')).values
+
+
 def course_par(h: pd.DataFrame) -> dict:
     """(場, 馬場面, 距離) → 基準の時計（秒/1000m・力が 0 の馬に直した値）。当日の馬場の速さを言うために使う（夕刊・表示専用）。"""
     top = h[(h['着順'] <= 5) & h['秒'].notna() & h['RT'].notna()]
@@ -215,6 +256,9 @@ TABLES = {
     'SiWet': (['父', 'sf', 'wet'], 'res', 150, None),
     'Draw': (['場', 'sf', '距離', '枠番'], 'res', 60, None),
     'Sty': (['場', 'sf', 'dB', 'sty'], 'res', 80, None),
+    # 1角の位置が馬のふだんの位置からどれだけずれるか（負=前に行く）
+    'PJ': (['騎手'], 'dv', 30, None), 'PT': (['調教師'], 'dv', 30, None), 'PS': (['父'], 'dv', 30, None),
+    'PC': (['場', 'sf', '距離', '枠番'], 'dv', 20, None),
 }
 
 
@@ -233,7 +277,7 @@ def _tables_history(x):
         z = z[z[val].notna()]
         g = z.groupby(keys + ['日付'], observed=True)[val].agg(['sum', 'count']).reset_index().sort_values('日付')
         gg = g.groupby(keys, observed=True)
-        mu = 0.0 if val == 'res' else -0.5
+        mu = -0.5 if val == 'lv' else 0.0
         g['v'] = (gg['sum'].cumsum() + k * mu) / (gg['count'].cumsum() + k)
         a = x[keys + ['日付']].copy()
         a['i'] = np.arange(len(a))
@@ -250,7 +294,7 @@ def _tables_history(x):
 
 def _tables_lookup(x, last):
     for name, (keys, val, _, _c) in TABLES.items():
-        mu = 0.0 if val == 'res' else -0.5
+        mu = -0.5 if val == 'lv' else 0.0
         d = last[name]
         x[name] = [d.get(tuple(t), mu) for t in x[keys].itertuples(index=False, name=None)]
     return x
@@ -265,14 +309,16 @@ def horse_features(x: pd.DataFrame) -> pd.DataFrame:
     TF = np.stack([sh('TF', k).values for k in range(1, 6)], 1).astype(float)
     RP = np.stack([sh('RTp', k).values for k in range(1, 6)], 1).astype(float)
     SF = np.stack([sh('sf', k).values for k in range(1, 6)], 1).astype(float)
-    C1 = np.stack([sh('c1', k).values for k in range(1, 4)], 1).astype(float)
+    C5 = np.stack([sh('c1', k).values for k in range(1, 6)], 1).astype(float)
+    C1 = C5[:, :3]
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         o = {'TF1': TF[:, 0], 'TF2': TF[:, 1], 'TF3': TF[:, 2], 'TFmax': np.nanmax(TF, 1), 'TFmean': np.nanmean(TF, 1),
              'TFmed': np.nanmedian(TF, 1), 'TFsame': np.nanmax(np.where(SF == x['sf'].values[:, None], TF, np.nan), 1),
              'RP1': RP[:, 0], 'RP2': RP[:, 1], 'RPmax': np.nanmax(RP, 1), 'RPmean': np.nanmean(RP, 1),
-             'cr1': C1[:, 0], 'crm': np.nanmean(C1, 1)}
+             'cr1': C1[:, 0], 'crm': np.nanmean(C1, 1), 'c1min': np.nanmin(C5, 1), 'c1mean': np.nanmean(C5, 1)}
+    o.update({f'c1_{k}': C5[:, k - 1] for k in range(2, 6)})
     for k, v in o.items():
         x[k] = v
     x['RPtrend'] = x['RP1'] - x['RPmean']
@@ -314,18 +360,78 @@ def horse_features(x: pd.DataFrame) -> pd.DataFrame:
     x['dkin'] = x['斤量'] - sh('斤量', 1)
     x['dcls'] = x['cls'] - sh('cls', 1)
     x['sfchg'] = np.where(sh('sf', 1).isna(), np.nan, (x['sf'] != sh('sf', 1)) * 1.0)
+    x = x.copy()                                            # 列を足し続けて細切れになった表をまとめる
     x['wt1'] = sh('体重', 1)
+    x['dwt'], x['n365b'] = x['wt1'] - sh('体重', 2), (sh('日付', 1) - sh('日付', 2)).dt.days.clip(upper=365)
+    x['stay'] = (x['場'] == sh('場', 1)) * 1.0
+    x['month'] = x['日付'].dt.month.astype(float)
+    reg = x['場'].map(REGION).astype(float)
+    x['away'] = np.where(x['aff'].isna(), np.nan, np.where(reg == 2, 2.0, (x['aff'] != reg) * 1.0))
+    for c in EV:
+        x[c + '1'] = sh(c, 1)
+    v = x['late'].fillna(0.0)
+    x['laten'] = v.groupby(x['馬ID']).cumsum() - v
+    # 前走のペースと位置（正 = 速い流れを前で受けた／遅い流れを後ろで受けた ＝ きつい競馬）
+    for k in (1, 2):
+        x[f'pz{k}'] = sh('pz', k)
+        x[f'pc{k}'] = x[f'pz{k}'] * (.5 - C5[:, k - 1])
+    roll = lambda s, n, f: getattr(s.groupby(x['馬ID']).shift(1).groupby(x['馬ID']).rolling(n, min_periods=1), f)().droplevel(0).reindex(x.index)  # noqa: E731,E501
+    x['pcm'] = roll(x['pz'] * (.5 - x['c1']), 4, 'mean')
+    x['up1'], x['upm'], x['upmax'] = sh('upx', 1), roll(x['upx'], 4, 'mean'), roll(x['upx'], 5, 'max')
+    x['pno'], x['psf'] = sh('馬番', 1) / sh('頭数', 1), sh('sf', 1)
     x['sty'] = np.select([x['crm'] < .15, x['crm'] < .45, x['crm'] < .75, x['crm'] >= .75], [0, 1, 2, 3], default=4)
     return x
+
+
+def aftermath(x: pd.DataFrame, runs: pd.DataFrame) -> pd.DataFrame:
+    """相手のその後: 前走・2走前・3走前で戦った馬たちが、その後（今回の前日まで）に力をどれだけ動かしたか。
+
+    前走の相手がその後走れば、前走は着順ほど悪くなかった（逆もある）と見直せる。x は horse_features の後の表（馬・日付順）。
+    runs は全馬の過去走（rid 日付 馬ID sf inc 着順）。各走のあと6走ぶんまで数える。"""
+    g = x.groupby('馬ID', sort=False)
+    prev = {k: (g['rid'].shift(k), g['sf'].shift(k), g['頭数'].shift(k), g['inc'].shift(k)) for k in (1, 2, 3)}
+    want = pd.unique(pd.concat([prev[k][0] for k in (1, 2, 3)]).dropna())
+    r = runs[['rid', '日付', '馬ID', 'sf', 'inc', '着順']]
+    r = r[r['馬ID'].isin(r.loc[r['rid'].isin(want), '馬ID'])].sort_values(['馬ID', 'sf', '日付', 'rid'], kind='stable')
+    h2 = r.groupby(['馬ID', 'sf'], sort=False, observed=True)
+    base = r['rid'].isin(want).values
+    ev = []
+    for k in range(1, 7):
+        d, i, f = h2['日付'].shift(-k), h2['inc'].shift(-k), h2['着順'].shift(-k)
+        m = base & d.notna().values
+        ev.append(pd.DataFrame({'rid': r['rid'].values[m], 'd': d.values[m], 'inc': i.fillna(0.0).values[m], 'n': float(k == 1),
+                                'w': (f.values[m] == 1) * float(k == 1), 't': (f.values[m] <= 3) * float(k == 1)}))
+    C = ['inc', 'n', 'w', 't']
+    e = pd.concat(ev).astype({'rid': object}).groupby(['rid', 'd'])[C].sum().reset_index().sort_values(['rid', 'd'], kind='stable')
+    e[C] = e.groupby('rid')[C].cumsum()
+    e = e.astype({'rid': object}).sort_values('d', kind='stable')
+    o = pd.DataFrame(index=x.index)
+    for k in (1, 2, 3):
+        q = pd.DataFrame({'rid': prev[k][0].values, 'd': x['日付'].values, 'i': np.arange(len(x))})
+        q = q[q['rid'].notna()].astype({'rid': object}).sort_values('d', kind='stable')
+        m = pd.merge_asof(q, e, on='d', by='rid', allow_exact_matches=False).set_index('i')[C].reindex(range(len(x))).fillna(0.0)
+        a = m['inc'].values
+        for j in range(1, k):                               # 自分の途中の走は引く
+            a = a - np.where(prev[j][1].values == prev[k][1].values, prev[j][3].fillna(0.0).values, 0.0)
+        has = prev[k][0].notna().values
+        o[f'aft{k}'] = np.where(has, a / (prev[k][2].values.astype(float) - 1).clip(1), np.nan)
+        if k == 1:
+            o['aftn'] = np.where(has, m['n'].values, np.nan)
+            o['aftw'] = np.where(has, (m['w'].values + .21) / (m['n'].values + 3), np.nan)
+            o['aftp'] = np.where(has, (m['t'].values + .63) / (m['n'].values + 3), np.nan)
+    o['RP1b'], o['RP2b'] = x['RP1'] + o['aft1'].fillna(0.0), x['RP2'] + o['aft2'].fillna(0.0)
+    return pd.concat([x, o], axis=1)
 
 
 ABS = ['RT', 'RTv', 'TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame', 'RP1', 'RP2', 'RPmax', 'RPmean', 'RPtrend',
        'cr1', 'crm', 'c4_1', 'ag1', 'ag2', 'push', 'fin1', 'fin2', 'cw', 'cn', 'cwr', 'ct3', 'sn', 'dfit', 'dn', 'vfit', 'vn',
        'wfit', 'wn', 'RTcar', 'd_dist', 'n365', 'Jchg', 'Jnew', 'dkin', 'dcls', 'sfchg', 'wt1', 'J', 'Tr', 'JT', 'TrDeb',
        'SiDeb', 'Si', 'BMS', 'SiWet', 'Draw', 'Sty', '馬番', '枠番', '頭数', '距離', 'sf', '馬場', 'cls', '斤量', '性', '年齢',
-       'oik']
+       'oik', 'aft1', 'aft2', 'aft3', 'aftn', 'aftw', 'aftp', 'RP1b', 'RP2b', 'pz1', 'pc1', 'pz2', 'pc2', 'pcm', 'up1', 'upm', 'upmax',
+       'late1', 'hit1', 'sick1', 'laten', 'aff', 'away', 'month', 'stay', 'dwt', 'n365b']
 REL = ['RT', 'TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame', 'RP1', 'RP2', 'RPmax', 'RPmean', 'RPtrend', 'RTcar',
-       'dfit', 'crm', 'cr1', 'fin1', 'ag1', 'cwr', 'ct3', 'cw', 'J', 'Tr', 'JT', 'TrDeb', 'SiDeb', 'Si', '斤量', '年齢', 'wt1', 'oik']
+       'dfit', 'crm', 'cr1', 'fin1', 'ag1', 'cwr', 'ct3', 'cw', 'J', 'Tr', 'JT', 'TrDeb', 'SiDeb', 'Si', '斤量', '年齢', 'wt1', 'oik',
+       'aft1', 'RP1b', 'RP2b', 'aftw', 'aftp', 'pc1', 'pcm', 'up1', 'upm', 'upmax', 'dwt']
 
 
 def race_features(d: pd.DataFrame) -> pd.DataFrame:
@@ -340,18 +446,110 @@ def race_features(d: pd.DataFrame) -> pd.DataFrame:
     new['nfront'] = front.groupby(d['rid']).transform('sum')
     new['solo'] = front * (3 - new['nfront']).clip(lower=0)
     new['pin'] = d['馬番'] / d['頭数']
+    top = g['RT'].transform('max')
+    r = g['RT'].rank(ascending=False, method='first')
+    second = d['RT'].where(r == 2).groupby(d['rid']).transform('max')
+    new['fld'], new['fsd'] = g['RT'].transform('mean'), g['RT'].transform('std')
+    new['RTgap2'] = np.where(d['RT'] == top, d['RT'] - second, d['RT'] - top)
     return pd.concat([d, pd.DataFrame(new, index=d.index)], axis=1)
 
 
-FEATS = ABS + ['z_' + c for c in REL] + ['k_' + c for c in REL] + ['RTgap', 'nfront', 'solo', 'pin']
+POS = ['pp', 'ppk', 'ppz', 'ppgap', 'ppfront', 'ppstr']      # 1角の位置の予想（add_pos が付ける）
+FEATS = (ABS + ['z_' + c for c in REL] + ['k_' + c for c in REL] + ['RTgap', 'nfront', 'solo', 'pin', 'fld', 'fsd', 'RTgap2'] + POS)
+
+
+# ─────────────────────────── 1角の位置を当てるモデル ───────────────────────────
+#  0 = 先頭・1 = 最後方。学習外で実際の位置との相関 0.56（過去3走の平均をそのまま使うと 0.48）。
+PF = ['cr1', 'c1_2', 'c1_3', 'c1_4', 'c1_5', 'c1min', 'c1mean', 'c4_1', 'd_dist', 'psf', 'pno', 'PJ', 'PT', 'PS', 'PC', '馬番', '頭数',
+      '距離', 'sf', '年齢', '性', 'n365', 'wt1', 'cls', 'TF1', 'RT', '馬場', '斤量', 'pin', 'ven', 'z_cr1', 'k_cr1', 'z_c1mean', 'k_c1mean',
+      'z_c1min', 'k_c1min', 'nf', 'nf1']
+PPARAMS = dict(objective='l2', learning_rate=.05, num_leaves=31, min_child_samples=200, feature_fraction=.5, bagging_fraction=.8,
+               bagging_freq=1, lambda_l2=10, verbose=-1)
+
+
+def pos_design(d: pd.DataFrame) -> pd.DataFrame:
+    x = {c: d[c] for c in PF if c in d.columns}
+    x['ven'] = d['場'].astype(str).map(VEN).astype(float)
+    g = d['rid']
+    for c in ('c1mean', 'c1min'):
+        q = d[c].groupby(g)
+        x['z_' + c], x['k_' + c] = d[c] - q.transform('mean'), q.rank(pct=True)
+    x['nf'] = (d['c1mean'] < .2).groupby(g).transform('sum').astype(float)
+    x['nf1'] = (d['cr1'] < .1).groupby(g).transform('sum').astype(float)
+    return pd.DataFrame(x, index=d.index)[PF].astype('float32')
+
+
+def fit_pos(d: pd.DataFrame, threads=0, rounds=300):
+    import lightgbm as lgb
+    t = d[(d['sf'] < 2) & d['c1'].notna()]
+    return lgb.train(dict(PPARAMS, seed=1, num_threads=threads), lgb.Dataset(pos_design(t), t['c1'].astype(float)), rounds)
+
+
+def add_pos(d: pd.DataFrame, pp) -> pd.DataFrame:
+    """位置の予想 pp から、隊列順・先頭との差・前に行く馬の数と強さを付ける。"""
+    d = d.drop(columns=[c for c in POS if c in d.columns])
+    p = pd.Series(np.asarray(pp, float), index=d.index)
+    g = p.groupby(d['rid'])
+    k = g.rank(method='first')
+    lo, sec = g.transform('min'), p.where(k == 2).groupby(d['rid']).transform('max')
+    w = np.exp(1.5 * d['RT'].fillna(-1.5))
+    o = pd.DataFrame({'pp': p, 'ppk': g.rank(), 'ppz': p - lo, 'ppgap': np.where(p == lo, sec - p, lo - p),
+                      'ppfront': (p < .25).groupby(d['rid']).transform('sum').astype(float),
+                      'ppstr': ((p < .35) * w).groupby(d['rid']).transform('sum') / w.groupby(d['rid']).transform('sum')}, index=d.index)
+    return pd.concat([d, o], axis=1)
+
+
+def pos_history(d: pd.DataFrame, threads=0) -> pd.DataFrame:
+    """学習用: 半年ごとに「それより前」だけで位置のモデルを作り直して、全部の行に学習外の予想を付ける。"""
+    pp = pd.Series(np.nan, index=d.index)
+    cuts = pd.date_range('2022-07-01', d['日付'].max() + pd.DateOffset(months=6), freq='6MS')
+    X = pos_design(d)
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        te = (d['sf'] < 2) & (d['日付'] >= a) & (d['日付'] < b)
+        if te.any():
+            pp[te] = fit_pos(d[d['日付'] < a], threads, 300 if a > pd.Timestamp('2023-06-01') else 150).predict(X[te])
+    return add_pos(d, pp)
+
+
+#  想定ペース: 予想した位置の並びから、前半が同じコースの平均より何σ速いか（pz）を当てる。
+#  2025〜2026 の学習外で実際との相関 芝 0.39・ダート 0.34（前走の先行馬の数から出していた旧方式は 0.33・0.26）。表示専用。
+PACE_F = ['p0', 'p1', 'p2', 'p3', 'f', 'f2', 'st', 'n', 'fld', '距離', 'cls', '馬場', 'pjl', 'nf']
+PACE_CUT = [(-.5, '超スローペース', '💤'), (-.2, 'スローペース', '🐢'), (.2, '平均ペース', '➖'), (.55, 'ハイペース', '⚡'), (99, '超ハイペース', '🔥')]
+
+
+def pace_design(d: pd.DataFrame) -> pd.DataFrame:
+    """1レース1行。d は add_pos の後の表。"""
+    d = d.sort_values(['rid', 'pp'], kind='stable')
+    g = d.groupby('rid', sort=False)
+    k = g.cumcount()
+    r = g.agg(sf=('sf', 'first'), 距離=('距離', 'first'), n=('頭数', 'first'), f=('ppfront', 'first'), st=('ppstr', 'first'),
+              fld=('fld', 'first'), cls=('cls', 'first'), 馬場=('馬場', 'first'), kn=('c1mean', 'count'), pjl=('PJ', 'first'))
+    for i in range(4):
+        r[f'p{i}'] = d[k == i].set_index('rid')['pp'].reindex(r.index)
+    r['f2'], r['nf'] = (d['pp'] < .3).groupby(d['rid']).sum(), (d['crm'] < .2).groupby(d['rid']).sum()
+    return r
+
+
+def fit_pace(d: pd.DataFrame, threads=0) -> dict:
+    import lightgbm as lgb
+    d = d[(d['sf'] < 2) & d['pp'].notna()]
+    r = pace_design(d)
+    r['y'] = d.drop_duplicates('rid').set_index('rid')['pz'].reindex(r.index)
+    r = r[r['y'].notna() & (r['kn'] >= 5)]
+    kw = dict(objective='l2', learning_rate=.03, num_leaves=8, min_child_samples=60, feature_fraction=.6, lambda_l2=5, verbose=-1, seed=1,
+              num_threads=threads)
+    return {s: lgb.train(kw, lgb.Dataset(q[PACE_F].astype('float32'), q['y'].astype(float)), 200) for s, q in r.groupby('sf')}
 
 
 # ─────────────────────────── 学習用の表 / 本番用の state ───────────────────────────
 def build(h: pd.DataFrame, oik: pd.DataFrame = None):
     """全履歴 h から (学習用の表, state) を作る。"""
     h = _keys(h.copy())
-    h['RT'], h['RTv'], h['RTp'], rt = rate(h, class_level(h))
-    h['TF'] = time_figure(h)
+    for c in EV:
+        if c not in h.columns:
+            h[c] = 0.0
+    h['RT'], h['RTv'], h['RTp'], h['inc'], rt = rate(h, class_level(h))
+    h['TF'], h['pz'], h['upx'] = time_figure(h), pace_figure(h), last3f_figure(h)
     h['res'] = (h['RTp'] - h['RT']).clip(-RC, RC)
     h['lv'] = h['RTp'].clip(-3, 3)
     h['deb'] = h['RTv'].isna()
@@ -360,8 +558,12 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
     g = h.groupby('馬ID', sort=False)['c1']
     crm = pd.concat([g.shift(k) for k in (1, 2, 3)], axis=1).mean(axis=1)
     h['sty'] = np.select([crm < .15, crm < .45, crm < .75, crm >= .75], [0, 1, 2, 3], default=4)
+    c5 = pd.concat([g.shift(k) for k in range(1, 6)], axis=1).mean(axis=1)
+    h['dv'] = h['c1'] - c5.fillna(.5)
     h, tabs = _tables_history(h)
     d = horse_features(h)
+    d = aftermath(d, d)
+    d = d.copy()
     d['oik'] = np.nan
     if oik is not None:
         o = oik.drop_duplicates(['rid', '馬番']).set_index(['rid', '馬番'])['oik']
@@ -372,7 +574,7 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
     for c in runs.columns:                       # 置き場所の節約
         if c in ('騎手', 'レース名', '場'):
             runs[c] = runs[c].astype('category')
-        elif runs[c].dtype == 'float64' and c not in ('RT', 'RTp', 'TF', 'J'):
+        elif runs[c].dtype == 'float64' and c not in ('RT', 'RTp', 'TF', 'J', 'inc', 'pz', 'upx'):
             runs[c] = runs[c].astype('float32')
     state = {'version': VERSION, 'runs': runs.reset_index(drop=True), 'rate': rt, 'tabs': tabs, 'data_max': str(h['日付'].max().date()),
              'par': course_par(h),
@@ -383,7 +585,7 @@ def build(h: pd.DataFrame, oik: pd.DataFrame = None):
 def features_from_state(entries: pd.DataFrame, state: dict, date) -> pd.DataFrame:
     """本番: 1レース分の出走馬から特徴量を作る。
 
-    entries の列: rid 馬ID 馬番 枠番 場 sf 距離 馬場 cls 斤量 騎手 調教師 父 母父 性 年齢 oik（行順は保つ）。"""
+    entries の列: rid 馬ID 馬番 枠番 場 sf 距離 馬場 cls 斤量 騎手 調教師 父 母父 性 年齢 oik aff（行順は保つ）。"""
     date = pd.Timestamp(date)
     e = _keys(entries.copy())
     e['日付'] = date
@@ -411,6 +613,7 @@ def features_from_state(entries: pd.DataFrame, state: dict, date) -> pd.DataFram
     e = _tables_lookup(e, state['tabs'])
     past = past.astype({'騎手': object, 'レース名': object, '場': object})
     x = horse_features(pd.concat([past, e], ignore_index=True))
+    x = aftermath(x, state['runs'].astype({'場': object}))
     x = x[x['_o'].notna()].sort_values('_o').reset_index(drop=True)
     return race_features(x)
 
@@ -433,14 +636,27 @@ PARAMS = dict(learning_rate=.02, num_leaves=31, min_child_samples=150, feature_f
               bagging_freq=1, lambda_l2=10, verbose=-1)
 
 
+STAGE = (1.0, .5, .25)               # 1着・2着・3着を当てることの重み
+
+
 def fit_booster(tr, feats, rounds, va=None, seed=1, threads=0, params=None):
     import lightgbm as lgb
     s, n = groups(tr['rid'])
-    y = (tr['着順'] == 1).astype(float).values
+    pos = tr['着順'].values.astype(float)
+    y = (pos == 1) * 1.0
 
     def obj(z, _):
-        p = race_softmax(z, s, n)
-        return p - y, np.maximum(p * (1 - p), 1e-4)
+        e = np.exp(z - np.repeat(np.maximum.reduceat(z, s), n))
+        g, h, alive = np.zeros(len(z)), np.zeros(len(z)), np.ones(len(z))
+        for k, w in zip((1, 2, 3), STAGE):                # k着の馬を、まだ残っている馬の中から当てる
+            ea = e * alive
+            p = ea / np.maximum(np.repeat(np.add.reduceat(ea, s), n), 1e-12)
+            yk = (pos == k) * 1.0
+            c = np.repeat(np.add.reduceat(yk, s), n)       # 同着のときは頭数ぶん
+            g += w * (p * c - yk)
+            h += w * (c > 0) * p * (1 - p)
+            alive = alive * (pos != k)
+        return g, np.maximum(h, 1e-4)
     kw = dict(PARAMS, **(params or {}), objective=obj, seed=seed, num_threads=threads)
     D = lgb.Dataset(tr[feats].astype('float32'), y, free_raw_data=False)
     if va is None:
@@ -520,13 +736,15 @@ def fit_jump(d: pd.DataFrame, l2=10.0) -> np.ndarray:
 # ─────────────────────────── 予想 ───────────────────────────
 #  特徴量の束（◎の根拠の文章用）
 FAMILY = {
-    '力の比較': ['RT', 'RTv', 'RP1', 'RP2', 'RPmax', 'RPmean', 'RTcar', 'RTgap'],
+    '力の比較': ['RT', 'RTv', 'RP1', 'RP2', 'RPmax', 'RPmean', 'RTcar', 'RTgap', 'RTgap2', 'fld', 'fsd', 'RP1b', 'RP2b'],
+    '相手のその後': ['aft1', 'aft2', 'aft3', 'aftn', 'aftw', 'aftp'], '上がりの質': ['up1', 'upm', 'upmax'], '前走の流れ': ['pz1', 'pc1', 'pz2', 'pc2', 'pcm'],
+    '出遅れ・不利': ['late1', 'hit1', 'sick1', 'laten'], '輸送・滞在': ['aff', 'away', 'stay'],
     '時計': ['TF1', 'TF2', 'TF3', 'TFmax', 'TFmean', 'TFmed', 'TFsame'],
     '近走の内容': ['RPtrend', 'fin1', 'fin2', 'ag1', 'ag2', 'push', 'c4_1', 'cw', 'cwr', 'ct3'],
     '騎手': ['J', 'JT', 'Jchg', 'Jnew'], '厩舎': ['Tr', 'TrDeb'], '血統': ['Si', 'SiDeb', 'BMS', 'SiWet'],
     '距離の適性': ['dfit', 'dn', 'd_dist', '距離'], 'コース・枠': ['vfit', 'vn', 'Draw', '馬番', '枠番', 'pin', 'sf', 'sfchg', 'sn'],
-    '展開': ['cr1', 'crm', 'Sty', 'nfront', 'solo'], '道悪の適性': ['wfit', 'wn', '馬場'], '斤量': ['斤量', 'dkin'],
-    '調教': ['oik'], '間隔': ['n365'], '年齢・キャリア': ['年齢', '性', 'cn', 'wt1', '頭数'], '相手のクラス': ['cls', 'dcls'],
+    '展開': ['cr1', 'crm', 'Sty', 'nfront', 'solo'] + POS, '道悪の適性': ['wfit', 'wn', '馬場'], '斤量': ['斤量', 'dkin'],
+    '調教': ['oik'], '間隔': ['n365', 'n365b', 'month'], '年齢・キャリア': ['年齢', '性', 'cn', 'wt1', 'dwt', '頭数'], '相手のクラス': ['cls', 'dcls'],
 }
 _FAM_OF = {f: k for k, v in FAMILY.items() for f in v}
 
@@ -545,6 +763,7 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。"""
     x = features_from_state(entries, state, date)
     s = np.array([0]); n = np.array([len(x)])
+    pace = None
     if int(x['sf'].iloc[0]) == 2:
         D = jump_design(x)
         z = D.values @ model['jump']
@@ -552,6 +771,12 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         why = [sorted(((a, round(float(b), 3)) for a, b in r.items()), key=lambda q: -q[1]) for _, r in c.iterrows()]
         coef = model['place_jump']
     else:
+        x = add_pos(x, model['pos'].predict(pos_design(x)))
+        pr = pace_design(x)
+        if pr['kn'].iloc[0] >= 5:
+            v = float(model['pace'][int(x['sf'].iloc[0])].predict(pr[PACE_F].astype('float32'))[0])
+            lab, em = next((b, c) for a, b, c in PACE_CUT if v < a)
+            pace = {'z': round(v, 2), 'label': lab, 'emoji': em, 'front': int((x['pp'] < .3).sum()), 'n': len(x)}
         X = x[FEATS].astype('float32')
         z = model['k'] * raw_score(model['flat'], X)
         why = explain(model['flat'], X, model['k'])
@@ -563,8 +788,11 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         p = p0 * np.exp(dv)
         p = p / p.sum()
         why = [sorted(w + [('馬場の偏り', round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
-    return pd.DataFrame({'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
+    pp = x['pp'].values if 'pp' in x.columns else np.full(len(x), np.nan)
+    out = pd.DataFrame({'pp': pp, 'known': x['c1mean'].notna().values, 'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})
+    out.attrs['pace'] = pace
+    return out
 
 
 def entries_from_df(df: pd.DataFrame, rid: str, cls, oik: dict, state: dict) -> pd.DataFrame:
@@ -588,6 +816,7 @@ def entries_from_df(df: pd.DataFrame, rid: str, cls, oik: dict, state: dict) -> 
         '騎手': name('騎手'), '調教師': name('調教師'), '父': df['父'].astype(str).values, '母父': df['母父'].astype(str).values,
         '性': sa.str[0].map({'牡': 0, '牝': 1, 'セ': 2}).astype(float).values,
         '年齢': pd.to_numeric(sa.str.extract(r'(\d+)')[0], errors='coerce').astype(float).values,
+        'aff': (df['所属'].astype(str).str[:2].map({'美浦': 0.0, '栗東': 1.0}) if '所属' in df.columns else pd.Series(np.nan, df.index)).values,
         'oik': [OIK.get((oik or {}).get(int(u), ''), np.nan) for u in num('馬番')]})
 
 
@@ -686,7 +915,8 @@ def unpack(state_blob: bytes, model_blob: bytes):
     st, mo = pickle.loads(gzip.decompress(state_blob)), pickle.loads(gzip.decompress(model_blob))
     if st.get('version') != VERSION or mo.get('version') != VERSION or mo.get('feats') != FEATS:
         raise ValueError('JRA AI の表・モデル・コードの版が合っていない')
-    mo['flat'] = [lgb.Booster(model_str=m) for m in mo['flat']]
+    mo['flat'], mo['pos'] = [lgb.Booster(model_str=m) for m in mo['flat']], lgb.Booster(model_str=mo['pos'])
+    mo['pace'] = {k: lgb.Booster(model_str=m) for k, m in mo['pace'].items()}
     return st, mo
 
 

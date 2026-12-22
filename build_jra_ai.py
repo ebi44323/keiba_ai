@@ -28,6 +28,8 @@ def fit_place(p, n, y):
 
 
 def train(d, log=print):
+    d = J.pos_history(d)                    # 1角の位置の予想（学習外）を付ける
+    pos, pace = J.fit_pos(d), J.fit_pace(d)
     d = d[d['日付'] >= '2022-03-01']
     fl, ju = d[d['sf'] < 2], d[d['sf'] == 2]
     end = d['日付'].max()
@@ -51,7 +53,8 @@ def train(d, log=print):
         s, n = J.groups(q['rid']); o.append((J.race_softmax(J.jump_design(q).values @ b, s, n), q['頭数'].values, (q['着順'] <= 3).values))
     cj = fit_place(*[np.concatenate(v).astype(float if i < 2 else bool) for i, v in enumerate(zip(*o))])
     log(f'障害: {ju["rid"].nunique()}R 3着内 {cj.round(3)}')
-    return {'flat': [m.model_to_string() for m in full], 'k': k, 'place_flat': cf, 'jump': J.fit_jump(ju), 'place_jump': cj,
+    return {'flat': [m.model_to_string() for m in full], 'pos': pos.model_to_string(),
+            'pace': {int(k): m.model_to_string() for k, m in pace.items()}, 'k': k, 'place_flat': cf, 'jump': J.fit_jump(ju), 'place_jump': cj,
             'feats': list(J.FEATS), 'trained_to': str(end.date()), 'val_logloss': float(ll), 'version': J.VERSION}
 
 
@@ -66,7 +69,7 @@ def main():
     if a.train:
         oik = pd.read_csv(os.path.join(ROOT, 'oikiri_grades.csv'), dtype={'レースID': str}).rename(columns={'レースID': 'rid'})
         oik['oik'] = oik['調教評価'].map(J.OIK); oik['馬番'] = pd.to_numeric(oik['馬番'])
-    d, st = J.build(J.prep_history(df), oik)
+    d, st = J.build(J.attach_events(J.prep_history(df), os.path.join(ROOT, 'jra_events.csv')), oik)
     print(f"表: {len(st['runs']):,}走・{st['data_max']} まで・{time.time() - t:.0f}秒")
     out = {J.STATE_FILE: gzip.compress(pickle.dumps(st, protocol=4), 6)}
     if a.train:

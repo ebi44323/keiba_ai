@@ -130,7 +130,7 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
         lines.append("")
 
     if reco:
-        lines.append(f"**🎯 推奨** {reco[:200]}{'…' if len(reco)>200 else ''}")
+        lines.append(f"**🎫 馬券** {reco[:300]}{'…' if len(reco)>300 else ''}")
 
     lines.append("")
     lines.append("-# keiba-ebye AI予想 / 馬券は自己責任でお願いします")

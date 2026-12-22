@@ -175,6 +175,7 @@ def build_race(race_id: str) -> dict:
     past = parse_past(phtml)
     for h in info['horses']:
         h['tags'] = tags_of(h, past.get(h['馬番'], []))
+        h['近走'] = [('ばん', r['着'], r['差']) for r in past.get(h['馬番'], [])[:3]]
     try:
         from src.banei_ai import predict as _ai_predict
         wt = {h['馬番']: (h['馬体重'], h['馬体重増減']) for h in info['horses'] if h.get('馬体重')}

@@ -214,3 +214,18 @@ def predict_formation(runners: list, venue: str = '', track: str = '',
         out[i]['zone'] = ('逃げ' if pct < 0.12 else '先行' if pct < 0.38
                           else '中団' if pct < 0.70 else '後方')
     return out
+
+
+def formation_from_positions(pp, known, sd: float) -> dict:
+    """1角の位置の予想 pp（src/jra_ai.py・0=先頭〜1=最後方）から、想定隊列の列を作る。ゾーンの切り方は predict_formation と同じ。"""
+    pp = [min(max(float(v), 0.0), 1.0) for v in pp]
+    n = len(pp)
+    order = sorted(range(n), key=lambda i: pp[i])
+    rank = [0] * n
+    for k, i in enumerate(order, start=1):
+        rank[i] = k
+    pct = [(r - 1) / max(n - 1, 1) for r in rank]
+    return {'想定隊列順': rank, '想定位置率': [round(v, 4) for v in pp],
+            '想定ゾーン': ['逃げ' if q < 0.12 else '先行' if q < 0.38 else '中団' if q < 0.70 else '後方' for q in pct],
+            '想定位置帯lo': [round(max(0.0, v - sd), 4) for v in pp], '想定位置帯hi': [round(min(1.0, v + sd), 4) for v in pp],
+            '想定位置既知': [bool(k) for k in known]}

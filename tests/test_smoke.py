@@ -717,6 +717,64 @@ def test_jra_ai_no_odds_and_contract():
     assert grade_from_icons('<span class="Icon_GradeType Icon_GradeType1"></span>') == 'G1' and grade_from_icons('') == ''
 
 
+def test_jra_ai_v2_no_leak():
+    """v2の材料（相手のその後・1角の位置・前走の流れ）は、そのレース自身と同じ日以後の結果を使わない。"""
+    import numpy as np
+    import pandas as pd
+    from src import jra_ai as J
+    # A が 1/1 に B・C と走り、次に 3/1 に走る。B の次走が 2/1 なら数え、3/1（同じ日）や 4/1 なら数えない
+    def aft(day_b):
+        r = pd.DataFrame([('r1', '2026-01-01', 'A', 0, .0, 3, 3), ('r1', '2026-01-01', 'B', 0, .0, 2, 3), ('r1', '2026-01-01', 'C', 0, .0, 1, 3),
+                          ('r2', day_b, 'B', 0, .4, 1, 8), ('r3', '2026-03-01', 'A', 0, .0, 5, 8)], columns=['rid', '日付', '馬ID', 'sf', 'inc', '着順', '頭数'])
+        r['日付'] = pd.to_datetime(r['日付'])
+        r['RP1'] = r['RP2'] = 0.0
+        r = r.sort_values(['馬ID', '日付', 'rid']).reset_index(drop=True)
+        o = J.aftermath(r, r)
+        return o[(o['馬ID'] == 'A') & (o['rid'] == 'r3')].iloc[0]
+    assert abs(aft('2026-02-01')['aft1'] - .2) < 1e-9 and aft('2026-02-01')['aftn'] == 1          # .4 ÷ 相手2頭
+    assert aft('2026-03-01')['aft1'] == 0 and aft('2026-04-01')['aft1'] == 0 and aft('2026-04-01')['aftn'] == 0
+    # 位置のモデルの材料に、そのレースの1角の位置・着順・流れが入っていない
+    assert not set(J.PF) & {'c1', 'c4', '着順', 'pz', 'dv', 'RTp', 'TF', 'inc'} and not set(J.FEATS) & {'c1', 'c4', '着順', 'pz', 'dv', 'RTp', 'TF', 'inc', 'upx'}
+    d = pd.DataFrame({'rid': ['x'] * 4, 'RT': [0., 0, 0, 0]})
+    o = J.add_pos(d, [.1, .3, .2, .9])
+    assert o['ppk'].tolist() == [1, 3, 2, 4] and abs(o['ppgap'].iloc[0] - .1) < 1e-9 and abs(o['ppgap'].iloc[3] + .8) < 1e-9
+
+
+def test_tickets():
+    """馬券の組み立て: 確率の合計・券種の当たり方・見送り・文章。"""
+    import numpy as np
+    from src import tickets as K
+    p = np.array([.4, .2, .12, .1, .08, .06, .04])
+    P = K.order_probs(p)
+    assert abs(P.sum() - 1) < 1e-9 and np.allclose(P.sum((1, 2)), p)
+    assert abs(sum(K.combo_prob(P, '複勝', (i,)) for i in range(7)) - 3) < 1e-9
+    assert abs(sum(K.combo_prob(P, '馬連', (i, j)) for i in range(7) for j in range(i)) - 1) < 1e-9
+    assert K.any_prob(P, 'ワイド', [(0, 1), (0, 2)]) < K.combo_prob(P, 'ワイド', (0, 1)) + K.combo_prob(P, 'ワイド', (0, 2))
+    nos = [7, 3, 5, 1, 2, 4, 6]
+    t = K.build(p, nos)
+    assert t['go'] and t['kind'] == '複勝' and t['pts'] == [[7]] and 0 < t['hit'] < 1
+    t = K.build([.5, .15, .1, .1, .05, .05, .05], nos)
+    assert t['kind'] == '馬連' and t['pts'] == [[3, 7], [5, 7]] and K.pts_text('馬連', t['pts']) == '7軸 相手3・5（2点）'
+    t = K.build([.16] * 6 + [.04], nos)
+    assert not t['go'] and '見送り' in K.text(t)
+    assert not K.build(p, nos, unraced=True)['go'] and K.build([.5, .5], [1, 2]) == {}
+
+
+def test_nankan_sports_view():
+    """地方のページ: スポーツ紙といつものの両方が入る・タイトルの形（定期タスクが読む）は変わらない・馬名などに < が入っても壊れない。"""
+    import json
+    import re
+    from src.nankan_html import build_html
+    hs = [{'馬番': i, '馬名': f'馬{i}</script>', 'オッズ': 2.0 + i, '人気': i, '目安勝率': .5 / i, 'AI複勝率': .6 / i, '期待値': 1.0, '印': '◎〇▲△△'[i - 1],
+           'tags': ['👴7歳以上'], '騎手': '騎手', '性齢': '牡4', '斤量': 56.0, '近走': [('浦和', 2, .3), ('大井', None, None)]} for i in range(1, 6)]
+    info = dict(race_id='202642122111', place='浦和', R=11, name='テスト特別', time='17:45', course='ダ1500', baba='不', ranked=hs, horses=hs, ai=True, nankan=True)
+    page = build_html([info], '20261222')
+    assert '<title>keiba-ebye 地方 2026-12-22</title>' in page and 'data-view="std"' in page and 'function buildSports' in page
+    j = json.loads(re.search(r'const R=(\[.*?\]);\nconst DATE_S', page, re.S).group(1))
+    assert j[0]['b'] == '不良' and j[0]['horses'][0]['l3'] == [['浦和', 2, .3], ['大井', None, None]] and len(re.findall('</script>', page)) == len(re.findall('<script', page))
+    assert build_html([], '20261222')
+
+
 def test_paper_sections():
     """朝刊の読み物: オッズが無くても落ちない・割れた馬・対戦・記者2人・特別号。"""
     import pandas as pd
@@ -735,7 +793,14 @@ def test_paper_sections():
     assert f['hero']['nm'] == 'ウマ0' and f['split']['nk'] == 2 and f['split']['fr'] == 2
     assert paper.rivals_lines(df)[0]['t'] == '◎ウマ0 2勝1敗 〇ウマ1'
     tw = paper.two_writers(df, r)
-    assert tw['h']['k'] == '1番ウマ0' and tw['a']['k'] == '6番ウマ5' and tw['h']['c'].endswith('入ります。')
+    assert tw['h']['k'] == '1番ウマ0' and '点' not in tw['h']['k'] and '当たる見込み' in tw['h']['b'] and tw['h']['s']
+    assert tw['a']['k'] != '1番ウマ0' and 'ワイド' in tw['a']['b'] and 'ウマ1' in tw['a']['c'], tw['a']      # 逃げるのはウマ1
+    # 伊藤ホンメは能力の束だけを見る。展開・騎手の点は順番に影響しない
+    d3 = df.assign(**{'AI根拠': [[('力の比較', .1 * i), ('騎手', -9. * i), ('展開', -9. * i)] for i in range(n)]})
+    assert paper.two_writers(d3, r)['h']['k'] == '8番ウマ7'
+    # 単穴あけるズは展開の束で選ぶ（AI 2〜8番手・4番人気以下）
+    d4 = df.assign(**{'AI根拠': [[('力の比較', 1.), ('展開', 1. if i == 4 else 0.)] for i in range(n)]})
+    assert paper.two_writers(d4, r)['a']['k'] == '5番ウマ4'
     sp = paper.special_issue(df, r)
     assert len(sp['rows']) == n and sp['sc'] and sp['riv']
     h = reports.generate_pdf_report([r]).decode()

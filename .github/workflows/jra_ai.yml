@@ -1,6 +1,6 @@
 name: JRA AI（学習・表の作り直し）
 
-# 予想の本体（src/jra_ai.py）の表 jra_ai_state.pkl とモデル jra_ai_model.pkl を作って HF Hub に置く。
+# 予想の本体（src/jra_ai.py）の表 jra_ai2_state.pkl とモデル jra_ai2_model.pkl を作って HF Hub に置く。
 # 表は weekly_update.yml が毎週作り直す。モデルの学習し直しはここから手動で回す。
 on:
   workflow_dispatch:
