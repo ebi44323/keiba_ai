@@ -1,0 +1,19 @@
+name: 映像メモの下調べ（手動）
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['research/video/**', '.github/workflows/video_probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install --quiet requests==2.32.5
+      - env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python research/video/probe.py

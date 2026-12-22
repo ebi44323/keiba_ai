@@ -455,19 +455,26 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
 # AI の順位と組み合わせて測り直して決めた、出す範囲（2026-12-22・学習外3年・docs/tags_2026-12-22.md）
 TIDY_TOP3 = ('⚖️体重', '🔁叩き2戦目', '🏆前走勝ち', '🚺牝馬', '👴7歳以上', '🌱芝血統')   # AI 3番手以内では効かない
 TIDY_TOP5 = ('💤',)            # AI 5番手以内では効かない
+HIDDEN_DAYS = 120    # 🌀見えない不利: 前走からの日数
 TIDY_ALL = ('🟫ダート血統',)    # 4割の馬に付くだけで差が小さい（AI は父の近況を見ている）
 
 
 def tidy_tags(ranked: list) -> None:
     """南関東の v2 の AI のレースだけ（交流重賞は除く）: 🔄巻き返し候補 を足し、AI の上位では効かない注意を外す。表示だけ。
     🔄 前走が南関で6着以下（後ろ半分）・AI 3番手以内: 4,888頭で 複回87（見込み79・見込み超100%・3年とも +8〜+9）・単回84（78）。
-    同じ負け方でも AI 4番手以下は見込みどおり。旧「💪前走大敗でも人気」は AI 4番手以下だと見込み以下なので、これに置き換えた。"""
+    同じ負け方でも AI 4番手以下は見込みどおり。旧「💪前走大敗でも人気」は AI 4番手以下だと見込み以下なので、これに置き換えた。
+    🌀 見えない不利（src/nankan_power.py: hidden_trouble）: AI 4番手以下・前走から120日以内: 3,147頭で 複回77（見込み69・見込み超97%・
+    3年とも +4〜+11）・単回85（69）。AI 3番手以内では差が無い（82 / 80）ので付けない。docs/hidden_nankan_2026-12-22.md"""
     from src.race_flags import comeback
     for i, h in enumerate(ranked):
         off = TIDY_ALL + (TIDY_TOP3 if i < 3 else ()) + (TIDY_TOP5 if i < 5 else ())
         h['tags'] = [t for t in h['tags'] if not t.startswith(off)]
         if i < 3 and comeback(h.get('前走南関着'), h.get('前走頭数')):
             h['tags'].insert(0, '🔄巻き返し候補')
+        hid = h.get('見えない不利')
+        if i >= 3 and hid and hid[0] == h.get('前走日') and (h.get('前走間隔') or 0) <= HIDDEN_DAYS:
+            h['tags'].insert(0, f'🌀見えない不利（{hid[1]}）')
+            h['前走メモ'] = hid[2]
 
 
 def kochi_tags(h: dict, rank: int = None) -> list:
@@ -538,7 +545,7 @@ def _power(info: dict, phtml: str, race_id: str, mod: str) -> dict:
             h[name] = s.index(v) + 1 if v is not None else None
     for h in info['horses']:
         v = pr.get(h['馬番']) or {}
-        h['力'], h['騎手の調子'], h['厩舎の調子'] = v.get('rt'), v.get('jf'), v.get('sf')
+        h['力'], h['騎手の調子'], h['厩舎の調子'], h['見えない不利'] = v.get('rt'), v.get('jf'), v.get('sf'), v.get('hid')
     info['v2'] = bool(pr)
     return {k: (v['w'], v['t']) for k, v in pr.items()}
 
@@ -602,6 +609,7 @@ def build_race(race_id: str, grade: str = '') -> dict:
         h['前走斤量'] = runs[0][5] if runs and len(runs[0]) > 5 else None
         h['前走南関勝ち'] = bool(runs) and runs[0][0] in NANKAN_PLACES and runs[0][1] == 1
         h['前走南関着'] = runs[0][1] if runs and runs[0][0] in NANKAN_PLACES else None
+        h['前走日'] = runs[0][2] if runs else None
         h['前走頭数'] = runs[0][7] if runs and len(runs[0]) > 7 else None
         h['前走場'] = runs[0][0] if runs else None
         h['前走高知着'] = runs[0][1] if runs and runs[0][0] == '高知' else None
@@ -752,6 +760,7 @@ FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・�
              '学習外の年（2024〜2026・9,632R）で ◎の勝率 39%（前の版 35%・1番人気は 43%）・3着内 71%（65%・74%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI9位以下。'
              '🔄巻き返し候補＝前走が6着以下の大敗なのに AI は3番手以内（人気は見ていない）。'
+             '🌀見えない不利＝前走で速い流れや差し有利の馬場を先行して負けた、またはいつもの位置を取れずに負けた馬（AI 4番手以下に表示）。'
              '市場（単勝オッズ）の方がまだ正確で、100%は超えない。タグは表示だけ。')
 
 

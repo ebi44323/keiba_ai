@@ -42,7 +42,7 @@ def race_data(info: dict, tag_cls) -> dict:
                     'j': h.get('騎手', ''), 'sa': h.get('性齢', ''), 'kg': kg,
                     'bw': (f"{h['馬体重']}kg" + (f'({d:+d})' if d is not None else '')) if h.get('馬体重') else '',
                     'tags': [[t, tag_cls(t)] for t in h.get('tags', [])], 'l3': (h.get('近走') or [])[:3],
-                    'rk': h.get('力順'), 'tk': h.get('時計順')})
+                    'pm': h.get('前走メモ') or '', 'rk': h.get('力順'), 'tk': h.get('時計順')})
     bets = []
     if hs:
         um = umatan(hs)
@@ -99,7 +99,7 @@ function memoOf(rc,no){
   return WQ(h.no,h.wk)+' <b class="n">'+(h.mk||'')+esc(h.nm)+'</b>'+[h.sa,h.kg,h.bw,h.j].filter(Boolean).map(esc).join('・')
     +'<div class="num">'+W(rc)+'<b>'+h.w.toFixed(1)+'%</b>'+(h.p!=null?'・3着以内<b>'+h.p+'%</b>':'')+(h.ev!=null?'・期待値'+h.ev.toFixed(2):'')+(h.rk?'・力'+h.rk+'位':'')+(h.tk?'・時計'+h.tk+'位':'')+'</div>'
     +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+esc(q[0])+(q[1]?q[1]+'着':'')+(q[2]!=null&&q[1]!==1?'（'+Math.max(0,q[2]).toFixed(1)+'秒差）':'')).join('、')+'</div>':'')
-    +(h.tags.length?'<div>'+h.tags.map(t=>'<span class="tag '+t[1]+'">'+esc(t[0])+'</span>').join(' ')+'</div>':'');
+    +(h.tags.length?'<div>'+h.tags.map(t=>'<span class="tag '+t[1]+'">'+esc(t[0])+'</span>').join(' ')+'</div>':'')+(h.pm?'<div style="color:var(--muted)">前走: '+esc(h.pm)+'</div>':'');
 }
 function buildVenue(){
   const el=document.getElementById('sp-races'); if(!el) return;

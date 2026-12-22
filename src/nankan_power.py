@@ -25,6 +25,7 @@ VERSION = 1
 HIST_FILE = 'nankan_hist.csv.gz'      # HF Hub。結果の蓄積（1頭1行）
 STATE_FILE = 'nankan_state.pkl'       # HF Hub。本番で引く表（毎朝）
 MODEL_DIR = os.path.join(N.ROOT, 'nankan_ai2')
+HIDDEN_KEEP = 200                     # 見えない不利の表に残す日数
 PLACES = ('42', '43', '44', '45')
 ANCHOR, QN, GN, NOISE, CAP, S0, WJ = 6.0, .05, .003, .15, .75, 1.6, .4     # 2023後半〜2024 で当てはめ
 HIST_COLS = ['rid', '馬番', '枠番', '着順', '馬ID', '性齢', '斤量', '騎手', '騎手名', '調教師', '調教師名', '秒', 'c1', 'c4', '上り', '体重',
@@ -143,6 +144,42 @@ def prep(hist: pd.DataFrame) -> pd.DataFrame:
     return J._keys(h)
 
 
+# ─────────────────────────── 見えない不利（表示専用） ───────────────────────────
+def hidden_trouble(h: pd.DataFrame) -> pd.DataFrame:
+    """記録に残らない負け方をした走。build_race_flags.py（JRA）と同じ条件を南関東に当てたもの。勝率には使わない（docs/hidden_nankan_2026-12-22.md）。
+    h は prep() の表。→ rid, 馬ID, 日付, 種類（展開/馬場/位置取り を ・ でつなぐ）, メモ。
+      展開    : 1角で前から25%以内・前半がコース（場×距離）の平均より1σ以上速い・着順が後ろ半分
+      馬場    : その日の同じ場の他のレースが差し有利なのに、4角で前30%以内・着順が後ろ60%
+      位置取り: ふだん1角で前30%以内の馬が、後ろ25%に下がって後ろ半分（8頭以上）
+    JRA の「着順ほど負けてない」は南関東では202頭しかおらず年で割れるので入れない（JRA でもダートは効かない）。"""
+    h = h.sort_values(['馬ID', '日付', 'rid'], kind='stable').copy()
+    n = h['頭数']
+    fin = (h['着順'] - 1) / (n - 1).clip(lower=1)
+    r = h.assign(fin=fin).groupby('rid').agg(場=('場', 'first'), 距離=('距離', 'first'), 日付=('日付', 'first'), pace=('pace', 'first'))
+    g = r.groupby(['場', '距離'])['pace']
+    r['fast'] = -(r['pace'] - g.transform('mean')) / g.transform('std')          # プラス＝速い流れ
+    v = h.assign(fin=fin).dropna(subset=['c4', 'fin'])
+    q = v.groupby('rid')
+    x, y = v['c4'] - q['c4'].transform('mean'), v['fin'] - q['fin'].transform('mean')
+    r['fa'] = (x * y).groupby(v['rid']).sum() / (x ** 2).groupby(v['rid']).sum().replace(0, np.nan)      # 前残りの強さ
+    r['res'] = r['fa'] - r.groupby(['場', '距離'])['fa'].transform('mean')
+    ok = r['res'].notna() & r['fast'].notna()
+    if ok.sum() >= 100:
+        r['res'] -= np.polyval(np.polyfit(r.loc[ok, 'fast'], r.loc[ok, 'res'], 1), r['fast'].fillna(0))
+    d = r.groupby(['日付', '場'])['res']
+    c = d.transform('count') - 1
+    r['day'] = ((d.transform('sum') - r['res']) / c.replace(0, np.nan)).where(c >= 4)
+    fast, day = h['rid'].map(r['fast']), h['rid'].map(r['day'])
+    hab = h.groupby('馬ID')['c1'].transform(lambda s: s.shift(1).rolling(4, min_periods=2).mean())
+    half = h['着順'] / n >= .5
+    pace = (h['c1'] <= .25) & (fast >= 1) & half
+    ch = h['着順'].astype(int).astype(str) + '着'
+    hits = [('展開', pace, '速い流れを先行して' + ch), ('馬場', day.between(-.3, -.1) & (h['c4'] <= .3) & (fin >= .4) & ~pace, '差し有利の馬場で先行して' + ch),
+            ('位置取り', (hab <= .3) & (h['c1'] >= .75) & (fin >= .5) & (n >= 8), 'いつもは前なのに後ろの位置から' + ch)]
+    o = pd.concat([h.loc[m.fillna(False), ['rid', '馬ID', '日付']].assign(種類=k, メモ=t[m.fillna(False)]) for k, m, t in hits])
+    return o.groupby(['rid', '馬ID', '日付'], as_index=False).agg({'種類': '・'.join, 'メモ': ' / '.join})
+
+
 # ─────────────────────────── レーティング ───────────────────────────
 def class_level(h: pd.DataFrame) -> dict:
     """{区分: 勝ち馬の水準（秒/1000m）}。勝ち時計をコース・その日の馬場・区分に分けて取り出す。C2 の勝ち馬が 0。"""
@@ -243,6 +280,7 @@ def _finish(d):
 def build(hist: pd.DataFrame, jr: dict):
     """結果の蓄積から (学習用の表, 本番用の表) を作る。"""
     h = prep(hist)
+    hid = hidden_trouble(h)
     h['RT'], h['RTv'], h['RTp'], h['inc'], h['JR'], rt = rate(h, class_level(h), jr)
     h['TF'], h['pz'], h['upx'] = J.time_figure(h), J.pace_figure(h), J.last3f_figure(h)
     h['res'] = (h['RTp'] - h['RT']).clip(-J.RC, J.RC)
@@ -264,6 +302,7 @@ def build(hist: pd.DataFrame, jr: dict):
     runs = h[J.RUN_COLS + ['dB', 'wet', '調教師', 'e3']].copy()
     names = hist.dropna(subset=['調教師名']).drop_duplicates('調教師', keep='last').set_index('調教師')['調教師名'].astype(str).to_dict()
     state = {'version': VERSION, 'runs': runs, 'rate': rt, 'tabs': tabs, 'dec': dec, 'jr': jr, 'trainers': names,
+             'hidden': hid[hid['日付'] >= hid['日付'].max() - pd.Timedelta(days=HIDDEN_KEEP)],
              'data_max': str(h['日付'].max().date())}
     return d, state
 
@@ -389,4 +428,10 @@ def predict(horses: list, past_html: str, rid: str, state=None, model=None) -> d
     f = lambda v: None if v != v else round(float(v), 2)                                    # noqa: E731
     out = {int(b): {'w': float(a), 't': float(c), 'rt': f(r), 'tf': f(tf), 'pp': f(pp)}
            for b, a, c, r, tf, pp in zip(x['馬番'], w, t, x['RT'], x['TFmean'], x['pp'])}
+    hid = state.get('hidden')                 # 前走かどうかは馬柱の日付と照らして src/nankan.py が決める
+    if hid is not None:
+        hid = hid[(hid['日付'] < pd.Timestamp(date)) & hid['馬ID'].isin(x['馬ID'])].sort_values('日付').groupby('馬ID').tail(1).set_index('馬ID')
+        for b, i in zip(x['馬番'], x['馬ID']):
+            if i in hid.index:
+                out[int(b)]['hid'] = (hid.at[i, '日付'].date(), hid.at[i, '種類'], hid.at[i, 'メモ'])
     return with_form(out, x, state['runs'], date)

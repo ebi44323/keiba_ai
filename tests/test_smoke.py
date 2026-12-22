@@ -1205,6 +1205,33 @@ def test_tag_groups():
     assert set(rf.MEMO_ONLY) | set(rf.NO_TOP) <= set(rf.TAGS) and rf.tags_of('') == []
 
 
+def test_nankan_hidden_trouble():
+    """南関東の🌀見えない不利: 3つの負け方を結果から拾う・後のレースを覗かない・AI 4番手以下で前走と日付が合うときだけ付く。"""
+    import datetime
+    import numpy as np
+    import pandas as pd
+    from src.nankan import tidy_tags
+    from src.nankan_power import hidden_trouble
+    rng, rows = np.random.default_rng(0), []
+    for k in range(40):
+        for i in range(10):
+            rows.append(dict(rid=f'R{k:02d}', 馬ID=f'h{i}', 日付=pd.Timestamp('2026-01-01') + pd.Timedelta(days=k), 場='44', 距離=1600., 頭数=10,
+                             着順=float(i + 1), c1=i / 9, c4=i / 9, 差=i * .3, pace=60 + rng.normal() * .5))
+    h = pd.DataFrame(rows)
+    h.loc[h['rid'] == 'R20', 'pace'] = 56.                                             # 速い流れ
+    h.loc[(h['rid'] == 'R20') & h['馬ID'].isin(['h0', 'h9']), '着順'] = [9., 1.]        # 逃げた馬が9着
+    m = (h['rid'] == 'R30') & (h['馬ID'] == 'h1')
+    h.loc[m, ['c1', '着順']] = [1.0, 10.]                                               # いつも前の馬が最後方
+    o = hidden_trouble(h).set_index(['rid', '馬ID'])
+    assert '展開' in o.loc[('R20', 'h0'), '種類'] and '速い流れを先行して9着' in o.loc[('R20', 'h0'), 'メモ'], o
+    assert o.loc[('R30', 'h1'), '種類'] == '位置取り' and ('R20', 'h9') not in o.index, o
+    dt = datetime.date(2026, 12, 1)
+    mk = lambda d, gap=20, on=True: {'前走日': d, '前走間隔': gap, '見えない不利': (dt, '展開', '速い流れを先行して9着') if on else None, 'tags': []}
+    hs = [mk(dt), mk(dt), mk(dt), mk(dt), mk(datetime.date(2026, 12, 8)), mk(dt, 130), mk(dt, on=False)]
+    tidy_tags(hs)
+    assert [h['tags'] for h in hs] == [[], [], [], ['🌀見えない不利（展開）'], [], [], []] and hs[3]['前走メモ'], hs
+
+
 def test_nankan_tidy_tags():
     """南関東・ばんえい: 🔄巻き返し候補を足し、AI 上位では効かない注意を外す。馬柱から前走の頭数を読む。"""
     from src.nankan import tidy_tags, parse_past
