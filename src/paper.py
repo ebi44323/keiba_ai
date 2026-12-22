@@ -193,7 +193,7 @@ def _points(df, names) -> list:
 
 def _bet(kind, pts, hit) -> str:
     from src.tickets import pts_text
-    return f"{kind} {pts_text(kind, pts)}（当たる見込み{hit * 100:.0f}%）"
+    return f"{kind} {pts_text(kind, pts)}・当たる見込み{hit * 100:.0f}%"
 
 
 def _honme(df, pick) -> dict:
@@ -264,6 +264,7 @@ def _tanana(df, r, pick, avoid=None) -> dict:
     c = [i for i in range(1, min(8, len(df))) if p[i] >= .03]
     far = [i for i in c if nk[i] == nk[i] and nk[i] >= 4]              # 人気どころは選ばない（オッズがあるとき）
     c = far or c or [1]
+    c = [i for i in c if fit[i] != 'warn'] or c                        # 自分で読んだ流れに逆らう脚質は推さない
     i = max(c, key=lambda k: (sc[k], p[k]))
     x = df.iloc[i]
     g = [pick(['レースは隊列で決まる！', '先に展開、馬はそのあと！', '1コーナーの形、もう見えてます！', '脚質の並びを見ればわかります！'], 1)]

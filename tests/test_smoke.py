@@ -801,6 +801,8 @@ def test_paper_sections():
     # 単穴あけるズは展開の束で選ぶ（AI 2〜8番手・4番人気以下）
     d4 = df.assign(**{'AI根拠': [[('力の比較', 1.), ('展開', 1. if i == 4 else 0.)] for i in range(n)]})
     assert paper.two_writers(d4, r)['a']['k'] == '5番ウマ4'
+    d5 = d4.assign(**{'想定ゾーン': ['先行', '中団', '中団', '後方', '逃げ', '中団', '後方', '中団']})          # ハイペースと読んだら逃げ馬は推さない
+    assert paper.two_writers(d5, r)['a']['k'] != '5番ウマ4'
     sp = paper.special_issue(df, r)
     assert len(sp['rows']) == n and sp['sc'] and sp['riv']
     h = reports.generate_pdf_report([r]).decode()

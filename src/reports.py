@@ -661,7 +661,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             if '想定位置率' in df.columns:
                 try:
                     from src.formation_view import formation_rows_from_df, build_formation_html, pace_label
-                    fm = build_formation_html(formation_rows_from_df(df), pace=pace_label(r.get('pace', '') or ''),
+                    fm = build_formation_html(formation_rows_from_df(df), ai_pos='AIの版' in df.columns and df['AIの版'].iloc[0] == '新' and '障' not in str(df['芝/ダート'].iloc[0]), pace=pace_label(r.get('pace', '') or ''),
                                               track=r.get('track', '') or '')
                 except Exception as _fe:
                     logger.warning(f'隊列予想図の生成をスキップ: {_fe}')

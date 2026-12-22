@@ -6,7 +6,7 @@ v2026-12-21ab: 競馬中継風のアニメーション（毎回 AI勝率から�
 
 ★見せ方
   - 左が前（← 進行方向）、上が内ラチ。丸は馬番で、色は枠の色。
-  - 横の位置は pace_model の想定隊列（前走の1角の位置から）。縦は馬番から内外を置いただけの目安
+  - 横の位置は、JRA は 1角の位置を当てるモデル（src/jra_ai.py）、地方は pace_model の想定隊列（前走の1角の位置から）。縦は馬番から内外を置いただけの目安
     （内外の位置は予想していない。重ならないように段をずらしている）。
   - ◎〇▲△☆ は丸の外側の輪と、左上の小さな印で示す。
   - 前走の位置が取れない馬（新馬・初出走の転入など）は点線の丸で、真ん中付近に置く。
@@ -158,7 +158,7 @@ def _layout(rows, W, x0, x1, lanes, gap):
     return xfinal, lane_of
 
 
-def build_formation_html(rows: list, pace: str = '', track: str = '', include_css: bool = False,
+def build_formation_html(rows: list, pace: str = '', track: str = '', include_css: bool = False, ai_pos: bool = False,
                          note: str = '') -> str:
     """隊列予想図（SVG＋ゾーン別の並び）の HTML。rows が空なら ''。"""
     rows = [r for r in (rows or []) if r.get('no')]
@@ -230,9 +230,12 @@ def build_formation_html(rows: list, pace: str = '', track: str = '', include_cs
                            f'{_html.escape(r["nm"][:9])}：{_html.escape(r.get("z") or "")}</span>')
     pace_html = f'<span class="kbfm-pace">{_html.escape(pace)}</span>' if pace else ''
     unknown = any(not r.get('k', True) for r in rows)
-    foot = ('左が前・上が内。横は前走までの1角の位置からの目安で、±3〜4頭はぶれる。縦（内外）は馬番から置いただけ。'
-            + ('点線＝前走の位置が取れない馬（真ん中付近に置いた）。' if unknown else '')
-            + (note or '') + '予想（勝率・印）には使っていない。')
+    if ai_pos:                 # JRA（v2026-12-22e〜）: 1角の位置を当てるモデルの予想
+        foot = '左が前・上が内。横は1角の位置のAI予想で、実際は±3〜4頭ずれる。縦（内外）は馬番から置いただけ。' + (note or '')
+    else:
+        foot = ('左が前・上が内。横は前走までの1角の位置からの目安で、±3〜4頭はぶれる。縦（内外）は馬番から置いただけ。'
+                + ('点線＝前走の位置が取れない馬（真ん中付近に置いた）。' if unknown else '')
+                + (note or '') + '予想（勝率・印）には使っていない。')
     return ((FORMATION_CSS if include_css else '')
             + '<div class="kbfm"><div class="kbfm-hd">🏇 隊列予想（1角）' + pace_html
             + '<span class="kbfm-dir">← 進行方向</span></div>' + ''.join(svg)

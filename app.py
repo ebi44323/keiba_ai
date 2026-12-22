@@ -526,7 +526,7 @@ def display_result(df_res, topics, reco, pace_text, confidence_text, show_change
                 from src.formation_view import formation_rows_from_df, build_formation_html, pace_label
                 _rows = formation_rows_from_df(df_res)
                 _trk = str(df_res['芝/ダート'].iloc[0]) if '芝/ダート' in df_res.columns else ''
-                _h = build_formation_html(_rows, pace=pace_label(pace_text or ''), track=_trk, include_css=True)
+                _h = build_formation_html(_rows, ai_pos='AIの版' in df_res.columns and df_res['AIの版'].iloc[0] == '新' and '障' not in _trk, pace=pace_label(pace_text or ''), track=_trk, include_css=True)
                 if _h:
                     _lanes = 3 if len(_rows) <= 8 else (4 if len(_rows) <= 13 else 5)
                     components.html(_h, height=150 + 30 * _lanes + 22 * 4, scrolling=False)
