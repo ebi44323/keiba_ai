@@ -26,13 +26,14 @@ def main():
     ap.add_argument('--nshard', type=int, default=1)
     ap.add_argument('--rids', nargs='*', default=None)
     ap.add_argument('--types', nargs='*', type=int, default=[1, 4, 5, 7])
+    ap.add_argument('--since', default='', help='この年以降だけ（例 2024）')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     if a.rids:
         rids = a.rids
     else:
         rids = sorted(set(pd.read_csv('jra_events.csv', dtype=str)['レースID']))
-        rids = rids[a.shard::a.nshard]
+        rids = [r for r in rids if r[:4] >= (a.since or '0')][a.shard::a.nshard]
     done = set()
     if os.path.exists(a.out):
         for line in open(a.out, encoding='utf-8'):

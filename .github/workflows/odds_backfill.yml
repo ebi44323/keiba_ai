@@ -12,6 +12,9 @@ on:
       types:
         description: '券種コード（1=単複 4=馬連 5=ワイド 7=三連複 8=三連単）'
         default: '1 4 5 7'
+      since:
+        description: 'この年以降だけ（空なら全部）'
+        default: ''
 
 jobs:
   fetch:
@@ -30,7 +33,7 @@ jobs:
       - name: 依存パッケージ
         run: pip install --quiet pandas requests
       - name: 取得
-        run: python fetch_final_odds.py --shard ${{ matrix.shard }} --nshard 20 --types ${{ inputs.types }} --out odds_final_${{ matrix.shard }}.jsonl
+        run: python fetch_final_odds.py --shard ${{ matrix.shard }} --nshard 20 --types ${{ inputs.types }} --since "${{ inputs.since }}" --out odds_final_${{ matrix.shard }}.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
