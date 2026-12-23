@@ -258,6 +258,7 @@ __SPORTS_CSS__
       </div>
     </div>
   </header>
+  <section id="memo" hidden></section>
   <section id="sports" class="spo"></section>
   <section id="ev-std" class="ev std"></section>
   <section id="summary" class="summary std"></section>
@@ -273,6 +274,7 @@ __TAGS__
   馬券は勝率の並び方から券種と点数を決めています（単勝オッズは配当の目安にだけ使用）。当たる見込みは計算上の確率で、買えば得をするという意味ではありません。<br>
   伊藤ホンメと単穴あけるズは架空の記者で、コメントと馬券はAIの数字から自動で組み立てています。伊藤ホンメは能力だけ、単穴あけるズは展開だけで選びます。<br>
   👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
+  ⚠️危険な人気馬の「売れすぎ」＝1〜3番人気（◎以外）で、近走・厩舎・時計などのメンバー内の比較をまとめると、オッズほどは来ない馬。学習外の3年で、勝率は同じオッズの馬16.6%に対し12.7%。朝のオッズで判定しているので締切までに変わります。勝率と◎には使っていません。<br>
   keiba-ebye — オフライン表示OK / スマホ最適
 </footer>
 <script>
@@ -398,7 +400,7 @@ function build(){
         +'<span class="barwrap"><span class="bar" style="width:'+barW+'%"></span></span>'
         +'<span class="wr num">'+fmtPct(h.w)+'</span></div>'
         +'<div class="fukline num">複勝率 '+fmtPct(place)+spark(h.sp)+(danger?' <span class="dchip">⚠️危険な人気馬（'+h.dg+'）</span>':'')+'</div>'
-        +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+(h.bl?'<div class="pmline">'+h.bl+'</div>':'')+'</div>'
+        +(h.pm?'<div class="pmline">前走: '+h.pm+'</div>':'')+(h.bl?'<div class="pmline">'+h.bl+'</div>':'')+'<span class="mm" data-nm="'+h.nm+'" data-rc="'+rc.k+'"></span></div>'
         +'<div class="hend"><div class="odds num">'+(h.o||0).toFixed(1)+'<small>倍</small></div>'
         +'<span class="evchip num '+(evHot?'hot':'')+'">EV '+(h.ev||0).toFixed(2)+'</span></div></div>';
     }).join("");
@@ -492,7 +494,9 @@ document.getElementById("themebtn").addEventListener("click",function(){
 });
 buildVenueChips(); buildSummary(); buildSpecial(); build();
 __SPORTS_JS__
-</script>"""
+</script>
+__MEMO_HTML__
+<script>__MEMO_JS__</script>"""
 
 
 def _race_confidence_category(conf: str) -> str:
@@ -750,9 +754,10 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
         except Exception as _fe:
             logger.warning(f'一面の生成をスキップ: {_fe}')
         from src.sports_view import SPORTS_CSS, SPORTS_JS
+        from src.memo_ui import MEMO_CSS, MEMO_HTML, MEMO_JS
         eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves')}
         html = (_MORNING_TEMPLATE
-                .replace('__SPORTS_CSS__', SPORTS_CSS).replace('__SPORTS_JS__', SPORTS_JS)
+                .replace('__SPORTS_CSS__', SPORTS_CSS + MEMO_CSS).replace('__MEMO_HTML__', MEMO_HTML).replace('__MEMO_JS__', MEMO_JS).replace('__SPORTS_JS__', SPORTS_JS)
                 .replace('__EVE__', json.dumps(_esc_tree(eve), ensure_ascii=False))
                 .replace('__EDITION_JA__', '夕刊' if edition == 'evening' else '朝刊').replace('__EDITION__', edition)
                 .replace('__FRONT__', json.dumps(front, ensure_ascii=False))

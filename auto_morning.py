@@ -404,6 +404,11 @@ def export_for_artifact(html: str, date_str8: str, races: int, edition: str = "m
         json.dump(meta, f, ensure_ascii=False)
     with open(os.path.join(MORNING_OUT_DIR, "picks.json"), "w", encoding="utf-8") as f:
         json.dump(picks or {}, f, ensure_ascii=False)
+    # 📝メモの自動集計用の結果の表（公開の結果だけ。build_race_flags.py が毎週作る・src/memo_ui.py）
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memo_results.json")
+    if os.path.exists(src):
+        import shutil
+        shutil.copyfile(src, os.path.join(MORNING_OUT_DIR, "results.json"))
 
 
 def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_post: bool = False):

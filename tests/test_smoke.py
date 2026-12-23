@@ -1667,5 +1667,45 @@ def test_debut_pedigree():
     assert J.debut_shift(e, x, {}, '2026-01-01') is None and J.debut_shift(e.drop(columns='母'), x, st, '2026-01-01') is None
 
 
+def test_urare():
+    """売れすぎの人気馬（2026-12-23・表示専用）: 1〜3番人気・◎以外・オッズがそろっているときだけ。勝率と◎は動かさない。"""
+    import pandas as pd
+    from src import urare, nankan as N
+    from src.insights import danger_reasons
+    for k, n in (('jra', 120), ('nankan', 118)):
+        m, b = urare._load(k)
+        assert len(m['feats']) == n and len(b) == 4 and not [c for c in m['feats'] if 'オッズ' in c or '人気' in c or c in ('mk', 'bl', 'ai')], k
+        x = pd.DataFrame(np.random.default_rng(0).normal(size=(9, n)), columns=m['feats'])
+        x['cn'] = 5
+        a = urare.adjust(x, k)
+        assert a.shape == (9,) and np.isfinite(a).all()
+        assert urare.adjust(x.assign(cn=0), k) is None and urare.adjust(x.drop(columns=m['feats'][0]), k) is None
+    o, w, a = [2.0, 4.0, 5.0, 8.0, 20.0], [.4, .2, .2, .15, .05], [0, -.6, .1, -.6, -.6]
+    f = urare.flags(o, w, a, 'jra')
+    assert f[0] is None and f[1] and f[1] < .89 and f[2:] == [None] * 3, f                       # 4番人気以下は付けない
+    assert urare.flags(o, w, [-.9, 0, 0, 0, 0], 'jra')[0] is None                              # ◎には付けない
+    for bad in ([2.0, None, 5.0, 8.0, 20.0], [2.0, 0, 5.0, 8.0, 20.0]):
+        assert urare.flags(bad, w, a, 'jra') == [None] * 5
+    assert urare.flags(o, w, [None] * 5, 'jra') == [None] * 5
+    d = pd.DataFrame({'単勝オッズ': o, '売れすぎ': [np.nan, .8, np.nan, np.nan, np.nan]})
+    assert danger_reasons(d) == ['', '売れすぎ', '', '', '']
+    hs = [{'オッズ': q, '目安勝率': p, '売れすぎ材料': z, 'tags': ['⚠️AIが低い人気馬']} for q, p, z in zip(o, w, a)]
+    N.urare_tags(hs)
+    assert [h['tags'] for h in hs][:3] == [['⚠️AIが低い人気馬'], [N.URARE], ['⚠️AIが低い人気馬']] and [h['目安勝率'] for h in hs] == w
+
+
+def test_memo_ui():
+    """📝メモ（2026-12-23）: 朝刊に部品が入り、データベースが無いと何も出ない作り。"""
+    from src import memo_ui as U, reports, sports_view
+    assert reports._MORNING_TEMPLATE.count('__MEMO_HTML__') == 1 and '<section id="memo" hidden>' in reports._MORNING_TEMPLATE
+    assert 'class="mm"' in reports._MORNING_TEMPLATE and 'class="mm"' in sports_view.SPORTS_JS
+    assert 'if(!window.claude||!window.claude.use) return;' in U.MEMO_JS and "db.doc('memos/owner').get()" in U.MEMO_JS
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    b = open(os.path.join(root, 'build_race_flags.py'), encoding='utf-8').read()
+    assert 'build_memo_results()' in b
+    for y in ('auto_morning', 'auto_predict'):
+        assert 'git add results.json' in open(os.path.join(root, f'.github/workflows/{y}.yml'), encoding='utf-8').read()
+
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

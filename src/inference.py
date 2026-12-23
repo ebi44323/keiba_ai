@@ -848,6 +848,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                     df_test[_c] = _r[_k].values
                 df_test['AI根拠'] = _r['why'].tolist()
                 df_test['兄姉'] = _r['兄姉'].tolist()
+                df_test['売れすぎ材料'] = _r['ure'].values       # 表示専用（src/urare.py）。勝率・◎には使わない
                 if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
                     from src.pedigree import memo as _pm
                     df_test['血統メモ'] = [_pm(*q) for q in zip(df_test['父'], df_test['母父'], df_test['兄姉'], df_test['短評'])]
@@ -952,6 +953,15 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             df_test = attach_ume(df_test, odds_stale=odds_stale)
         except Exception as _ue:
             logger.warning(f'うちの目をスキップ: {_ue}')
+        # 売れすぎの人気馬（2026-12-23・表示専用・src/urare.py）: ⚠️危険な人気馬の理由の1つになる。オッズが古い/欠けているレースでは出さない
+        df_test['売れすぎ'] = np.nan
+        try:
+            if '売れすぎ材料' in df_test.columns and not odds_stale and df_test['オッズ取得'].fillna(False).astype(bool).all():
+                from src.urare import flags as _uflags
+                df_test['売れすぎ'] = pd.to_numeric(pd.Series(_uflags(df_test['単勝オッズ'], df_test['勝率(偏り前)'], df_test['売れすぎ材料'], 'jra'),
+                                                            index=df_test.index), errors='coerce')
+        except Exception as _uu:
+            logger.warning(f'売れすぎの判定をスキップ: {_uu}')
         ana_horse_nums = []; topics_list = []
         for _, row in ana_order(df_test, _ana_m).iterrows():
             topics_list.append(f"📌 {row['馬名']}（人気薄だがAI上位・{row.get('脚質カテゴリ', '')}）")

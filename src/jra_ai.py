@@ -896,7 +896,7 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。"""
     x = features_from_state(entries, state, date)
     s = np.array([0]); n = np.array([len(x)])
-    pace = None
+    pace = ure = None
     if int(x['sf'].iloc[0]) == 2:
         D = jump_design(x)
         z = D.values @ model['jump']
@@ -914,6 +914,8 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         z = model['k'] * raw_score(model['flat'], X)
         why = explain(model['flat'], X, model['k'])
         coef = model['place_flat']
+        from src.urare import adjust
+        ure = adjust(x, 'jra')                               # 売れすぎの人気馬の材料（オッズなし・表示専用）
     p0 = p = race_softmax(z, s, n)
     sb = debut_shift(entries.reset_index(drop=True), x, state, date)
     if sb is not None:
@@ -933,6 +935,7 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     out = pd.DataFrame({'pp': pp, 'known': x['c1mean'].notna().values, 'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})
     out['兄姉'] = [f'兄姉{int(n)}頭のデビュー戦は3着内{int(t)}頭' if n else '' for n, t in zip(sb['n'], sb['t3'])] if sb is not None else ''
+    out['ure'] = np.nan if ure is None else ure
     out.attrs['pace'] = pace
     out.attrs['debut'] = bool(int(x['sf'].iloc[0]) < 2 and x['cn'].fillna(0).max() == 0)
     return out

@@ -39,6 +39,8 @@ OUT_SURF = os.path.join(ROOT, 'turf_only.csv')
 OUT_TR_COND = os.path.join(ROOT, 'trainer_cond.csv')  # 調教師ごとの得意・苦手な条件（芝→ダ・2歳・乗り替わり・ダート・5歳以上。2026-12-21）
 OUT_TRAINER = os.path.join(ROOT, 'last_trainer.csv')    # 🔀転厩・休み明け: 馬ごとの最後の調教師（2026-12-21）          # 🌱芝血統の初ダート: 芝しか走っていない馬（2026-12-21）
 OUT_JRA_SI = os.path.join(ROOT, 'jra_si.csv')             # 交流重賞 AI: 中央馬の直近6走のスピード指数（2026-12-21）
+OUT_MEMO = os.path.join(ROOT, 'memo_results.json')        # 📝メモの自動集計: 最近の全レースの結果（2026-12-23・src/memo_ui.py）
+MEMO_FROM = '2026-12-19'
 KEEP_DAYS = 400
 USE = ['馬ID', 'レースID', '日付', '競馬場', '芝/ダート', '距離', '馬番', '着順', '出走頭数',
        '着順パーセント', '通過', '前半ペース値', 'タイム差']
@@ -393,7 +395,41 @@ def build_jra_si() -> None:
     print(f'jra_si.csv: {len(out)}行・{out["馬ID"].nunique()}頭')
 
 
+def build_memo_results() -> None:
+    """朝刊の 📝メモ が「次に走った結果」を調べる表。直近180日（メモを始めた 2026-12-19 以降）の全頭を1行ずつ。
+    [日付, 着順(0=完走なし), 単勝オッズ, 単勝払戻, 複勝払戻, 同じオッズ・頭数の馬の3着内率%, 同 単回, 同 複回, 馬名]"""
+    import json
+    with zipfile.ZipFile(ZIP) as z:
+        with z.open([n for n in z.namelist() if n.endswith('.csv')][0]) as f:
+            d = pd.read_csv(f, usecols=['レースID', '日付', '馬名', '馬番', '着順', '単勝'], dtype=str, encoding='utf-8-sig')
+    d['日付'] = pd.to_datetime(d['日付'], errors='coerce')
+    d['レースID'] = d['レースID'].str.replace(r'\.0$', '', regex=True)
+    for c in ('馬番', '着順', '単勝'):
+        d[c] = pd.to_numeric(d[c], errors='coerce')
+    d = d[d['日付'].notna() & d['馬番'].notna() & d['単勝'].gt(0)]
+    pay = pd.read_csv(os.path.join(ROOT, 'payouts.csv'), dtype={'レースID': str}, encoding='utf-8-sig')
+    d = d[d['レースID'].isin(pay['レースID'])].copy()
+    pay['馬番'] = pay['馬番'].astype(float)
+    for k, c in (('単勝', 't'), ('複勝', 'f')):
+        s = pay[pay['券種'] == k].groupby(['レースID', '馬番'])['払戻'].max()
+        d[c] = s.reindex(pd.MultiIndex.from_frame(d[['レースID', '馬番']])).fillna(0).to_numpy()
+    d['in3'] = d['着順'].le(3) * 100.0
+    g = [pd.qcut(d['単勝'], 40, duplicates='drop').cat.codes, pd.cut(d.groupby('レースID')['馬番'].transform('size'), [0, 7, 10, 14, 18]).cat.codes]
+    for c in ('in3', 't', 'f'):
+        d['e_' + c] = d.groupby(g)[c].transform('mean')
+    r = d[d['日付'] >= max(pd.Timestamp(MEMO_FROM), d['日付'].max() - pd.Timedelta(days=180))].sort_values(['日付', 'レースID', '馬番'])
+    rows = [json.dumps([int(q.日付.strftime('%Y%m%d')), int(q.着順) if q.着順 == q.着順 else 0, float(q.単勝), int(q.t), int(q.f),
+                        round(q.e_in3), round(q.e_t), round(q.e_f), str(q.馬名).strip()], ensure_ascii=False, separators=(',', ':')) for q in r.itertuples()]
+    with open(OUT_MEMO, 'w', encoding='utf-8') as f:
+        f.write('[\n' + ',\n'.join(rows) + '\n]\n')
+    print(f'memo_results.json: {len(rows)}頭')
+
+
 def main():
+    try:
+        build_memo_results()
+    except Exception as e:
+        print(f'memo_results.json を作れなかった（スキップ）: {e}')
     try:
         build_jra_si()
     except Exception as e:

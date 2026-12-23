@@ -437,6 +437,11 @@ def predict(horses: list, past_html: str, rid: str, state=None, model=None) -> d
     f = lambda v: None if v != v else round(float(v), 2)                                    # noqa: E731
     out = {int(b): {'w': float(a), 't': float(c), 'rt': f(r), 'tf': f(tf), 'pp': f(pp)}
            for b, a, c, r, tf, pp in zip(x['馬番'], w, t, x['RT'], x['TFmean'], x['pp'])}
+    from src.urare import adjust
+    ure = adjust(x, 'nankan')                  # 売れすぎの人気馬の材料（オッズなし・表示専用）
+    if ure is not None:
+        for b, u in zip(x['馬番'], ure):
+            out[int(b)]['ure'] = float(u)
     hid = state.get('hidden')                 # 前走かどうかは馬柱の日付と照らして src/nankan.py が決める
     if hid is not None:
         hid = hid[(hid['日付'] < pd.Timestamp(date)) & hid['馬ID'].isin(x['馬ID'])].sort_values('日付').groupby('馬ID').tail(1).set_index('馬ID')

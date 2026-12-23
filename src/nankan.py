@@ -459,6 +459,18 @@ HIDDEN_DAYS = 120    # 🌀見えない不利: 前走からの日数
 TIDY_ALL = ('🟫ダート血統',)    # 4割の馬に付くだけで差が小さい（AI は父の近況を見ている）
 
 
+URARE = '🫧売れすぎの人気馬'
+
+
+def urare_tags(ranked: list) -> None:
+    """南関東（交流重賞を除く）: 🫧 1〜3番人気（◎以外）で、メンバー内の比較をまとめるとオッズほどは来ない馬（src/urare.py・表示だけ）。
+    学習外の3年 2,695頭で 勝率 9.6%（同じオッズ 14.3%）・単回 51（78）・複回 64（78）・3年とも同じ向き。"""
+    from src.urare import flags
+    for h, v in zip(ranked, flags([h['オッズ'] for h in ranked], [h['目安勝率'] for h in ranked], [h.get('売れすぎ材料') for h in ranked], 'nankan')):
+        if v is not None:
+            h['tags'] = [URARE] + [t for t in h['tags'] if t != '⚠️AIが低い人気馬']
+
+
 def tidy_tags(ranked: list) -> None:
     """南関東の v2 の AI のレースだけ（交流重賞は除く）: 🔄巻き返し候補 を足し、AI の上位では効かない注意を外す。表示だけ。
     🔄 前走が南関で6着以下（後ろ半分）・AI 3番手以内: 4,888頭で 複回87（見込み79・見込み超100%・3年とも +8〜+9）・単回84（78）。
@@ -545,7 +557,7 @@ def _power(info: dict, phtml: str, race_id: str, mod: str) -> dict:
             h[name] = s.index(v) + 1 if v is not None else None
     for h in info['horses']:
         v = pr.get(h['馬番']) or {}
-        h['力'], h['騎手の調子'], h['厩舎の調子'], h['見えない不利'] = v.get('rt'), v.get('jf'), v.get('sf'), v.get('hid')
+        h['力'], h['騎手の調子'], h['厩舎の調子'], h['見えない不利'], h['売れすぎ材料'] = v.get('rt'), v.get('jf'), v.get('sf'), v.get('hid'), v.get('ure')
     info['v2'] = bool(pr)
     return {k: (v['w'], v['t']) for k, v in pr.items()}
 
@@ -674,6 +686,8 @@ def build_race(race_id: str, grade: str = '') -> dict:
                            ai=info['ai'])
     if info['nankan'] and info.get('v2') and not info.get('jpn'):
         tidy_tags(info['ranked'])
+        if info.get('odds_status') != 'yoso':
+            urare_tags(info['ranked'])
     try:
         info['formation'], info['pace'] = formation(phtml, race_id, info)
     except Exception:
@@ -734,7 +748,7 @@ def format_race(info: dict) -> str:
     if info.get('ai'):
         lines[0] += '　🤖AI'
     shown = hs if info.get('kochi') else \
-        hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t or 'AIが低い' in t
+        hs[:5] + [h for h in hs[5:] if any('JRA' in t or '門別' in t or '地方の1番人気' in t or 'AIが低い' in t or '売れすぎ' in t
                                            for t in h['tags'])]
     for h in shown:
         mk = h['印'] or '　'
@@ -774,6 +788,7 @@ FOOTER_AI = ('🤖南関東は AI の勝率（AI%）・3着内率（複%）・�
              'AI は南関東4場の全レースの結果（2022-12〜）から、相手関係で出した「力」・馬場の速さを直した「時計」・騎手と厩舎と父の近況・レースの流れを見る。人気とオッズは入れていない。'
              '学習外の年（2024〜2026・9,632R）で ◎の勝率 39%（前の版 35%・1番人気は 43%）・3着内 71%（65%・74%）。'
              '💣AI上位の人気薄＝AI上位5頭で6番人気以下。⚠️AIが低い人気馬＝1〜3番人気でAI9位以下。'
+             '🫧売れすぎの人気馬＝1〜3番人気（◎以外）で、近走・厩舎・時計などをまとめて見るとオッズほどは勝っていない馬（判定にだけ投稿時のオッズを使う）。'
              '🔄巻き返し候補＝前走が6着以下の大敗なのに AI は3番手以内（人気は見ていない）。'
              '🌀見えない不利＝前走で速い流れや差し有利の馬場を先行して負けた、またはいつもの位置を取れずに負けた馬（AI 4番手以下に表示）。'
              '市場（単勝オッズ）の方がまだ正確で、100%は超えない。タグは表示だけ。')
