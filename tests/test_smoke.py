@@ -824,6 +824,7 @@ def test_value_bet():
     t = K.from_df(df.assign(新馬フラグ=[1.] + [0.] * 6), True)                             # 初出走が1頭だけなら本線は見送り・一発は出す
     assert not t['go'] and t['val'] and '狙い撃ち' in K.text(t)
     assert not K.from_df(df.assign(オッズ取得=[True] * 3 + [False] * 4)).get('val')
+    assert not K.from_df(df, True, debut=True).get('val') and K.label(dict(v, star=False, o=2.2)) == '👍素直に'
 
 
 def test_overseas():
@@ -884,6 +885,10 @@ def test_paper_sections():
     tw = paper.two_writers(df, r)
     assert tw['h']['k'] == '1番ウマ0' and '点' not in tw['h']['k'] and '当たる見込み' in tw['h']['b'] and tw['h']['s']
     assert tw['a']['k'] != '1番ウマ0' and 'ワイド' in tw['a']['b'] and 'ウマ1' in tw['a']['c'], tw['a']      # 逃げるのはウマ1
+    fr = df.assign(力=[float('nan')] + [.5] * 7, 力順=[float('nan')] + list(range(1, 8)), 海外馬=['レート'] + [''] * 7, 血統メモ=['🌍海外馬（イギリス）: 国際レーティング131'] + [''] * 7,
+                   力の推移=[[]] + [run(90)] * 7, AI根拠=[[('国際レーティング', 3.)]] + [[('騎手', .1)]] * 7)
+    assert '国際レーティング131' in paper.two_writers(fr, r)['h']['c'] and any('国際レーティング131' in x for x in paper.front_page([dict(r, df=fr)])['hero']['l'])
+    assert reports.generate_pdf_report([dict(r, df=fr)])
     # 伊藤ホンメは能力の束だけを見る。展開・騎手の点は順番に影響しない
     d3 = df.assign(**{'AI根拠': [[('力の比較', .1 * i), ('騎手', -9. * i), ('展開', -9. * i)] for i in range(n)]})
     assert paper.two_writers(d3, r)['h']['k'] == '8番ウマ7'

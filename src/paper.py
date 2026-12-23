@@ -104,6 +104,8 @@ def front_page(results: list) -> dict:
         rk = _f(a.get('力順'))
         if rk:
             l.append(f"力の比較はメンバー{int(rk)}位")
+        elif _s(a.get('海外馬')) and _s(a.get('血統メモ')):
+            l.append(_s(a.get('血統メモ')))
         z = _s(a.get('想定ゾーン'))
         if z:
             l.append(f"想定位置は{z}")
@@ -242,7 +244,10 @@ def _honme(df, pick) -> dict:
         h.append(pick(['展開だの枠だのは言い訳だ。走る馬が走る。', '競馬は能力検定だ。順番どおりに買えばいい。', '風向きは読まない。脚だけを見る。']))
     p = _pw(a.get('力'))
     rk = _f(a.get('力順'))
-    if p is not None:
+    m = re.search(r'国際レーティング(\d+)', _s(a.get('血統メモ')))
+    if m and rk is None:
+        h.append(f"{a['馬名']}は国際レーティング{m.group(1)}。海の向こうで示した数字がすべてだ。")
+    elif p is not None:
         h.append(f"{a['馬名']}の力の数字は{p}" + ('でメンバー最上位。' if rk == 1 else f'、メンバー{int(rk)}位でも中身がいい。' if rk else '。'))
     t = _trend(a)
     if t:

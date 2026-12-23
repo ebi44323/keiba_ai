@@ -858,6 +858,11 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                     from src.pedigree import memo as _pm
                     df_test['血統メモ'] = [_pm(*q) for q in zip(df_test['父'], df_test['母父'], df_test['兄姉'], df_test['短評'])]
                 if any(_fgn):
+                    # 日本で走ったことのない海外馬の「力」は仮の値なので、順位や折れ線に出さない
+                    _new_f = [k and not (isinstance(t, list) and t) for k, t in zip(_fgn, jra_ai.recent_runs(_st, df_test['馬ID'], race_date_obj))]
+                    for _c in ('力', '力順'):
+                        if _c in df_test.columns:
+                            df_test[_c] = pd.to_numeric(df_test[_c], errors='coerce').mask(pd.Series(_new_f, index=df_test.index))
                     df_test['海外馬'] = ['' if not k else 'レート' if str(n).strip() in _rtg else '不明' for k, n in zip(_fgn, df_test['馬名'])]
                     df_test['血統メモ'] = [_ov.memo(n, _rtg) if k else b for k, n, b in
                                        zip(_fgn, df_test['馬名'], df_test['血統メモ'] if '血統メモ' in df_test.columns else [''] * len(df_test))]
@@ -941,7 +946,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         # 注意: df_test['前走_着順'].isna() はリーク防止コードで NaN 上書きされるため使用不可
         #       → skip_live_scrape=True（振り返り）時にほぼ全レースが誤判定される
         has_unraced = (
-            ('新馬' in race_text) or ('未出走' in race_text) or
+            ('新馬' in race_class_text) or ('未出走' in race_class_text) or
             (df_test.loc[df_test['海外馬'].ne('レート') if '海外馬' in df_test.columns else df_test.index, '新馬フラグ'].sum() > 0)   # レーティングで測れた海外馬は未出走とみなさない
         )
         # 穴馬（2026-12-18 改定）: 6番人気以下 かつ AI上位5頭。追込・連闘は外し、逃げ・先行を先に並べる。
@@ -1032,7 +1037,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         if _new_ai:
             try:
                 from src import tickets
-                _ticket = tickets.from_df(df_test, has_unraced)
+                _ticket = tickets.from_df(df_test, has_unraced, debut='新馬' in race_class_text)
                 if _ticket:
                     reco = tickets.text(_ticket)
             except Exception as _te:

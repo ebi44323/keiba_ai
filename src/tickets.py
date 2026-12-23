@@ -150,7 +150,7 @@ def text(t) -> str:
 
 def _tail(t) -> str:
     v = t.get('val')
-    return f"\n{'🎯狙い撃ち' if v['star'] else '💥一発'}: 単勝 {v['no']}番{v['nm']}（{v['o']:.1f}倍）。{value_note(v)}" if v else ''
+    return f"\n{label(v)}: 単勝 {v['no']}番{v['nm']}（{v['o']:.1f}倍）。{value_note(v)}" if v else ''
 
 
 # ── 一発（v2026-12-23c・docs/value_2026-12-23.md）────────────────────────────────
@@ -179,13 +179,18 @@ def value_bet(p, nos, names, odds) -> dict:
             'star': bool(p[i] >= STAR_P and p[i] * o[i] >= STAR_EV), 'floor': float(STAR_EV / p[i])}
 
 
+def label(v) -> str:
+    """5倍未満は一発と呼ばない。"""
+    return '🎯狙い撃ち' if v['star'] else '💥一発' if v['o'] >= 5 else '👍素直に'
+
+
 def value_note(v) -> str:
     n = max(2, int(round(1 / v['hit'])))
     s = f"AIの勝率は{v['p'] * 100:.0f}%、世間の見立ては{v['mk'] * 100:.0f}%。当たるのは{n}回に1回くらい"
     return s + (f"。{v['floor']:.1f}倍以上つくうちは買い" if v['star'] else '')
 
 
-def from_df(df, unraced=False) -> dict:
+def from_df(df, unraced=False, debut=False) -> dict:
     """inference.py の res_df（勝率順）から。val に一発（平地・新馬戦以外・オッズがそろっているとき）。"""
     import pandas as pd
     from src.paper import market
@@ -197,7 +202,7 @@ def from_df(df, unraced=False) -> dict:
     if not t:
         return t
     jump = '芝/ダート' in df.columns and '障' in str(df['芝/ダート'].iloc[0])
-    debut = '新馬フラグ' in df.columns and bool((num('新馬フラグ') == 1).all())
+    debut = debut or '新馬フラグ' in df.columns and bool((num('新馬フラグ') == 1).all())
     if m is not None and not jump and not debut and '馬名' in df.columns:
         o = num('単勝オッズ')
         if 'オッズ取得' in df.columns:

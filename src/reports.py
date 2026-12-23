@@ -340,7 +340,7 @@ function spark(s){
 function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div class="rivh">⚔️ 因縁の対決</div>'+a.map(x=>'<div class="rivl"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')+'</div>'; }
 function tkHtml(rc){
   const t=rc.tk; if(!t||!t.n) return '<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>';
-  const v=t.v, vh=v?'<div class="tkt vb'+(v.s?' st':'')+'"><div class="tk-k">'+(v.s?'🎯<br>狙い撃ち':'💥<br>一発')+'</div><div class="tk-b"><b class="num">単勝 '+v.no+'番 '+v.nm+'　'+v.o.toFixed(1)+'倍</b><small class="num">'+v.n+'</small></div></div>':'';
+  const v=t.v, vh=v?'<div class="tkt vb'+(v.s?' st':'')+'"><div class="tk-k">'+v.l.replace(/^(.)/u,'$1<br>')+'</div><div class="tk-b"><b class="num">単勝 '+v.no+'番 '+v.nm+'　'+v.o.toFixed(1)+'倍</b><small class="num">'+v.n+'</small></div></div>':'';
   if(!t.go) return vh+'<div class="tkt no"><div class="tk-k">本線<br>見送り</div><div class="tk-b"><b>'+t.w+'</b></div></div>';
   const o=t.o.length?('・配当の目安 '+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
   return vh+'<div class="tkt"><div class="tk-k">本線</div><div class="tk-b"><b class="num">'+t.n+' '+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>';
@@ -591,8 +591,8 @@ def _ticket_card(df) -> dict:
 
 def _value_card(v):
     """一発（src/tickets.py: value_bet）。"""
-    from src.tickets import value_note
-    return _esc_tree({'s': 1 if v['star'] else 0, 'no': v['no'], 'nm': v['nm'], 'o': round(v['o'], 1), 'n': value_note(v), 'e': round(v['p'] * v['o'], 2),
+    from src.tickets import label, value_note
+    return _esc_tree({'s': 1 if v['star'] else 0, 'l': label(v), 'no': v['no'], 'nm': v['nm'], 'o': round(v['o'], 1), 'n': value_note(v), 'e': round(v['p'] * v['o'], 2),
                       'c': max(2, int(round(1 / v['hit'])))}) if v else None
 
 
