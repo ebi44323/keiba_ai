@@ -35,6 +35,7 @@ auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
 build_jra_ai.py            JRA の予想AI（src/jra_ai.py）の表（毎週 weekly_update.yml）とモデル（--train・手動は jra_ai.yml）を HF Hub に置く
 build_local_state.py       地方の AI v2 の表を前日までの結果で作り直して HF Hub に置く（auto_morning.yml の最後・手動は local_state.yml。再学習ではない）
+nankan_detail.py           地方の重賞を1レースずつ詳しく見る（手動・投稿しない。auto_nankan.yml の detail）
 build_race_flags.py        （jra_si.csv＝交流重賞AI用の中央馬の直近6走のスピード指数も作る）展開負け＋JRAの記録から馬ごとの前走フラグ race_flags.csv と騎手の表 jockey_power.csv、重賞ガイドの grade_history.csv / course_style.csv、🌱芝血統の初ダート用の turf_only.csv、調教師ごとの得意・苦手な条件の表 trainer_cond.csv を作る（weekly_update.yml・表示専用）
 
 src/
