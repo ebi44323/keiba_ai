@@ -848,7 +848,7 @@ def test_wide_partner():
     assert K.wide_pick(p, p, nos, {k: v for k, v in list(alt.items())[:10]}) == {}
     df = pd.DataFrame({'馬番': nos, '馬名': [f'ウマ{i}' for i in range(7)], '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': o, 'オッズ取得': True, '芝/ダート': '芝', '新馬フラグ': 0.})
     t = K.from_df(df, wide=alt)
-    assert t['go'] and t['kind'] == 'ワイド' and t['pts'] == [[5, 7]] and '〇より▲' in t['why'] and 'いまのオッズ' in K.text(t), K.text(t)
+    assert t['go'] and t['kind'] == 'ワイド' and t['pts'] == [[5, 7]] and '〇ではなく▲' in t['why'] and 'いまのオッズ' in K.text(t), K.text(t)
     assert K.from_df(df, True, wide=alt)['go'] and not K.from_df(df, True, debut=True, wide=alt)['go']
     assert K.from_df(df)['kind'] == '馬連' and K.from_df(df.assign(**{'芝/ダート': '障害'}), wide=alt)['kind'] == '馬連'
     from src.reports import generate_pdf_report
@@ -859,7 +859,7 @@ def test_wide_partner():
     q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
     assert q[0]['本線'].startswith('ワイド 5-7 ') and q[1]['本線'] == '' and q[0]['一発'], q[0]
     h = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(t), 'confidence': ''}]).decode()
-    assert '"rl": 1' in h and '〇より▲' in h
+    assert '"rl": 1' in h and '〇ではなく▲' in h
 
 
 def test_race_list_retry():
