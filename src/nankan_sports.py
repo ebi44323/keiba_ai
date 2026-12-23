@@ -1,7 +1,8 @@
 """地方のページ（src/nankan_html.py）の「スポーツ紙」表示（v2026-12-22e〜・表示専用）。
 
 JRA の朝刊・夕刊（src/sports_view.py）と同じ見た目で、「いつもの」と切り替えられる。予想は作らず、build_race() の結果を並べ替えて見せるだけ。
-中身: 一面 → 本日の番付・人気と割れたレース・人気薄の印 → 全レースの印 → 場ごとの馬柱（右が1番・馬を押すと一口メモ）。
+朝刊と同じ4ページ（v2026-12-23h）: 一面＝主役・全レースの印・番付／レース＝馬柱を1レースずつ（右が1番・馬を押すと一口メモ）／
+買い目＝馬単・三連単、人気薄の印、1番人気を下げたレース／読み物＝乗れてる騎手・厩舎、タグの意味。ページの動きは sports_view.SPORTS_PAGES を共用。
 馬柱の印は3段: AI（勝率の順）・力（相手関係から出した力の順）・時計（馬場の速さをならした時計の順）。
 力と時計が無いレース（v2 の AI を使わないレース）は 3着内（3着以内の見込みの順）・近走（前3走の、勝ち馬との秒差の平均が小さい順）。
 """
@@ -9,14 +10,15 @@ import json
 
 from src.nankan import form_box, umatan, sanrentan, kin_txt
 from src.formation_view import waku_of
-from src.sports_view import SPORTS_BASE
+from src.sports_view import SPORTS_BASE, SPORTS_PAGES
 
 # 地方のページにだけ要る差分（SPORTS_CSS の後に置く）
 NANKAN_SPORTS_CSS = """
 <style>
 .brand .seg+.themebtn{margin-left:0}
 body[data-view="sports"] .brand h1{white-space:nowrap}
-body[data-view="sports"] details.notes{border:2px solid var(--ink);border-radius:0}
+@media(max-width:379px){body[data-view="sports"] .brand{gap:6px}body[data-view="sports"] .brand h1{font-size:14px}.brand .themebtn{padding:4px 7px}}
+body[data-view="sports"] section.notes{border:2px solid var(--ink);border-radius:0}
 .hc.nk,.hl.nk{grid-template-rows:26px repeat(3,22px) 136px 22px 66px 36px 30px repeat(3,39px)}
 .hk .tag{display:inline-block}.rx .kbfm{border-radius:0}
 .ups{display:flex;gap:10px;align-items:center;border:1.5px solid var(--ink);margin:0 0 9px;padding:7px 9px;font-size:13px;line-height:1.5}.ups b{flex:0 0 auto;font-weight:900;font-size:15px}.ups.go{border-color:var(--accent)}.ups.go b{color:var(--accent)}
@@ -57,9 +59,9 @@ def race_data(info: dict, tag_cls) -> dict:
             'ai': 1 if info.get('ai') else 0, 'v2': 1 if info.get('v2') else 0, 'yoso': 1 if info.get('odds_status') == 'yoso' else 0, 'pace': info.get('pace') or '', 'up': info.get('upside') or None, 'bets': bets, 'horses': out}
 
 
-def script(races, date_txt: str, tag_cls) -> str:
+def script(races, date_txt: str, tag_cls, day: str = '') -> str:
     data = json.dumps([race_data(r, tag_cls) for r in races if r.get('ranked')], ensure_ascii=False).replace('</', '<\\/')
-    return ('<script>\nconst R=' + data + ';\nconst FB=' + json.dumps(form_box(races), ensure_ascii=False).replace('</', '<\\/') + ';\nconst DATE_S=' + json.dumps(date_txt, ensure_ascii=False) + ';\n' + SPORTS_BASE + _JS + '</script>')
+    return ('<script>\nconst R=' + data + ';\nconst FB=' + json.dumps(form_box(races), ensure_ascii=False).replace('</', '<\\/') + ';\nconst DATE_S=' + json.dumps(date_txt, ensure_ascii=False) + ', DAY=' + json.dumps(day) + ';\n' + SPORTS_BASE + _JS + SPORTS_PAGES + '</script>')
 
 
 _JS = r"""
@@ -101,52 +103,41 @@ function memoOf(rc,no){
     +(L.length?'<div>'+L.map((q,i)=>['前走','2走前','3走前'][i]+' '+esc(q[0])+(q[1]?q[1]+'着':'')+(q[2]!=null&&q[1]!==1?'（'+Math.max(0,q[2]).toFixed(1)+'秒差）':'')).join('、')+'</div>':'')
     +(h.tags.length?'<div>'+h.tags.map(t=>'<span class="tag '+t[1]+'">'+esc(t[0])+'</span>').join(' ')+'</div>':'')+(h.pm?'<div style="color:var(--muted)">前走: '+esc(h.pm)+'</div>':'');
 }
-function buildVenue(){
-  const el=document.getElementById('sp-races'); if(!el) return;
-  el.innerHTML=R.filter(r=>r.v===SV).map(rc=>{ const fm=document.querySelector('#r'+rc.k+' .kbfm');
-    return '<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.g?'【'+esc(rc.g)+'】':'')+esc(rc.title)+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.c,rc.b,rc.horses.length+'頭',rc.yoso?'予想オッズ':''].filter(Boolean).map(esc).join('　')+'</span></span></div>'
+const VS=[]; R.forEach(r=>{if(VS.indexOf(r.v)<0)VS.push(r.v);});
+function raceCard(rc){
+  const fm=document.querySelector('#r'+rc.k+' .kbfm');
+  return '<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.g?'【'+esc(rc.g)+'】':'')+esc(rc.title)+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.c,rc.b,rc.horses.length+'頭',rc.yoso?'予想オッズ':''].filter(Boolean).map(esc).join('　')+'</span></span></div>'
     +'<div class="hd2">'+raceHead(rc)+'</div>'+(rc.up?'<div class="ups'+(rc.up.go?' go':'')+'"><b>'+esc(rc.up.head)+'</b><span>'+esc(rc.up.why)+'</span></div>':'')+bashira(rc)+'<div class="hk" aria-live="polite">'+memoOf(rc,rc.horses[0].no)+'</div><div class="rx">'
     +rc.bets.map(b=>'<div class="um"><b>'+b[0]+'</b><div class="num">'+b[1].map(x=>'<span><i>'+x[0]+'</i>'+x[1]+'</span>').join('')+'</div></div>').join('')
-    +(fm?'<details><summary>展開予想図</summary>'+fm.outerHTML+'</details>':'')+'</div></article>'; }).join('');
-  document.querySelectorAll('.vt button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===SV?'true':'false'));
+    +(fm?'<details><summary>展開予想図</summary>'+fm.outerHTML+'</details>':'')
+    +'<details><summary>馬柱の見方</summary><p class="fp-n">右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から 勝率・力（誰にどれだけの差で勝ち負けしたか）・時計（その日の馬場の速さを直した時計）の順位。力と時計が無いレースは 3着以内の見込み・近走（前3走の秒差の平均）です。</p></details></div></article>';
 }
-function goSports(k){ const rc=R.find(r=>r.k===k); if(!rc) return; if(rc.v!==SV){SV=rc.v; buildVenue();} const e=document.getElementById('sr-'+k); if(e) e.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'}); }
+function goRace(k){ setPage('race',true); const e=document.getElementById('r'+k); if(e){ const d=e.querySelector('details.cd'); if(d) d.open=true; e.scrollIntoView({block:'start'}); } }
+function onView(){}
 function buildSports(){
   const el=document.getElementById('sports'); if(!el) return;
-  if(!R.length){ el.innerHTML='<div class="empty">載せられるレースがありませんでした。</div>'; return; }
-  const vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);}); SV=vs[0];
+  if(!R.length){ el.innerHTML='<div class="empty">載せられるレースがありませんでした。</div>'; document.getElementById('tabs').hidden=true; return; }
   const by=(p,q)=>q.horses[0].w-p.horses[0].w, ai=R.filter(r=>r.ai), hr=R.filter(r=>r.g).sort(by)[0]||ai.slice().sort(by)[0]||R.slice().sort(by)[0], a=hr.horses[0], sec=hr.horses[1];
-  let h='<div class="t1"><div class="t1-mast"><b>keiba-ebye</b><span>競馬AI新聞<br><span class="num">'+DATE_S+'</span></span><i>地方版</i></div>'
+  let B='', P='', h='<div class="t1"><div class="t1-mast"><b>keiba-ebye</b><span>競馬AI新聞<br><span class="num">'+DATE_S+'</span></span><i>地方版</i></div>'
     +'<div class="t1-pic">'+rays()+zekken(a,hr)+'<div class="t1-k">'+kicker(hr)+'</div><div class="t1-v vv" id="t1v" role="img" aria-label="'+esc(a.nm)+'">'+VV(a.nm)+'</div><div class="t1-b">'+hr.v+hr.r+'R '+esc(hr.title)+(hr.t?' '+hr.t+'発走':'')+'</div></div>'
     +'<div class="t1-n num"><div>'+(hr.ai?'勝つ':'目安の勝率')+'<br><b>'+Math.round(a.w)+'</b>%</div>'+(a.p!=null?'<div>3着以内<br><b>'+a.p+'</b>%</div>':'<div>単勝<br><b>'+a.o.toFixed(1)+'</b>倍</div>')+'</div>'
     +'<div class="t1-t">'+a.no+'番'+(a.j?'・'+esc(a.j):'')+'。'+(a.nk?a.nk+'番人気、単勝'+a.o.toFixed(1)+'倍。':'')+((a.l3||[])[0]&&a.l3[0][1]?'前走は'+esc(a.l3[0][0])+'で'+a.l3[0][1]+'着。':'')+(sec?'相手の筆頭は'+sec.no+'番'+esc(sec.nm)+'（'+Math.round(sec.w)+'%）。':'')+'</div></div>';
   const bz=(r,l,x,right,c,sub)=>'<button type="button" class="bz '+(c||'')+'" data-k="'+r.k+'"><em>'+l+'</em><span><b>'+(x.mk||'')+x.no+' '+esc(x.nm)+'</b><small>'+r.v+r.r+'R '+esc(r.title)+(sub||'')+'</small></span><i class="num">'+right+'</i></button>';
   const src=ai.length?ai:R, top=src.slice().sort(by).slice(0,5);
-  h+='<div class="s2"><section class="bx r"><h3>本日の番付（◎の勝率）</h3>'+top.map((r,i)=>bz(r,['横綱','大関','関脇','小結','前頭'][i],r.horses[0],Math.round(r.horses[0].w)+'%')).join('')+'</section>';
-  const sp=ai.map(r=>({r:r,f:fav(r)})).filter(x=>x.f&&x.r.horses.indexOf(x.f)>=2).sort((p,q)=>q.r.horses.indexOf(q.f)-p.r.horses.indexOf(p.f)).slice(0,5);
-  if(sp.length) h+='<section class="bx y"><h3>1番人気を下げたレース</h3>'+sp.map(x=>bz(x.r,'1人気',x.f,'AI'+(x.r.horses.indexOf(x.f)+1)+'番手','s','・◎は'+x.r.horses[0].no+' '+esc(x.r.horses[0].nm))).join('')+'<p>1番人気をAIが3番手以下にしたレース。学習していない年の成績では、勝つ回数は1番人気のほうが多い。</p></section>';
+  const IT='<div class="sh">全レースの印<small>押すとそのレースへ。左から◎〇▲（色は枠）、数字は◎の勝率</small></div><table class="it"><thead><tr><th style="width:auto">レース</th><th>発走</th><th>◎〇▲</th><th>勝率</th></tr></thead><tbody>'
+    +byT.map(r=>'<tr><td class="num" style="width:auto;white-space:nowrap;padding:0 8px">'+r.v+r.r+'R</td><td class="num">'+r.t+'</td><td><button type="button" data-k="'+r.k+'" aria-label="'+r.v+r.r+'Rへ"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span></button></td><td class="num">'+Math.round(r.horses[0].w)+'%'+(r.ai?'':'<small>目安</small>')+'</td></tr>').join('')+'</tbody></table>';
+  h+=IT+'<div class="s2"><section class="bx r"><h3>本日の番付（◎の勝率）</h3>'+top.map((r,i)=>bz(r,['横綱','大関','関脇','小結','前頭'][i],r.horses[0],Math.round(r.horses[0].w)+'%')).join('')+'</section></div>';
+  if(R.some(r=>r.bets.length)) B+='<section class="bx r"><h3>きょうの馬単</h3>'+byT.filter(r=>r.bets.length).map(r=>r.bets.map(b=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>'+b[0]+'</em><span><b class="num">'+b[1].map(x=>x[0]).join('　')+'</b><small>'+r.v+r.r+'R '+esc(r.title)+(r.t?'・'+r.t:'')+'</small></span><i class="num">'+b[1][0][1]+'</i></button>').join('')).join('')+'<p>勝率から計算した、来る見込みの高い順。右の数字は一番左の組が当たる見込み。</p></section>';
+  let X=''; const sp=ai.map(r=>({r:r,f:fav(r)})).filter(x=>x.f&&x.r.horses.indexOf(x.f)>=2).sort((p,q)=>q.r.horses.indexOf(q.f)-p.r.horses.indexOf(p.f)).slice(0,5);
+  if(sp.length) X+='<section class="bx y"><h3>1番人気を下げたレース</h3>'+sp.map(x=>bz(x.r,'1人気',x.f,'AI'+(x.r.horses.indexOf(x.f)+1)+'番手','s','・◎は'+x.r.horses[0].no+' '+esc(x.r.horses[0].nm))).join('')+'<p>1番人気をAIが3番手以下にしたレース。学習していない年の成績では、勝つ回数は1番人気のほうが多い。</p></section>';
   const lo=[]; ai.forEach(r=>r.horses.slice(0,5).forEach(x=>{if(x.nk>=6)lo.push([r,x]);})); lo.sort((p,q)=>(q[1].p||0)-(p[1].p||0));
-  if(lo.length) h+='<section class="bx b"><h3>人気薄の印（6番人気以下）</h3>'+lo.slice(0,5).map(q=>bz(q[0],'印',q[1],q[1].o.toFixed(1)+'倍','s',q[1].p!=null?'・3着以内'+q[1].p+'%':'')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
-  [[FB.jk,'乗れてる騎手','鞍'],[FB.tk,'乗れてる厩舎','頭']].forEach(q0=>{ if(q0[0].length) h+='<section class="bx b"><h3>'+q0[1]+'</h3>'+q0[0].map(x=>{const r=R.find(q=>q.v+q.r+'R'===x.rc); return '<button type="button" class="bz s" data-k="'+(r?r.k:'')+'"><em style="font-size:12px;white-space:nowrap">'+esc(x.j)+'</em><span><b>'+esc(x.rc+' '+x.m)+'</b><small>3着以内 '+x.t+'回／'+x.n+q0[2]+'（いつもどおりなら'+Math.round(x.x)+'回）</small></span><i class="num">+'+Math.round(x.t-x.x)+'</i></button>';}).join('')+'<p>直近60日。馬の力といつもの腕から見込まれる回数より、どれだけ多く3着以内に来たか。AIの勝率にも入っています。</p></section>'; });
-  h+='</div><div class="sh">全レースの印<small>左から◎〇▲（色は枠）。数字は◎の勝率</small></div><table class="it"><thead><tr><th style="width:auto">レース</th><th>発走</th><th>◎〇▲</th><th>勝率</th></tr></thead><tbody>'
-    +R.map(r=>'<tr><td class="num" style="width:auto;white-space:nowrap;padding:0 8px">'+r.v+r.r+'R</td><td class="num">'+r.t+'</td><td><button type="button" data-k="'+r.k+'" aria-label="'+r.v+r.r+'Rへ"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span></button></td><td class="num">'+Math.round(r.horses[0].w)+'%'+(r.ai?'':'<small>目安</small>')+'</td></tr>').join('')+'</tbody></table>';
-  h+='<div class="vt" role="group" aria-label="競馬場">'+vs.map(v=>'<button type="button" data-v="'+v+'">'+v+'</button>').join('')+'</div>'
-    +'<p class="fp-n" style="font-size:12.5px;color:var(--muted);margin:9px 0 0;line-height:1.6">馬柱は右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から 勝率・力（誰にどれだけの差で勝ち負けしたか）・時計（その日の馬場の速さを直した時計）の順位。力と時計が無いレースは 3着以内の見込み・近走（前3走の秒差の平均）です。</p><div id="sp-races"></div>';
-  el.innerHTML=h; buildVenue();
-  el.addEventListener('click',e=>{
-    const t=e.target.closest('.vt button'); if(t){SV=t.dataset.v; buildVenue(); return;}
-    const c=e.target.closest('.hc'); if(c){const art=c.closest('.rc'), rc=R.find(r=>r.k===art.dataset.k); art.querySelectorAll('.hc.on').forEach(x=>x.classList.remove('on')); c.classList.add('on'); art.querySelector('.hk').innerHTML=memoOf(rc,+c.dataset.no); return;}
-    const b=e.target.closest('[data-k].bz,.it button'); if(b) goSports(b.dataset.k);
-  });
+  if(lo.length) B+='<section class="bx b"><h3>人気薄の印（6番人気以下）</h3>'+lo.slice(0,5).map(q=>bz(q[0],'印',q[1],q[1].o.toFixed(1)+'倍','s',q[1].p!=null?'・3着以内'+q[1].p+'%':'')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
+  [[FB.jk,'乗れてる騎手','鞍'],[FB.tk,'乗れてる厩舎','頭']].forEach(q0=>{ if(q0[0].length) P+='<section class="bx b"><h3>'+q0[1]+'</h3>'+q0[0].map(x=>{const r=R.find(q=>q.v+q.r+'R'===x.rc); return '<button type="button" class="bz s" data-k="'+(r?r.k:'')+'"><em style="font-size:12px;white-space:nowrap">'+esc(x.j)+'</em><span><b>'+esc(x.rc+' '+x.m)+'</b><small>3着以内 '+x.t+'回／'+x.n+q0[2]+'（いつもどおりなら'+Math.round(x.x)+'回）</small></span><i class="num">+'+Math.round(x.t-x.x)+'</i></button>';}).join('')+'<p>直近60日。馬の力といつもの腕から見込まれる回数より、どれだけ多く3着以内に来たか。AIの勝率にも入っています。</p></section>'; });
+  const up=R.filter(r=>r.up&&r.up.go);
+  if(up.length) B+='<section class="bx y"><h3>🎯上振れ狙いのレース</h3>'+up.map(r=>bz(r,'狙い',r.horses[0],r.horses[0].o.toFixed(1)+'倍','s')).join('')+'<p>◎が1番人気でないレース。当たる回数は減るが、当たったときの払戻が大きい。</p></section>';
+  el.innerHTML='<div data-pg="front">'+h+'</div><div data-pg="race"><div class="rbar" id="rbar"></div><div id="sp-races"></div></div>';
+  document.getElementById('bets').innerHTML='<div class="s2">'+B+X+'</div>';
+  rtabs([['r-ppl','騎手・厩舎',P?'<div class="s2">'+P+'</div>':''],[document.getElementById('r-tag'),'タグの意味']]);
+  showRace(firstRace().k);
 }
-function fitName(){ const v=document.getElementById('t1v'); if(!v||!v.offsetParent) return; const H=v.parentNode.clientHeight-62-14-10; v.style.fontSize=Math.min(88,Math.floor(H/v.children.length))+'px'; }
-function setView(v,save){
-  document.body.dataset.view=v; document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v?'true':'false'));
-  if(v==='sports') fitName();
-  if(save){ try{localStorage.setItem('kb-view',v);}catch(e){} }
-}
-buildSports();
-document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){setView(b.dataset.view,true); window.scrollTo(0,0);}});
-{ let v='sports'; try{v=localStorage.getItem('kb-view')||v;}catch(e){} setView(v,false); }
-window.addEventListener('resize',fitName);
 """

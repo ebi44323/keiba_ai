@@ -12,7 +12,7 @@ import datetime
 
 from src.nankan import form_box, power_txt, umatan, sanrentan, kin_txt, FOOTER
 from src.formation_view import build_formation_html, FORMATION_CSS, WAKU_COLOR, waku_of
-from src.sports_view import SPORTS_CSS
+from src.sports_view import PAGES_CSS, SPORTS_CSS
 from src.nankan_sports import NANKAN_SPORTS_CSS, script as sports_script
 
 _WD = '月火水木金土日'
@@ -56,18 +56,13 @@ header.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:10px 0 
 .brand .date{font-size:12.5px;color:var(--muted);font-weight:600}
 .themebtn{margin-left:auto;border:1px solid var(--line);background:var(--card);
   color:var(--muted);border-radius:8px;padding:4px 9px;font-size:13px;cursor:pointer}
-.ctl-row{margin-top:8px;display:flex;align-items:center;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-.ctl-row::-webkit-scrollbar{display:none}
-.chip{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;
-  border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;white-space:nowrap}
-.chip small{color:var(--muted);font-weight:600;margin-left:4px}
 .lead{font-size:12px;color:var(--muted);margin:10px 0 0;line-height:1.5}
 .summary{background:linear-gradient(180deg,var(--accent-soft),var(--card));border:1px solid var(--line);
   border-radius:14px;box-shadow:var(--shadow);padding:12px 13px;margin-top:12px}
 .summary h2{margin:0 0 9px;font-size:13px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .summary .s-counts{margin-left:auto;font-size:11px;color:var(--muted);font-weight:700}
 .s-list{display:flex;flex-direction:column;gap:7px}
-.s-item{display:flex;align-items:center;gap:8px;font-size:13px;text-decoration:none;color:var(--ink)}
+.s-item{display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;color:var(--ink);width:100%;min-height:36px;border:0;background:none;padding:0;text-align:left;cursor:pointer}
 .s-mk{font-weight:800;width:18px;text-align:center;color:var(--accent)}
 .s-rc{color:var(--muted);font-weight:700;font-size:11px;flex:0 0 auto;width:66px}
 .s-nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -127,11 +122,10 @@ main{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .upx b{display:block;font-size:14px}
 .upx.go{background:var(--money-bg)}.upx.go b{color:var(--money)}
 .empty{text-align:center;color:var(--muted);padding:34px 12px;font-size:14px}
-details.notes{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 13px}
-details.notes summary{font-weight:800;font-size:13px;cursor:pointer}
-details.notes ul{margin:8px 0 0;padding-left:1.2em;font-size:12px;line-height:1.6;color:var(--muted)}
-details.notes li{margin-bottom:5px}
-details.notes li b{color:var(--ink)}
+section.notes{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 13px}
+section.notes ul{margin:8px 0 0;padding-left:1.2em;font-size:13.5px;line-height:1.7;color:var(--muted)}
+section.notes li{margin-bottom:9px}
+section.notes li b{color:var(--ink)}
 footer{max-width:680px;margin:16px auto 0;padding:0 14px;color:var(--muted);font-size:11px;line-height:1.5}
 """
 
@@ -192,7 +186,7 @@ def _race_html(info):
     grade = info.get('grade')
     gname = info.get('grade_name') or ''
     cls = 'card' + (' g' if grade else '') + (' b' if info.get('banei') else '')
-    badge = ('<span class="badge ai">🤖 AI</span>' if info.get('ai') else '<span class="badge mk">📊 目安</span>')
+    badge = ('' if info.get('ai') else '<span class="badge mk">📊 目安</span>')
     meta = [x for x in (info.get('time'), (info.get('course') or '') + (' ' + info['baba'] if info.get('baba') else ''),
                         f'{len(hs)}頭' if hs else '') if x]
     head = (f'<div class="chead"><span class="venue">{_e(info["place"])}</span><span class="rno num">{info["R"]}R</span>'
@@ -205,6 +199,7 @@ def _race_html(info):
         return f'<article class="{cls}" id="r{_e(rid)}">{head}<div class="cfoot"><div class="gnote">オッズが取れませんでした</div></div></article>'
     mx = max(h['目安勝率'] for h in hs) or 1
     rows = ''.join(_horse_row(info, h, i, mx, n) for i, h in enumerate(hs))
+    c3 = ''.join(f'<span><em>{_e(h.get("印", ""))}</em>{h["馬番"]} {_e(h["馬名"])} <small>{h["目安勝率"] * 100:.0f}%</small></span>' for h in hs[:3])
     foot = []
     up = info.get('upside')
     if up:
@@ -240,27 +235,31 @@ def _race_html(info):
         foot.append('<div class="pair n"><span class="k">相手から外す候補</span>' + '・'.join(f'{h["馬番"]} {_e(h["馬名"])}' for h in drop) + '</div>')
     if grade and info.get('nankan', True):
         foot.append('<div class="gnote">重賞は人気どおりでも複勝の払戻が低め（同じ人気帯より −7）</div>')
-    return (f'<article class="{cls}" id="r{_e(rid)}">{head}<div class="hlist">{rows}</div>'
-            f'<div class="cfoot">{"".join(foot)}</div></article>')
+    return (f'<article class="{cls}" id="r{_e(rid)}"><details class="cd" name="kb-rc"><summary class="cs">{head}'
+            f'<div class="c3 num">{c3}</div></summary><div class="hlist">{rows}</div>'
+            f'<div class="cfoot">{"".join(foot)}</div></details></article>')
+
+
+def _item(r, h, right):
+    return (f'<button type="button" class="s-item" data-k="{_e(r["race_id"])}"><span class="s-mk">{_e(h.get("印", ""))}</span>'
+            f'<span class="s-rc">{_e(r["place"])}{r["R"]}R</span><span class="s-nm">{h["馬番"]} {_e(h["馬名"])}</span>'
+            f'<span class="s-ev num">{right}</span></button>')
 
 
 def _summary(races):
-    picks = []
-    for r in races:
-        if not r.get('ai'):
-            continue
-        for h in r.get('ranked') or []:
-            if h.get('期待値') is not None and h.get('印'):
-                picks.append((h['期待値'], r, h))
-    picks.sort(key=lambda x: -x[0])
-    nai = sum(1 for r in races if r.get('ai'))
-    items = ''.join(f'<a class="s-item" href="#r{_e(r["race_id"])}"><span class="s-mk">{_e(h["印"])}</span>'
-                    f'<span class="s-rc">{_e(r["place"])}{r["R"]}R</span><span class="s-nm">{h["馬番"]} {_e(h["馬名"])}</span>'
-                    f'<span class="s-ev num">EV {ev:.2f}</span></a>' for ev, r, h in picks[:5])
-    if not items:
+    """「いつもの」の一面: 全レースの◎と、期待値の高い印。"""
+    ok = [r for r in races if r.get('ranked')]
+    if not ok:
         return ''
-    return (f'<section class="summary std"><h2>🎯 期待値の高い印 <span class="s-counts">🤖AI {nai}R ・ 全{len(races)}R</span></h2>'
-            f'<div class="s-list">{items}</div></section>')
+    nai = sum(1 for r in races if r.get('ai'))
+    first = ''.join(_item(r, r['ranked'][0], f'{r["ranked"][0]["目安勝率"] * 100:.0f}%') for r in ok)
+    out = (f'<section class="summary std" data-pg="front"><h2>全レースの◎ <span class="s-counts">🤖AI {nai}R ・ 全{len(races)}R</span></h2>'
+           f'<div class="s-list">{first}</div></section>')
+    picks = sorted(((h['期待値'], r, h) for r in ok if r.get('ai') for h in r['ranked'] if h.get('期待値') is not None and h.get('印')), key=lambda x: -x[0])
+    if picks:
+        out += ('<section class="summary std" data-pg="front"><h2>🎯 期待値の高い印</h2>'
+                f'<div class="s-list">{"".join(_item(r, h, f"EV {ev:.2f}") for ev, r, h in picks[:5])}</div></section>')
+    return out
 
 
 _JS = """<script>
@@ -279,8 +278,6 @@ def build_html(races, date8, gone=(), made_at=None):
     iso = d.strftime('%Y-%m-%d')
     title = f'keiba-ebye 地方 {iso}'
     places = '・'.join(dict.fromkeys(r['place'] for r in races)) or '地方'
-    chips = ''.join(f'<a class="chip" href="#r{_e(r["race_id"])}">{_e(r["place"])}{r["R"]}R<small>{_e(r["time"])}</small></a>'
-                    for r in races)
     made = f'{made_at:%H:%M} 時点のオッズ。' if made_at else ''
     gone_txt = f'発走済みで載せていないレース: {_e("・".join(gone))}。' if gone else ''
     body = ''.join(_race_html(r) for r in races) or '<div class="empty">載せられるレースがありませんでした。</div>'
@@ -288,20 +285,20 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。スポーツ紙の表示（一面・番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
-<style>{_CSS}</style>{FORMATION_CSS}{SPORTS_CSS}{NANKAN_SPORTS_CSS}</head><body data-view="sports">
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。一面・レース・買い目・読み物の4ページで、レースは1つずつ見る。スポーツ紙の表示（番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
+<style>{_CSS}</style>{FORMATION_CSS}{PAGES_CSS}{SPORTS_CSS}{NANKAN_SPORTS_CSS}</head><body data-view="sports">
 <div class="wrap">
 <header class="top">
 <div class="brand"><h1>🏇 keiba-ebye 地方</h1><span class="date num">{d.month}/{d.day}（{_WD[d.weekday()]}）{_e(places)}</span>
 <div class="seg" role="group" aria-label="表示の切り替え"><button type="button" data-view="sports" aria-pressed="true">スポーツ紙</button><button type="button" data-view="std" aria-pressed="false">いつもの</button></div>
 <button class="themebtn" id="themebtn" type="button" aria-label="明るい・暗いの切り替え">◐</button></div>
-<nav class="ctl-row std">{chips}</nav>
 </header>
 <section id="sports" class="spo"></section>
-<p class="lead">勝率・3着内率・期待値は 🤖AI（人気とオッズは AI に入れていない）。AI が使えなかったレースだけ単勝オッズからの目安勝率（📊）。{_e(made)}{gone_txt}</p>
+<p class="lead" data-pg="front">勝率・3着内率・期待値は 🤖AI（人気とオッズは AI に入れていない）。AI が使えなかったレースだけ単勝オッズからの目安勝率（📊）。{_e(made)}{gone_txt}</p>
 {_summary(races)}
-<main class="std">{body}</main>
-<details class="notes"><summary>📖 タグの意味と根拠</summary>
+<main class="std" data-pg="race">{body}</main>
+<section id="bets" data-pg="bets"></section>
+<div data-pg="read"><div id="rtab" role="group" aria-label="読み物"></div><section id="r-ppl"></section><section id="r-tag" class="notes">
 <ul>
 <li><b>力N位・時計N位</b>: 力は、レースごとに「誰に何秒差で勝った・負けたか」で更新する相手関係の数字（中央からの転入馬は中央での力から始める）。時計は、同じ日・同じコースの速さと相手の強さを差し引いた走破時計。どちらもメンバーの中での順位で、AI の材料に入っている。</li>
 <li><b>買い材料</b></li>
@@ -322,11 +319,12 @@ def build_html(races, date8, gone=(), made_at=None):
 <li>ばんえい: 印と勝率は 🤖AI（v2・2026-12-22〜）。2023〜の全レースの結果から、相手の強さ・秒差・斤量差で出した <b>力</b> と、水分をならした時計、騎手と厩舎の近況を見る。人気とオッズは入れていない。学習外の3年で ◎の勝率 32%（前の版 26%・1番人気 35%）。AI が無いときの目安勝率は単勝オッズの勝率 × 💤前走大差負け0.77。⬇️斤量−10kg（+2.2pt）・⬆️斤量+11〜29kg（−2.3pt）・📉体重−15kg以上（−4.3pt）・牡5歳と8歳以上（複勝回収 60台）・🏅/👎騎手は表示だけ。</li>
 <li>相手選びで 👴と🔻を外し 🐎を入れると、ワイドで 77%→85% くらい（単勝から見た妥当な値段が50倍以下の組・2022〜2026 の南関東 13,130R）。100% には届かない。</li>
 </ul>
-</details>
+</section></div>
 </div>
-<footer>{_e(FOOTER)}<br>keiba-ebye 地方 — オフライン表示OK / スマホ最適</footer>
+<nav id="tabs" aria-label="ページ"><button type="button" data-p="front">一面</button><button type="button" data-p="race">レース</button><button type="button" data-p="bets">買い目</button><button type="button" data-p="read">読み物</button></nav>
+<footer>数値は参考情報で、的中を保証しません。<details><summary>数字と印の決め方</summary>{_e(FOOTER)}</details>keiba-ebye 地方</footer>
 {_JS}
-{sports_script(races, f'{d.month}月{d.day}日（{_WD[d.weekday()]}）', _tag_cls)}
+{sports_script(races, f'{d.month}月{d.day}日（{_WD[d.weekday()]}）', _tag_cls, date8)}
 </body></html>
 """
 

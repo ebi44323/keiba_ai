@@ -966,6 +966,10 @@ def test_nankan_sports_view():
     assert '<title>keiba-ebye 地方 2026-12-22</title>' in page and 'data-view="std"' in page and 'function buildSports' in page
     j = json.loads(re.search(r'const R=(\[.*?\]);\nconst FB=', page, re.S).group(1))
     assert j[0]['b'] == '不良' and j[0]['horses'][0]['l3'] == [['浦和', 2, .3], ['大井', None, None]] and len(re.findall('</script>', page)) == len(re.findall('<script', page))
+    # 朝刊と同じ4ページ・レースは1つずつ・動きは sports_view と共用
+    for k in ('id="tabs"', 'data-p="race"', 'id="bets"', 'id="rtab"', 'id="r-tag"', 'function setPage', 'function firstRace', 'DAY="20261222"', 'details class="cd"'):
+        assert k in page, k
+    assert page.count('function showRace') == 1 and page.count('function setView') == 1
     assert build_html([], '20261222')
 
 
