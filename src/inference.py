@@ -1037,7 +1037,12 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         if _new_ai:
             try:
                 from src import tickets
-                _ticket = tickets.from_df(df_test, has_unraced, debut='新馬' in race_class_text)
+                _debut = '新馬' in race_class_text
+                _wide = {}
+                if not odds_stale and not _debut and track_type != '障害' and not skip_live_scrape:      # 本線の相手選びにワイドのオッズを使う（馬券だけ・勝率と◎には使わない）
+                    from src.odds_log import fetch_pairs
+                    _wide = fetch_pairs(race_id)
+                _ticket = tickets.from_df(df_test, has_unraced, debut=_debut, wide=_wide)
                 if _ticket:
                     reco = tickets.text(_ticket)
             except Exception as _te:

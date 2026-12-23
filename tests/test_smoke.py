@@ -827,6 +827,41 @@ def test_value_bet():
     assert not K.from_df(df, True, debut=True).get('val') and K.label(dict(v, star=False, o=2.2)) == '👍素直に'
 
 
+def test_wide_partner():
+    """本線の相手: ワイドのオッズが高すぎる組を選ぶ・欠けたら使わない・初出走がいても買う・新馬戦と障害では使わない。"""
+    import numpy as np
+    import pandas as pd
+    from src import tickets as K
+    p = np.array([.36, .15, .13, .12, .10, .08, .06])
+    o = 1 / p * .8
+    nos = [7, 3, 5, 1, 2, 4, 6]
+    T = K.order_probs(p)
+    base = {}
+    for i in range(7):
+        for j in range(i + 1, 7):
+            x = .775 / K.combo_prob(T, 'ワイド', (i, j))
+            base[tuple(sorted((nos[i], nos[j])))] = (x, x * 1.1)
+    alt = dict(base)
+    alt[(5, 7)] = (base[(5, 7)][0] * 1.4, base[(5, 7)][1] * 1.4)            # ▲のワイドだけ割高に付いている
+    w = K.wide_pick(p, p, nos, alt)
+    assert w['pts'] == [[5, 7]] and w['j'] == 2 and .06 <= w['hit'] < .5 and w['alt'], w
+    assert K.wide_pick(p, p, nos, {k: v for k, v in list(alt.items())[:10]}) == {}
+    df = pd.DataFrame({'馬番': nos, '馬名': [f'ウマ{i}' for i in range(7)], '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': o, 'オッズ取得': True, '芝/ダート': '芝', '新馬フラグ': 0.})
+    t = K.from_df(df, wide=alt)
+    assert t['go'] and t['kind'] == 'ワイド' and t['pts'] == [[5, 7]] and '〇より▲' in t['why'] and 'いまのオッズ' in K.text(t), K.text(t)
+    assert K.from_df(df, True, wide=alt)['go'] and not K.from_df(df, True, debut=True, wide=alt)['go']
+    assert K.from_df(df)['kind'] == '馬連' and K.from_df(df.assign(**{'芝/ダート': '障害'}), wide=alt)['kind'] == '馬連'
+    from src.reports import generate_pdf_report
+    df = df.assign(印='', 期待値=1.)
+    df.attrs['馬券'] = t
+    import datetime
+    from src.odds_log import snapshot_rows
+    q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
+    assert q[0]['本線'].startswith('ワイド 5-7 ') and q[1]['本線'] == '' and q[0]['一発'], q[0]
+    h = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(t), 'confidence': ''}]).decode()
+    assert '"rl": 1' in h and '〇より▲' in h
+
+
 def test_race_list_retry():
     """レース一覧: 空の400なら待って読み直す・読めたうえで0件なら開催なし・最後まで読めなければ ok=False。"""
     from src import scraper as S

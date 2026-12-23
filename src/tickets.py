@@ -120,6 +120,59 @@ def build(p, nos, unraced=False, m=None) -> dict:
     return out
 
 
+# ── 本線の相手をオッズで選ぶ（v2026-12-23d・docs/partner_2026-12-23.md）──────────────────
+# ◎から買うワイド1点。当たる確率 ∝ ワイドのオッズの逆数^.752 × 単勝オッズから見た確率^.233 × AI から見た確率^.098、の期待値が最大の相手。
+# 平地 9,419R（2024〜2026・競走中止などのあったレースを除く）で 的中27%・回収92（年 97/88/90）。ワイド◎〇固定 84・馬連◎〇固定 88。
+# 前の年だけで当てはめても 92。オッズが締切までに1割動く想定だと 89。単勝オッズだけで作ると 83 なので、ワイドのオッズが取れないときは使わない。
+# 形ごとに券種を過去の成績で選ぶやり方（馬連・三連複も使い分け）は、選んでいない年では 85 まで落ちたので採らない。
+WIDE_W, WIDE_MIN = (.752, .233, .098), .06
+
+
+def wide_pick(p, m, nos, odds) -> dict:
+    """p: AI の勝率（高い順）・m: 単勝オッズから見た勝率（同じ順）・odds: {(馬番, 馬番): (下限, 上限)}。
+    → {pts, hit, pay, j: 相手の順位(0始まり), alt: 〇のときの (下限, 当たる見込み)}。無ければ {}。"""
+    p, m = np.asarray(p, float), np.asarray(m, float)
+    n = len(p)
+    if n < 5 or not (np.isfinite(p).all() and np.isfinite(m).all()):
+        return {}
+    ix = [(i, j) for i in range(n) for j in range(i + 1, n)]
+    lo = np.array([(odds.get(tuple(sorted((int(nos[i]), int(nos[j]))))) or (np.nan,))[0] for i, j in ix], float)
+    ok = np.isfinite(lo)
+    if ok.mean() < .9:
+        return {}
+
+    def wide(q):
+        T = order_probs(q)
+        s = sum(T.transpose(a) for a in itertools.permutations(range(3))).sum(2)
+        return np.array([s[i, j] for i, j in ix])
+    L = lambda x: np.log(np.clip(x, 1e-7, 1))                                                # noqa: E731
+    q = np.where(ok, 1 / np.where(ok, lo, 1), 0)
+    z = WIDE_W[0] * L(q / q.sum() * 3) + WIDE_W[1] * L(wide(m)) + WIDE_W[2] * L(wide(p))
+    r = np.where(ok, np.exp(z - z[ok].max()), 0)
+    r = np.minimum(r / r.sum() * 3, 1)
+    c = [k for k in range(n - 1) if ok[k] and r[k] >= WIDE_MIN]          # 先頭の n-1 個が ◎ との組
+    if not c:
+        return {}
+    k = max(c, key=lambda x: r[x] * lo[x])
+    pair = tuple(sorted((int(nos[0]), int(nos[k + 1]))))
+    return {'pts': [list(pair)], 'hit': float(r[k]), 'pay': [float(x) for x in odds[pair]], 'j': k + 1, 'alt': (float(lo[0]), float(r[0])) if ok[0] else None}
+
+
+RANK = '◎〇▲△☆'
+
+
+def _partner_why(w, s) -> str:
+    """相手をそう選んだ理由。"""
+    nm = RANK[w['j']] if w['j'] < 5 else f"{w['j'] + 1}番手"
+    if w['j'] == 1:
+        t = '〇がオッズのわりにいちばん来る。素直に'
+    else:
+        t = f"相手は〇より{nm}"
+        if w['alt']:
+            t += f"。〇なら{w['alt'][0]:.1f}倍で当たる見込み{w['alt'][1] * 100:.0f}%、オッズのわりに来るのは{nm}の方"
+    return t + {'一枚上': '（◎が抜けて2番手以下は団子）', '頭ひとつ': '（◎が一歩前、2番手以下は団子）', '低い本命': '（荒れ模様なので控えめに）'}.get(s, '')
+
+
 def pts_text(kind, pts) -> str:
     """[[3,5,7],[3,5,9],[3,7,9]] → 「3 → 5・7・9（3点）」のように短く書く。"""
     if len(pts) == 1:
@@ -142,7 +195,7 @@ def text(t) -> str:
     s = f"本線: {t['kind']} {pts_text(t['kind'], t['pts'])}　当たる見込み{t['hit'] * 100:.0f}%。{t['why']}"
     if t.get('pay'):
         a, b = t['pay']
-        s += f"。配当の目安は{a:.1f}倍" + (f"〜{b:.1f}倍" if b > a + .05 else '')
+        s += f"。{'いまのオッズ' if t.get('real') else '配当の目安は'}{a:.1f}倍" + (f"〜{b:.1f}倍" if b > a + .05 else '')
         if t.get('thin'):
             s += '（いちばん人気の組だと元が取れない）'
     return s + _tail(t)
@@ -190,7 +243,7 @@ def value_note(v) -> str:
     return s + (f"。{v['floor']:.1f}倍以上つくうちは買い" if v['star'] else '')
 
 
-def from_df(df, unraced=False, debut=False) -> dict:
+def from_df(df, unraced=False, debut=False, wide=None) -> dict:
     """inference.py の res_df（勝率順）から。val に一発（平地・新馬戦以外・オッズがそろっているとき）。"""
     import pandas as pd
     from src.paper import market
@@ -208,6 +261,10 @@ def from_df(df, unraced=False, debut=False) -> dict:
         if 'オッズ取得' in df.columns:
             o = o.where(df['オッズ取得'].fillna(False).astype(bool))
         t['val'] = value_bet(p, nos, list(df['馬名']), o.values)
+        w = wide_pick(p, m.values, nos, wide) if wide and not m.isna().any() else {}
+        if w:                                                        # 初出走の馬がいても、新馬戦でなければ買う（学習外 1,452R で 100）
+            s = shape(p / p.sum())
+            t.update(shape=s, go=True, kind='ワイド', pts=w['pts'], hit=w['hit'], pay=w['pay'], thin=False, real=True, j=w['j'], why=_partner_why(w, s))
     return t
 
 
