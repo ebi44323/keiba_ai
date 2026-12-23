@@ -952,15 +952,8 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
 
 def entries_from_df(df: pd.DataFrame, rid: str, cls, oik: dict, state: dict) -> pd.DataFrame:
     """inference.py の df_test から predict_race に渡す表を作る。オッズの列は渡さない。"""
-    from src.utils import resolve_name
-
-    def name(col):
-        known = state['names'][col]
-        ks = set(known)
-        out = []
-        for v in df[col].map(clean_name):
-            out.append(v if v in ks else clean_name(resolve_name(v, known)))
-        return out
+    def name(col):   # 名前は inference が ID で引いてある。表に無い人は「いつもの腕が分からない人」のまま渡す（似た名前の人にしない）
+        return df[col].map(clean_name).tolist()
     sa = df['性齢'].astype(str)
     num = lambda c: pd.to_numeric(df[c], errors='coerce').astype(float).values                # noqa: E731
     return pd.DataFrame({

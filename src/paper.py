@@ -11,6 +11,8 @@ import re
 
 import pandas as pd
 
+from src.names import full
+
 GRADES = ('G1', 'G2', 'G3', 'JG1', 'JG2', 'JG3')
 
 
@@ -111,7 +113,7 @@ def front_page(results: list) -> dict:
             l.append(f"想定位置は{z}")
         b = h['df'].iloc[1] if len(h['df']) > 1 else None
         out['hero'] = {'rc': f"{h['place']}{h['num']}R", 'title': h.get('title', ''), 't': h.get('time', ''), 'nm': str(a['馬名']),
-                       'no': int(float(a['馬番'])), 'j': _s(a.get('騎手')), 'p': round(p * 100, 1), 'pl': round(pl * 100, 1), 'l': l,
+                       'no': int(float(a['馬番'])), 'j': full(_s(a.get('騎手'))), 'p': round(p * 100, 1), 'pl': round(pl * 100, 1), 'l': l,
                        'b': (f"相手筆頭は{_name(b)}（勝率{(_f(b.get('勝率(AI予測)')) or 0) * 100:.0f}%）" if b is not None else '')}
     except Exception:
         pass
@@ -160,7 +162,7 @@ def jockey_box(ok: list, n: int = 4, col: str = '騎手', key: str = '騎手の�
                 continue
             p = _f(h.get('勝率(AI予測)')) or 0
             nm = re.sub(r'^\[.*?\]|^(美浦|栗東)[・ ]?', '', str(h[col])).strip()
-            b = by.setdefault(nm, {**f, 'j': nm, 'k': 0, 'p': -1})
+            b = by.setdefault(nm, {**f, 'j': full(nm), 'k': 0, 'p': -1})
             b['k'] += 1
             if p > b['p']:
                 b.update(p=p, m=_name(h), rc=f"{r['place']}{r['num']}R")
@@ -359,7 +361,7 @@ def special_issue(df, r) -> dict:
     rows = []
     for _, x in df.iterrows():
         p = [q for q in _runs(x) if q['p'] is not None]
-        rows.append({'mk': _s(x.get('印')), 'no': int(float(x['馬番'])), 'nm': str(x['馬名']), 'j': _s(x.get('騎手')),
+        rows.append({'mk': _s(x.get('印')), 'no': int(float(x['馬番'])), 'nm': str(x['馬名']), 'j': full(_s(x.get('騎手'))),
                      'w': round((_f(x.get('勝率(AI予測)')) or 0) * 100, 1), 'now': _pw(x.get('力')),
                      'r': [[q['p'], f"{q['d']} {q['r']} {q['f']}着"] for q in p]})
     z = df.assign(_r=pd.to_numeric(df.get('想定隊列順'), errors='coerce')) if '想定隊列順' in df.columns else None

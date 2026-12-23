@@ -8,7 +8,8 @@ import datetime
 import logging
 import traceback
 from src.config import http_get, smooth_isotonic_predict, parse_baba_tenki
-from src.utils import get_headers, resolve_name, VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class
+from src import names
+from src.utils import get_headers, VENUE_MAWARI, VENUE_CHIKEI, TRACK_CONDITION_MAP, classify_race_class
 from src.scraper import fetch_horse_last_race, fetch_oikiri_data, fetch_past_races
 from src.gemini_utils import score_oikiri_comments, check_gemini_available
 from src.features_engine import classify_style, TE_COLS
@@ -198,8 +199,11 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             if not horse_a: continue
             horse_name = horse_a.text.strip()
             horse_id = re.search(r'\d+', horse_a['href']).group(0).zfill(10)
-            jockey_name  = resolve_name(tds[jockey_idx].text.strip() if jockey_idx!=-1 and len(tds)>jockey_idx else "不明", known_jockeys)
-            trainer_name = resolve_name(tds[trainer_idx].text.strip() if trainer_idx!=-1 and len(tds)>trainer_idx else "不明", known_trainers)
+            # 名前は短く出るので ID で引く（「石川」が石川裕紀人か石川倭かは字では分からない・src/names.py）
+            _jtd = tds[jockey_idx] if jockey_idx!=-1 and len(tds)>jockey_idx else None
+            _ttd = tds[trainer_idx] if trainer_idx!=-1 and len(tds)>trainer_idx else None
+            jockey_name  = names.person('騎手', names.link_id(_jtd), _jtd.text.strip() if _jtd is not None else "不明", known_jockeys)
+            trainer_name = names.person('調教師', names.link_id(_ttd), _ttd.text.strip() if _ttd is not None else "不明", known_trainers)
             _tr_raw = tds[trainer_idx].text if trainer_idx!=-1 and len(tds)>trainer_idx else ""
             trainer_area = '美浦' if '美浦' in _tr_raw else ('栗東' if '栗東' in _tr_raw else '')
             km = re.search(r'\d+(\.\d+)?', tds[kinryo_idx].text if kinryo_idx!=-1 and len(tds)>kinryo_idx else "55.0")

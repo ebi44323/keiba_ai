@@ -413,8 +413,9 @@ def scrape_one_race(rid, date_str, page=None):
                     jock_nm = NAME_MAPS['jockey'].get(jock_id, jock_nm)
                     full = NAME_MAPS['trainer'].get(trnr_id)
                     if full is None and NAME_MAPS['trainer_names']:
+                        # ID が分かっているのに表に無い人は新しい調教師。似た名前の別人（父など）にしない
                         from src.utils import resolve_name
-                        full = resolve_name(trnr_nm, NAME_MAPS['trainer_names'])
+                        full = trnr_nm if trnr_id and NAME_MAPS['trainer'] else resolve_name(trnr_nm, NAME_MAPS['trainer_names'])
                     trnr_nm = full or trnr_nm
                 kin_m = re.search(r'\d+(\.\d+)?', g(kin_i))
                 wgt_text = g(wgt_i).replace(' ', '')
@@ -688,8 +689,11 @@ def main():
             existing_ids = set(df_existing['レースID'].tolist())
             # 結果ページ(race.netkeiba)の短縮名を正式名に戻す表: 騎手ID/調教師ID → 直近の正式名
             _recent = df_existing.sort_values('日付')
-            NAME_MAPS['jockey'] = (_recent.dropna(subset=['騎手ID', '騎手'])
-                                   .drop_duplicates('騎手ID', keep='last').set_index('騎手ID')['騎手'].to_dict())
+            # ID は '5684.0' と '05684' の2つの書き方が混ざっている。名前はその ID でいちばん多い書き方（たまに入る短い名前を引き継がない）
+            _j = _recent.dropna(subset=['騎手ID', '騎手'])
+            _jid = _j['騎手ID'].astype(str).str.replace(r'\.0$', '', regex=True).str.zfill(5)
+            NAME_MAPS['jockey'] = (_j['騎手'].astype(str).str.replace(r'[☆▲△◇★\s]', '', regex=True).groupby(_jid)
+                                   .agg(lambda v: v.value_counts().index[0]).to_dict())
             if '調教師ID' in _recent.columns:
                 _t = _recent.dropna(subset=['調教師ID', '調教師'])
                 _t = _t[_t['調教師ID'].astype(str).str.len() > 0]

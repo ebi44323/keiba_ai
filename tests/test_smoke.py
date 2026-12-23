@@ -1860,5 +1860,23 @@ def test_memo_ui():
         assert 'git add results.json' in open(os.path.join(root, f'.github/workflows/{y}.yml'), encoding='utf-8').read()
 
 
+def test_name_by_id():
+    """騎手・調教師は ID で引く（2026-12-23: 出馬表の「石川」＝石川裕紀人を石川倭にしていた）。"""
+    from bs4 import BeautifulSoup
+    from src import names
+    from src.utils import resolve_name
+    jk = ['石川裕紀', '石川倭', '吉村智洋', '吉村誠之', 'Ｍ．デム', '武豊']
+    td = BeautifulSoup('<td class="Jockey"><a href="https://db.netkeiba.com/jockey/result/recent/01150/" title="石川"> 石川</a></td>', 'html.parser').td
+    assert names.link_id(td) == '01150' and names.link_id(None) == ''
+    assert names.person('騎手', '01150', '石川', jk) == '石川裕紀' and names.person('騎手', '05534', '石川倭', jk) == '石川倭'
+    assert names.person('騎手', '01216', '▲吉村', jk) == '吉村誠之' and names.person('騎手', '05212', 'Ｍデムーロ', jk) == 'Ｍ．デム'
+    assert names.person('調教師', '01164', '栗東安田', ['[西] 安田隆行', '[西] 安田翔伍']) == '[西] 安田翔伍'
+    assert names.person('騎手', '09999', '☆武', jk) == '武'                      # 表に無い新人を似た名前の人にしない
+    assert resolve_name('石川', jk) == '石川' and resolve_name('武', jk) == '武豊'   # ID が無いとき、2人いるなら選ばない
+    assert names.full('石川裕紀') == '石川裕紀人' and names.full('石川倭') == '石川倭' and names.full(None) == ''
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    assert 'name_ids.csv' in open(os.path.join(root, '.github/workflows/weekly_update.yml'), encoding='utf-8').read()
+
+
 if __name__ == '__main__':
     sys.exit(1 if _run_all() else 0)

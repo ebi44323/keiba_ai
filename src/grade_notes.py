@@ -12,6 +12,8 @@ import os
 import re
 from datetime import datetime
 
+from src.names import full
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GRADE_CSV = os.path.join(ROOT, 'grade_history.csv')
 CSTYLE_CSV = os.path.join(ROOT, 'course_style.csv')
@@ -172,11 +174,11 @@ def _horse_lines(df, i, row, nk, pace_key, danger):
         fit = _PACE_STYLE_FIT.get((pace_key, zone))
         L.append((fit[0] if fit else '', f"想定{int(pos)}番手（{zone}）" + (f"。{fit[1]}" if fit else '')))
     # 騎手・コース
-    j = str(row.get('騎手', '') or '')
+    j = full(str(row.get('騎手', '') or ''))
     sub = []
     if j and j != 'nan':
         if _f(row.get('乗り替わりフラグ')) == 1:
-            pj = str(row.get('最新_騎手', '') or '')
+            pj = full(str(row.get('最新_騎手', '') or ''))
             sub.append(f"騎手 {j}（乗り替わり{'・前走 ' + pj if pj and pj != 'nan' else ''}）")
         else:
             sub.append(f"騎手 {j}（継続）")

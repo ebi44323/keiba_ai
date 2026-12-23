@@ -31,6 +31,8 @@ ZIP = os.path.join(ROOT, 'learning_data_perfect_tier.zip')
 JRA = os.path.join(ROOT, 'jra_events.csv')
 OUT = os.path.join(ROOT, 'race_flags.csv')
 OUT_JOCKEY = os.path.join(ROOT, 'jockey_power.csv')
+OUT_NAMES = os.path.join(ROOT, 'name_ids.csv')
+FULL_NAMES = {'和田正一': '和田正一郎'}   # 4文字で切れていて、JRA の記録からは分からない名前
 OUT_GRADE = os.path.join(ROOT, 'grade_history.csv')     # 重賞ガイド: OP以上の過去の上位3頭（2026-12-19）
 OUT_CSTYLE = os.path.join(ROOT, 'course_style.csv')     # 重賞ガイド: コースごとの勝ち馬・3着内の脚質の割合
 OUT_JUMP = os.path.join(ROOT, 'jump_history.csv')       # 障害のタグ: 馬ごとの障害出走数・平地の勝ち数（2026-12-19）
@@ -197,6 +199,33 @@ def build_jockey_power() -> None:
     g['残差'] = (g['残差'] / (g['騎乗数'] + 100)).round(5)
     g[['騎手', '騎手ID', '残差', '騎乗数']].sort_values('騎乗数', ascending=False).to_csv(OUT_JOCKEY, index=False)
     print(f'jockey_power.csv: {len(g)}騎手')
+
+
+def build_name_ids() -> None:
+    """name_ids.csv: 騎手・調教師の ID → 名前（学習データの書き方）と画面に出す正式名（src/names.py）。"""
+    from src.names import clean
+    with zipfile.ZipFile(ZIP) as z:
+        with z.open([n for n in z.namelist() if n.endswith('.csv')][0]) as f:
+            d = pd.read_csv(f, usecols=['騎手', '騎手ID', '調教師', '調教師ID', '日付'], dtype=str, encoding='utf-8-sig')
+    d = d.sort_values('日付', kind='stable')
+    # 正式名: JRA の記録の文章「…号の騎手石川裕紀人は」から。学習データの名前は4文字で切れている
+    seen = {}
+    if os.path.exists(os.path.join(ROOT, 'jra_events.csv')):
+        t = pd.read_csv(os.path.join(ROOT, 'jra_events.csv'), dtype=str)['内容'].dropna()
+        seen = t.str.extractall(r'騎手([^、,。（(「]{2,12}?)[はが]')[0].map(clean).value_counts().to_dict()
+    rows = []
+    for kind in ('騎手', '調教師'):
+        x = d.dropna(subset=[kind, kind + 'ID'])
+        x = pd.DataFrame({'ID': x[kind + 'ID'].str.replace(r'\.0$', '', regex=True).str.zfill(5), '名前': x[kind].map(clean)})
+        x = x[(x['ID'] != '00000') & (x['ID'] != '') & (x['名前'] != '')]
+        g = x.groupby('ID')['名前'].agg(lambda v: v.value_counts().index[0])   # いちばん多い書き方＝AI の表に実績がある名前
+        for i, n in g.items():
+            f = ''
+            if kind == '騎手' and len(n) == 4 and n not in seen:
+                f = next((s for s in seen if s.startswith(n)), '') or next((s for s in seen if n in s), '')
+            rows.append((kind, i, n, f or FULL_NAMES.get(n, '')))
+    pd.DataFrame(rows, columns=['種別', 'ID', '名前', '表示']).to_csv(OUT_NAMES, index=False)
+    print(f'name_ids.csv: {len(rows)}人（正式名が別にある {sum(bool(r[3]) for r in rows)}人）')
 
 
 _LOWER = r'新馬|未勝利|勝クラス|\(\d勝\)|\d勝$|特別|万下|障害|JS|ＪＳ|ジャンプ|J・?G|ＪＧ|大障害|ハードル|J$|SJ|HJ|J\(|Ｊ$'
@@ -458,6 +487,10 @@ def main():
         build_grade_tables()
     except Exception as e:  # ガイドの表が作れなくても前走フラグは作る
         print(f'grade_history.csv / course_style.csv を作れなかった（スキップ）: {e}')
+    try:
+        build_name_ids()
+    except Exception as e:
+        print(f'name_ids.csv を作れなかった（スキップ・前の週の表を使う）: {e}')
     try:
         build_jockey_power()
     except Exception as e:  # 騎手の表が作れなくても前走フラグは作る

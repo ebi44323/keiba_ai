@@ -31,7 +31,12 @@ def classify_race_class(race_name: str) -> int:
     return 5  # オープン
 
 
+def _one(names) -> bool:
+    return len({re.sub(r'[☆▲△◇★\s　]|\[[東西地外]\]|栗東|美浦', '', str(n)) for n in names}) == 1
+
+
 def resolve_name(short_name, known_names):
+    """短い名前 → 学習データの名前（字からの推測）。ID が分かるときは src/names.py を使う。"""
     if pd.isna(short_name) or short_name == '不明': return '不明'
     clean_name = re.sub(r'[☆▲△◇★\n\s　]', '', str(short_name))
     clean_name = re.sub(r'\[[東西地外]\]', '', clean_name)
@@ -50,7 +55,7 @@ def resolve_name(short_name, known_names):
         normalized_dict[norm_kn].append(kn)
     if clean_name in normalized_dict: return sorted(normalized_dict[clean_name], key=len)[0]
     fwd = [n for nk, orig in normalized_dict.items() if nk.startswith(clean_name) for n in orig]
-    if fwd: return sorted(fwd, key=len)[0]
+    if fwd: return sorted(fwd, key=len)[0] if _one(fwd) else clean_name   # 2人以上いるときは当てずっぽうで選ばない
     par = [n for nk, orig in normalized_dict.items() if clean_name in nk for n in orig]
-    if par: return sorted(par, key=len)[0]
+    if par and _one(par): return sorted(par, key=len)[0]
     return clean_name

@@ -561,10 +561,11 @@ def _card_cols(row, nk) -> dict:
             return 0
     t = lambda c: str(row.get(c, '') or '').replace('nan', '')                                # noqa: E731
     from src.jra_ai import SURF
+    from src.names import full
     s = SURF.get(str(row.get('芝/ダート', '')))
     runs = row.get('力の推移')
     kg = str(row.get('斤量', '') or '').replace('.0', '')
-    return {'wk': n(row.get('枠番')), 'j': t('騎手'), 'sa': t('性齢'), 'kg': '' if kg == 'nan' else kg, 'tr': t('調教師'), 'nk': n(nk) if nk == nk else 0,
+    return {'wk': n(row.get('枠番')), 'j': full(t('騎手')), 'sa': t('性齢'), 'kg': '' if kg == 'nan' else kg, 'tr': full(t('調教師')), 'nk': n(nk) if nk == nk else 0,
             'rk': n(row.get('力順')),
             'l3': [[q['f'], q['r'], {0: '芝', 1: 'ダ', 2: '障'}.get(q.get('s'), ''), q['p'] if q.get('s') == s else None]
                    for q in (runs if isinstance(runs, list) else [])[-3:]]}
