@@ -45,8 +45,24 @@ def _grade_from_icon(parent):
     return ''
 
 
-def get_todays_races(date_str=None):
-    races = []
+RACE_LIST = {'ok': True}     # 直前の get_todays_races で一覧ページを読めたか。False なら0件は「開催なし」ではなく「読めなかった」
+
+
+def get_todays_races(date_str=None, waits=(4, 15)):
+    """その日の JRA のレース一覧。ページが読めなかった（空の400など）ときは少し待って読み直す（v2026-12-23c）。
+    2026-12-23 に、開催日なのに空が返って「本日の開催なし」で朝刊が終わったことがある。"""
+    import time
+    for w in (*waits, None):
+        races, ok = _races_once(date_str)
+        RACE_LIST['ok'] = bool(races) or ok
+        if RACE_LIST['ok'] or w is None:
+            return races
+        time.sleep(w)
+
+
+def _races_once(date_str=None):
+    """(レースの一覧, 一覧ページを読めたか)"""
+    races, ok = [], False
     tokyo_tz = pytz.timezone('Asia/Tokyo')
     now = datetime.datetime.now(tokyo_tz)
     target_date_str = date_str if date_str else now.strftime('%Y%m%d')
@@ -59,6 +75,10 @@ def get_todays_races(date_str=None):
     for url in urls_to_try:
         try:
             res = http_get(url, headers=get_headers(), timeout=10)
+            if res.status_code == 200 and b'<' in res.content:
+                ok = ok or 'race_list_sub' in url       # もう1つのページは一覧を後から読み込む作りなので、開催なしの判断に使わない
+            else:
+                logger.warning(f'レース一覧が読めない: HTTP {res.status_code}・{len(res.content)}バイト {url}')
             try:
                 _content = res.content.decode('utf-8')
             except UnicodeDecodeError:
@@ -116,7 +136,7 @@ def get_todays_races(date_str=None):
                 races.append({'id': r_id, 'place': place, 'num': r_num, 'title': f"{place} {r_num}R", 'time': dummy_time, 'sort_key': f"{r_id[4:6]}{r_num:02d}"})
         except Exception as _e:
             logger.warning(f'get_todays_races db.netkeiba スクレイプ失敗: {_e}')
-    return sorted(races, key=lambda x: x['sort_key'])
+    return sorted(races, key=lambda x: x['sort_key']), ok
 
 def get_weekend_dates():
     """今週末（月〜日曜視点で直近の土・日）の日付を返す。

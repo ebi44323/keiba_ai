@@ -16,6 +16,7 @@
 
 import os
 import sys
+import time
 import argparse
 import datetime
 import logging
@@ -429,13 +430,25 @@ def run(date_str: str = None, budget_min: float = 0, force: bool = False, no_pos
             logger.info(f"{MORNING_LATEST_HOUR}時を過ぎたため朝刊は投稿しません。")
             return
 
+    from src.scraper import RACE_LIST
     races = get_todays_races(date_str8)
+    for wait in (60, 120, 240):         # 一覧が読めないだけなら待って読み直す（朝刊が丸ごと抜けるのを防ぐ・v2026-12-23c）
+        if races or RACE_LIST['ok']:
+            break
+        logger.warning(f"レース一覧が読めない。{wait}秒待って読み直します。")
+        time.sleep(wait)
+        races = get_todays_races(date_str8)
+    if not races and not RACE_LIST['ok']:
+        logger.error("レース一覧が読めないまま終了。")
+        if not no_post:
+            post_text_to_discord(DISCORD_WEBHOOK_URL, f"⚠️ **朝刊を作れませんでした** | {date_label}\nレース一覧が読めません（netkeiba の一時エラーの可能性）。もう一度 auto_morning を動かしてください。")
+        raise SystemExit(1)
     if not races:
         # 2026-09-25: 祝日の月曜・火曜開催に対応するため毎日実行に変更した。
         # 無開催の平日に毎朝「開催がありません」を投稿すると通知がノイズになるので、
         # 土日（ほぼ必ず開催がある日）だけ一言出し、平日はログのみで静かに終了する。
         logger.info("本日の開催なし。終了。")
-        if target_dt.weekday() in (5, 6):
+        if target_dt.weekday() in (5, 6) and not no_post:
             post_text_to_discord(
                 DISCORD_WEBHOOK_URL,
                 f"🐴 **keiba-ebye** {date_label} — 本日はJRAの開催がありません。"

@@ -827,6 +827,26 @@ def test_value_bet():
     assert not K.from_df(df, True, debut=True).get('val') and K.label(dict(v, star=False, o=2.2)) == '👍素直に'
 
 
+def test_race_list_retry():
+    """レース一覧: 空の400なら待って読み直す・読めたうえで0件なら開催なし・最後まで読めなければ ok=False。"""
+    from src import scraper as S
+    class R:                                                                                # noqa: E306
+        def __init__(self, code, body):
+            self.status_code, self.content = code, body
+    good = R(200, b'<li><a href="?race_id=202606050601">x</a></li>')
+    keep, calls = S.http_get, []
+    try:
+        seq = [R(400, b'')] * 3 + [good]
+        S.http_get = lambda *a, **k: (calls.append(1), seq[min(len(calls) - 1, len(seq) - 1)])[1]
+        assert len(S.get_todays_races('20261220', waits=(0, 0))) == 1 and S.RACE_LIST['ok'] and len(calls) == 4
+        S.http_get = lambda *a, **k: R(200, b'<div></div>')
+        assert S.get_todays_races('20261221', waits=(0,)) == [] and S.RACE_LIST['ok']
+        S.http_get = lambda *a, **k: R(400, b'')
+        assert S.get_todays_races('20261220', waits=(0,)) == [] and not S.RACE_LIST['ok']
+    finally:
+        S.http_get = keep
+
+
 def test_overseas():
     """海外馬: 見分け方・ページの読み取り・勝率の付け方（日本馬どうしの比は変えない・海外馬がいなければ通信しない）。"""
     import datetime
