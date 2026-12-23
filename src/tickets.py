@@ -1,10 +1,10 @@
-"""馬券の組み立て（v2026-12-22e〜・JRA）。◎・勝率は変えない。勝率の並び方（レースの形）から券種と点数を決め、当たる見込みを計算する。
+"""馬券の組み立て（v2026-12-22e〜・v2026-12-23c で「本線」と「一発」の2本立てに・JRA）。◎・勝率は変えない。
 
-形と券種の対応は 2024〜2026 の学習外の予測と実際の払戻で確かめたもの（docs/tickets_2026-12-22.md）。
-- どの形でも、点数を広げるほど当たりは増えるが戻りは減る。だから1〜3点に絞る。
-- 横並びと低い◎は、どの券種でも戻りが悪いので見送る。
-- 当たる見込みは、勝率から2着・3着の確率を組み立てたもの。2着・3着は勝率の差が縮む（g2・g3 は過去3年の結果に当てはめた）。
-オッズは組み立てに使わない。配当の目安だけ、単勝オッズがそろっているときに表示用として計算する。
+- 本線: 勝率の並び方（レースの形）から券種と点数を決め、当たる見込みを計算する。オッズは使わない（配当の目安の表示だけ）。
+  v2026-12-23c で複勝◎をやめて馬連◎〇の1点に（学習外3年で 複勝87・馬連91。当たる回数は 62% → 15%）。
+- 一発: AI の勝率×オッズがいちばん高い馬の単勝。◎とは限らない。買う馬を選ぶだけで、勝率・◎には影響しない。
+  AI の勝率が高めに出ている馬を拾いやすいので、当たる見込みは市場と混ぜた勝率で控えめに出す。
+検証: docs/tickets_2026-12-22.md・docs/value_2026-12-23.md
 """
 import itertools
 
@@ -81,14 +81,14 @@ def shape(p, unraced=False) -> str:
 
 # 形 → (券種, 組（勝率順の番号）, 理由)。組が None なら見送り
 PLAN = {
-    '断然': ('馬連', [(0, 1), (0, 2)], '◎が飛ぶ場面は考えにくい。複勝では付かないので、相手2頭に流す'),
-    '一枚上': ('複勝', [(0,)], '◎は堅いが相手が横一線。相手探しに点数を使わない'),
+    '断然': ('馬連', [(0, 1), (0, 2)], '◎が飛ぶ場面は考えにくい。相手2頭に流す'),
+    '一枚上': ('馬連', [(0, 1)], '◎は堅い。相手は横一線だが、手を広げず〇だけ'),
     '優勢': ('ワイド', [(0, 1)], '◎と〇がそろって3着以内に来る形がいちばん固い'),
     '二強': ('馬連', [(0, 1)], '上位2頭が後ろを離している。2頭で決まる1点'),
-    '頭ひとつ': ('複勝', [(0,)], '◎が一歩前、2番手以下は団子。広げず◎だけ'),
-    '三強': ('複勝', [(0,)], '上位3頭が抜けているが、並びまでは読めない。組み合わせず◎の3着以内だけ'),   # v2026-12-22f: 三連複3点（AIを替えるたびに 106→85→75）から変更
-    '横並び': (None, [(0,)], '勝率が横一線で、どの券種でも点数がかさむ'),
-    '低い本命': (None, [(0,)], '◎の勝率が2割に届かない。当てに行くと外れが重なる'),
+    '頭ひとつ': ('馬連', [(0, 1)], '◎が一歩前、2番手以下は団子。広げるほど損なので1点'),
+    '三強': ('馬連', [(0, 1)], '上位3頭が抜けている。そのうち◎〇の1点'),
+    '横並び': ('馬連', [(0, 1)], '勝率が横一線。点数がかさむので1点だけ'),
+    '低い本命': ('馬連', [(0, 1)], '◎の勝率が2割に届かない荒れ模様。当たりにくいので1点だけ'),
     '初出走': (None, [(0,)], '初出走の馬がいて力が測れない'),
 }
 
@@ -138,27 +138,71 @@ def text(t) -> str:
     if not t:
         return ''
     if not t['go']:
-        return f"見送り。{t['why']}。どうしても買うなら◎{t['pts'][0][0]}の複勝まで（3着以内 {t['hit'] * 100:.0f}%）"
-    s = f"{t['kind']} {pts_text(t['kind'], t['pts'])}　当たる見込み{t['hit'] * 100:.0f}%。{t['why']}"
+        return f"本線は見送り。{t['why']}" + _tail(t)
+    s = f"本線: {t['kind']} {pts_text(t['kind'], t['pts'])}　当たる見込み{t['hit'] * 100:.0f}%。{t['why']}"
     if t.get('pay'):
         a, b = t['pay']
         s += f"。配当の目安は{a:.1f}倍" + (f"〜{b:.1f}倍" if b > a + .05 else '')
         if t.get('thin'):
             s += '（いちばん人気の組だと元が取れない）'
-    return s
+    return s + _tail(t)
+
+
+def _tail(t) -> str:
+    v = t.get('val')
+    return f"\n{'🎯狙い撃ち' if v['star'] else '💥一発'}: 単勝 {v['no']}番{v['nm']}（{v['o']:.1f}倍）。{value_note(v)}" if v else ''
+
+
+# ── 一発（v2026-12-23c・docs/value_2026-12-23.md）────────────────────────────────
+# AI の勝率×オッズがいちばん高い馬の単勝。学習外 2024〜2026 の平地 9,875R（確定オッズ・払戻は全部）:
+#   全レース 1頭ずつ 単回90（同じオッズの馬 80）・3年とも上。うち勝率8%以上で期待値2以上（狙い撃ち・1日4〜5頭）は 103（80）。
+#   どちらも 100 を安定して超えるとは言えない。締切までにオッズが10〜30%動く想定だと 86・92〜96 まで下がる。
+V_MIN, V_CAP = .05, 30.0             # AI の勝率の下限・単勝オッズの上限（これより人気の無い馬は勝率の誤差の方が大きい）
+STAR_P, STAR_EV = .08, 2.0
+WM, WA = .919, .133                  # 当たる見込み = 市場^WM × AI^WA（学習外3年で当てはめ。一発の馬で 見込み11.4%・実際11.8%）
+
+
+def value_bet(p, nos, names, odds) -> dict:
+    """p: AI の勝率・odds: 単勝オッズ（取れていない馬は NaN）。並びは同じ順。→ {no, nm, i 行, o, p, mk 世間, hit, star, floor}。無ければ {}。"""
+    p, o = np.asarray(p, float), np.asarray(odds, float)
+    ok = np.isfinite(o) & (o >= 1) & np.isfinite(p) & (p > 0)
+    if len(p) < 5 or ok.mean() < .8:
+        return {}
+    c = np.where(ok & (p >= V_MIN) & (o <= V_CAP))[0]
+    if not len(c):
+        return {}
+    i = int(c[np.argmax(p[c] * o[c])])
+    m = np.where(ok, 1 / np.where(ok, o, 1), 0)
+    m = m / m.sum()
+    q = np.where(ok, np.clip(m, 1e-9, 1) ** WM * np.clip(p, 1e-6, 1) ** WA, 0)
+    return {'i': i, 'no': int(nos[i]), 'nm': str(names[i]), 'o': float(o[i]), 'p': float(p[i]), 'mk': float(m[i]), 'hit': float(q[i] / q.sum()),
+            'star': bool(p[i] >= STAR_P and p[i] * o[i] >= STAR_EV), 'floor': float(STAR_EV / p[i])}
+
+
+def value_note(v) -> str:
+    n = max(2, int(round(1 / v['hit'])))
+    s = f"AIの勝率は{v['p'] * 100:.0f}%、世間の見立ては{v['mk'] * 100:.0f}%。当たるのは{n}回に1回くらい"
+    return s + (f"。{v['floor']:.1f}倍以上つくうちは買い" if v['star'] else '')
 
 
 def from_df(df, unraced=False) -> dict:
-    """inference.py の res_df（勝率順）から。複勝の見込みは、別に当てはめてある複勝率をそのまま使う。"""
+    """inference.py の res_df（勝率順）から。val に一発（平地・新馬戦以外・オッズがそろっているとき）。"""
     import pandas as pd
     from src.paper import market
-    p = pd.to_numeric(df['勝率(AI予測)'], errors='coerce').values
+    num = lambda c: pd.to_numeric(df[c], errors='coerce')                                    # noqa: E731
+    p = num('勝率(AI予測)').values
     m = market(df)
-    t = build(p, [int(float(x)) for x in df['馬番']], unraced, None if m is None or m.isna().any() else m.values)
-    if t and t['kind'] in ('複勝', '見送り') and '複勝率(AI予測)' in df.columns:
-        v = pd.to_numeric(df['複勝率(AI予測)'], errors='coerce').iloc[0]
-        if v == v:
-            t['hit'] = float(v)
+    nos = [int(float(x)) for x in df['馬番']]
+    t = build(p, nos, unraced, None if m is None or m.isna().any() else m.values)
+    if not t:
+        return t
+    jump = '芝/ダート' in df.columns and '障' in str(df['芝/ダート'].iloc[0])
+    debut = '新馬フラグ' in df.columns and bool((num('新馬フラグ') == 1).all())
+    if m is not None and not jump and not debut and '馬名' in df.columns:
+        o = num('単勝オッズ')
+        if 'オッズ取得' in df.columns:
+            o = o.where(df['オッズ取得'].fillna(False).astype(bool))
+        t['val'] = value_bet(p, nos, list(df['馬名']), o.values)
     return t
 
 

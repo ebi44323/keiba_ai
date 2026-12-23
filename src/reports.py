@@ -215,6 +215,7 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .tk-k{flex:0 0 74px;display:flex;align-items:center;justify-content:center;text-align:center;background:var(--accent);color:var(--card);font-weight:900;font-size:16px;letter-spacing:.04em}
 .tk-b{padding:8px 10px 8px 0;min-width:0}.tk-b b{display:block;font-size:16px;font-weight:900;line-height:1.35}.tk-b small{display:block;color:var(--muted);font-size:12.5px;line-height:1.5}
 .tkt.no{border-color:var(--muted)}.tkt.no .tk-k{background:var(--muted)}.tkt.no .tk-b b{font-size:13.5px}
+.tkt.vb{margin-bottom:7px;border-color:var(--money)}.tkt.vb .tk-k{background:var(--money);font-size:13.5px;line-height:1.35;letter-spacing:0}.tkt.vb.st{border-color:var(--fire)}.tkt.vb.st .tk-k{background:var(--fire)}
 .wr2 .wb{border-top:1px dashed var(--muted);padding-top:5px;margin-top:6px}
 .wr2{display:grid;gap:8px}.wr2>div{border-radius:9px;padding:9px 11px;font-size:13px;line-height:1.6;background:var(--calm-bg)}.wr2 .w2{background:var(--warn-bg)}
 .wr2 small{color:var(--muted);margin-left:8px;font-size:11.5px}.wr2 p{margin:3px 0 0}
@@ -339,9 +340,10 @@ function spark(s){
 function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div class="rivh">⚔️ 因縁の対決</div>'+a.map(x=>'<div class="rivl"><b>'+x.t+'</b><span>'+x.s+'</span></div>').join('')+'</div>'; }
 function tkHtml(rc){
   const t=rc.tk; if(!t||!t.n) return '<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>';
-  if(!t.go) return '<div class="tkt no"><div class="tk-k">見送り</div><div class="tk-b"><b>'+t.w+'</b><small>どうしても買うなら◎'+t.p+'の複勝まで（3着以内 '+t.h+'%）</small></div></div>';
+  const v=t.v, vh=v?'<div class="tkt vb'+(v.s?' st':'')+'"><div class="tk-k">'+(v.s?'🎯<br>狙い撃ち':'💥<br>一発')+'</div><div class="tk-b"><b class="num">単勝 '+v.no+'番 '+v.nm+'　'+v.o.toFixed(1)+'倍</b><small class="num">'+v.n+'</small></div></div>':'';
+  if(!t.go) return vh+'<div class="tkt no"><div class="tk-k">本線<br>見送り</div><div class="tk-b"><b>'+t.w+'</b></div></div>';
   const o=t.o.length?('・配当の目安 '+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
-  return '<div class="tkt"><div class="tk-k">'+t.n+'</div><div class="tk-b"><b class="num">'+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>';
+  return vh+'<div class="tkt"><div class="tk-k">本線</div><div class="tk-b"><b class="num">'+t.n+' '+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>';
 }
 function wrHtml(w){ if(!w||!w.h) return ''; const one=(c,ic,nm,pa,x)=>'<div class="'+c+'"><b>'+ic+' '+nm+'</b><small>'+pa+'・◎は'+x.k+'</small><p>'+x.c+'</p>'+(x.b?'<p class="wb"><b>馬券</b> <span class="num">'+x.b+'</span><br>'+x.s+'</p>':'')+'</div>';
   return '<div class="wr2">'+one('w1','💪','伊藤ホンメ','能力党',w.h)+one('w2','🏇','単穴あけるズ','展開党',w.a)+'</div>'; }
@@ -584,7 +586,14 @@ def _ticket_card(df) -> dict:
         return {}
     from src.tickets import pts_text
     return {'go': 1 if t['go'] else 0, 's': t['shape'], 'n': t['kind'], 'p': pts_text(t['kind'], t['pts']) if t['go'] else str(t['pts'][0][0]),
-            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0}
+            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0, 'v': _value_card(t.get('val'))}
+
+
+def _value_card(v):
+    """一発（src/tickets.py: value_bet）。"""
+    from src.tickets import value_note
+    return _esc_tree({'s': 1 if v['star'] else 0, 'no': v['no'], 'nm': v['nm'], 'o': round(v['o'], 1), 'n': value_note(v), 'e': round(v['p'] * v['o'], 2),
+                      'c': max(2, int(round(1 / v['hit'])))}) if v else None
 
 
 def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, win5: dict = None,
@@ -724,7 +733,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                     sp['trend'] = list((gx or {}).get('trend') or [])
                     _tr = sp.pop('trend')
                     special.append(dict(_esc_tree(sp), trend=_tr))   # trend は gx の時点でエスケープ済み
-                    riv, wr = [], None          # 特別号に載せたものはカードでくり返さない
+                    riv = []                    # 対戦表は特別号だけ。記者2人はカードにも出す（v2026-12-23c・カードで見つからないと言われた）
             except Exception as _pe:
                 logger.warning(f'読み物の生成をスキップ: {_pe}')
 

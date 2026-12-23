@@ -161,6 +161,8 @@ def _horse_lines(df, i, row, nk, pace_key, danger):
         if rest and rest >= 60:
             t += f"（{int(rest)}日ぶり）"
         L.append(('', t))
+    elif str(row.get('海外馬', '') or '') in ('レート', '不明'):
+        L.append(('' if row.get('海外馬') == 'レート' else 'warn', str(row.get('血統メモ', '') or '')))
     elif _f(row.get('新馬フラグ')) == 1:
         L.append(('warn', '初出走'))
     # 位置とペース

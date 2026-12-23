@@ -65,7 +65,9 @@ def horse_flags(row) -> list:
         elif rest <= 8:
             out.append(('🔁', f'連闘（中{int(rest)}日）', 'note'))
 
-    if _f(row, '新馬フラグ', 0) == 1:
+    if str(row.get('海外馬', '') or '') in ('レート', '不明'):
+        out.append(('🌍', str(row.get('血統メモ', '') or '')[1:], 'note'))
+    elif _f(row, '新馬フラグ', 0) == 1:
         out.append(('🌱', '初出走（過去データなし）', 'warn'))
     if _f(row, '乗り替わりフラグ', 0) == 1:
         out.append(('🔄', '乗り替わり', 'note'))
@@ -187,7 +189,7 @@ def danger_reasons(df) -> list:
     for i, (idx, r) in enumerate(df.iterrows()):
         nk = ninki.loc[idx]
         why = []
-        if pd.notna(nk) and nk <= 3:
+        if pd.notna(nk) and nk <= 3 and str(r.get('海外馬', '') or '') != '不明':      # 力を測れていない海外馬は AI の順位に意味が無い
             if i + 1 >= DANGER_AI_RANK:
                 why.append(f'AI{i + 1}位')
             if str(r.get('所属', '')) == '美浦' and str(r.get('競馬場', '')) in DANGER_WEST3:

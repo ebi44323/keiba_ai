@@ -891,9 +891,10 @@ def debut_shift(e: pd.DataFrame, x: pd.DataFrame, state: dict, date):
     return s if (s['d_sib'] != 0).any() or (c != 0).any() else None
 
 
-def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None) -> pd.DataFrame:
+def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None, rated=None) -> pd.DataFrame:
     """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。
-    bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。"""
+    bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。
+    rated: 海外馬がいる G1 だけ渡す国際レーティング（行順・無い馬は NaN・src/overseas.py）。海外馬の勝率だけに使う。"""
     x = features_from_state(entries, state, date)
     s = np.array([0]); n = np.array([len(x)])
     pace = ure = None
@@ -925,6 +926,14 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         for nm, c in (('兄姉', 'd_sib'), ('調教の短評', 'd_com')):
             dv = sb[c].values - float(q0 @ sb[c].values)
             why = [sorted(w + [(nm, round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
+    if rated is not None and int(x['sf'].iloc[0]) < 2:
+        from src import overseas as O
+        v4 = np.asarray(rated, float) + np.where(entries['性'].values == 1, O.FILLY, 0)
+        dv = O.shift(p0, [O.is_foreign(i) for i in entries['馬ID']], v4, x['cn'].fillna(0).values > 0)
+        if dv.any():
+            p0 = p0 * np.exp(dv)
+            p0 = p = p0 / p0.sum()
+            why = [sorted(w + [('国際レーティング', round(float(b), 3))], key=lambda q: -q[1]) if b else w for w, b in zip(why, dv)]
     if bias and int(x['sf'].iloc[0]) < 2:
         from src import track_bias as T
         dv = T.shift(bias, x['crm'], x['馬番'])
@@ -1001,6 +1010,9 @@ def reason_text(df: pd.DataFrame) -> str:
         t = '・'.join(x for k, x in ((L['lg'], L['gt']), (L['lf'], L['ft'])) if k)
         if t:
             note['馬場の偏り'] = t
+    m = re.search(r'国際レーティング(\d+)', str(r.get('血統メモ', '') or ''))
+    if m:
+        note['国際レーティング'] = m.group(1)
     tag = lambda k: k + (f'（{note[k]}）' if k in note else '')                               # noqa: E731
     up = [tag(k) for k, v in why if v >= .05][:3]
     dn = [tag(k) for k, v in why[::-1] if v <= -.05][:1]

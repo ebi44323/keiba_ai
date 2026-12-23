@@ -794,12 +794,59 @@ def test_tickets():
     assert K.any_prob(P, 'ワイド', [(0, 1), (0, 2)]) < K.combo_prob(P, 'ワイド', (0, 1)) + K.combo_prob(P, 'ワイド', (0, 2))
     nos = [7, 3, 5, 1, 2, 4, 6]
     t = K.build(p, nos)
-    assert t['go'] and t['kind'] == '複勝' and t['pts'] == [[7]] and 0 < t['hit'] < 1
+    assert t['go'] and t['kind'] == '馬連' and t['pts'] == [[3, 7]] and 0 < t['hit'] < 1
     t = K.build([.5, .15, .1, .1, .05, .05, .05], nos)
     assert t['kind'] == '馬連' and t['pts'] == [[3, 7], [5, 7]] and K.pts_text('馬連', t['pts']) == '7軸 相手3・5（2点）'
     t = K.build([.16] * 6 + [.04], nos)
-    assert not t['go'] and '見送り' in K.text(t)
-    assert not K.build(p, nos, unraced=True)['go'] and K.build([.5, .5], [1, 2]) == {}
+    assert t['go'] and len(t['pts']) == 1 and not any(k == '複勝' for k, _, _ in K.PLAN.values())
+    t = K.build(p, nos, unraced=True)
+    assert not t['go'] and '見送り' in K.text(t) and K.build([.5, .5], [1, 2]) == {}
+
+
+def test_value_bet():
+    """一発: 勝率×オッズ最大の馬・狙い撃ちの基準・当たる見込みは市場寄り・新馬戦/障害/オッズ不足では出さない。"""
+    import numpy as np
+    import pandas as pd
+    from src import tickets as K
+    p = [.35, .2, .15, .10, .10, .06, .04]
+    o = [2.2, 4.0, 6.0, 21.0, 9.0, 25.0, 90.0]
+    nm = [f'ウマ{i}' for i in range(7)]
+    v = K.value_bet(p, range(1, 8), nm, o)
+    assert v['no'] == 4 and v['star'] and abs(v['floor'] - 20) < 1e-9 and v['mk'] < v['hit'] < .10, v
+    assert '20.0倍以上' in K.value_note(v) and 'AIの勝率は10%' in K.value_note(v)
+    w = K.value_bet(p, range(1, 8), nm, [2.2, 4.0, 6.0, 12.0, 9.0, 25.0, 90.0])
+    assert w['no'] == 6 and not w['star'] and '買い' not in K.value_note(w)              # 勝率8%未満は狙い撃ちにしない
+    assert K.value_bet(p, range(1, 8), nm, [2.2, 4.0] + [np.nan] * 5) == {}
+    df = pd.DataFrame({'馬番': range(1, 8), '馬名': nm, '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': o, 'オッズ取得': True, '芝/ダート': '芝', '新馬フラグ': 0.})
+    t = K.from_df(df)
+    assert t['val']['no'] == 4 and '🎯狙い撃ち: 単勝 4番ウマ3（21.0倍）' in K.text(t) and K.text(t).startswith('本線: ワイド')
+    assert not K.from_df(df.assign(新馬フラグ=1.), True).get('val') and not K.from_df(df.assign(**{'芝/ダート': '障害'})).get('val')
+    t = K.from_df(df.assign(新馬フラグ=[1.] + [0.] * 6), True)                             # 初出走が1頭だけなら本線は見送り・一発は出す
+    assert not t['go'] and t['val'] and '狙い撃ち' in K.text(t)
+    assert not K.from_df(df.assign(オッズ取得=[True] * 3 + [False] * 4)).get('val')
+
+
+def test_overseas():
+    """海外馬: 見分け方・ページの読み取り・勝率の付け方（日本馬どうしの比は変えない・海外馬がいなければ通信しない）。"""
+    import datetime
+    import numpy as np
+    from src import overseas as O
+    assert O.is_foreign('2021190001') and not O.is_foreign('2021110099') and not O.is_foreign('2021105143')
+    assert O.slug_of('(G1) ジャパンC') == 'jc' and O.slug_of('(G1) 天皇賞(秋)') == 'akiten' and O.slug_of('(G1) マイルCS') == 'mile'
+    assert O.slug_of('(G2) セントウルS') == '' and O.slug_of('(3勝クラス) ジャパンC2025ベストレース受賞記念') == '' and O.slug_of('(G1) NHKマイルC') == 'nmc'
+    row = lambda *c: '<tr>' + ''.join(f'<td class="x">{x}</td>' for x in c) + '</tr>'                       # noqa: E731
+    t = O.parse(row('カランダガン<br>Calandagan（アイルランド産）', 'せん', 5, 'F.グラファール（フランス）', '<span>124</span><span>L</span>', '香港1着')
+                + row('クロワデュノール', '牡', 4, '斉藤 崇史', '122', '大阪杯1着') + row('アーバンシック', '牡', 5, '武井 亮', '－', ''))
+    assert t['カランダガン'] == {'v': 124, 'c': 'フランス', 'r': '香港1着'} and t['クロワデュノール']['v'] == 122 and 'アーバンシック' not in t
+    assert O.ratings('(G1) ジャパンC', datetime.date(2026, 11, 29), ['ア'], ['2021105143']) == {}
+    p = np.array([.4, .3, .2, .08, .01, .01])
+    fg = [0, 0, 0, 0, 1, 1]
+    d = O.shift(p, fg, [122, 118, 116, np.nan, 130, np.nan], [1, 1, 1, 1, 0, 0])
+    q = p * np.exp(d) / (p * np.exp(d)).sum()
+    assert not d[:4].any() and d[5] == 0 and q[4] > .3 and abs(q[0] / q[1] - 4 / 3) < 1e-9
+    assert np.isclose(O.shift(p, fg, [122, 118, 116, np.nan, 130, np.nan], [1] * 6)[4], d[4] / 2)
+    assert not O.shift(p, fg, [122, np.nan, 116, np.nan, 130, np.nan], [0] * 6).any()
+    assert 'レーティング124' in O.memo('カランダガン', t) and '測れていません' in O.memo('ナイウマ', t)
 
 
 def test_nankan_sports_view():

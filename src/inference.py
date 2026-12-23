@@ -840,7 +840,12 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                                                    int(_e['sf'].iloc[0]), int(str(race_id)[-2:]))
                 except Exception as _be:
                     logger.warning(f'馬場の偏りをスキップ（偏り無しの勝率で予想）: {_be}')
-                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj, bias=_bias)
+                # 海外馬（v2026-12-23c・src/overseas.py）: 日本での走りが無いので、G1 は公表されている国際レーティングで勝率を付ける
+                from src import overseas as _ov
+                _fgn = [_ov.is_foreign(i) for i in df_test['馬ID']]
+                _rtg = _ov.ratings(f'({_grade_icon}) {_race_name_text}', race_date_obj, df_test['馬名'], df_test['馬ID']) if any(_fgn) else {}
+                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj, bias=_bias,
+                                         rated=[_rtg.get(str(n).strip(), {}).get('v', np.nan) for n in df_test['馬名']] if _rtg else None)
                 df_test['勝率(偏り前)'] = _r['win0'].values
                 df_test['馬場の偏り'] = [_bias] * len(df_test)
                 for _c, _k in (('勝率(AI予測)', 'win'), ('勝率(補正前)', 'win'), ('AIスコア(較正前)', 'win'),
@@ -852,6 +857,10 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
                     from src.pedigree import memo as _pm
                     df_test['血統メモ'] = [_pm(*q) for q in zip(df_test['父'], df_test['母父'], df_test['兄姉'], df_test['短評'])]
+                if any(_fgn):
+                    df_test['海外馬'] = ['' if not k else 'レート' if str(n).strip() in _rtg else '不明' for k, n in zip(_fgn, df_test['馬名'])]
+                    df_test['血統メモ'] = [_ov.memo(n, _rtg) if k else b for k, n, b in
+                                       zip(_fgn, df_test['馬名'], df_test['血統メモ'] if '血統メモ' in df_test.columns else [''] * len(df_test))]
                 df_test['AIの版'] = '新'
                 # 想定隊列とペースも、1角の位置を当てるモデルの予想に置き換える（v2026-12-22e）。前走の位置が無い馬が多いレースは出さない
                 if _r['pp'].notna().all() and _r['known'].sum() >= 5:
@@ -933,7 +942,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         #       → skip_live_scrape=True（振り返り）時にほぼ全レースが誤判定される
         has_unraced = (
             ('新馬' in race_text) or ('未出走' in race_text) or
-            (df_test['新馬フラグ'].sum() > 0)
+            (df_test.loc[df_test['海外馬'].ne('レート') if '海外馬' in df_test.columns else df_test.index, '新馬フラグ'].sum() > 0)   # レーティングで測れた海外馬は未出走とみなさない
         )
         # 穴馬（2026-12-18 改定）: 6番人気以下 かつ AI上位5頭。追込・連闘は外し、逃げ・先行を先に並べる。
         #   定義は src/config.py: ana_mask()。旧定義（AI6位以下×EV1.5+）は本番で複勝回収63%だった。
@@ -958,8 +967,10 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
         try:
             if '売れすぎ材料' in df_test.columns and not odds_stale and df_test['オッズ取得'].fillna(False).astype(bool).all():
                 from src.urare import flags as _uflags
-                df_test['売れすぎ'] = pd.to_numeric(pd.Series(_uflags(df_test['単勝オッズ'], df_test['勝率(偏り前)'], df_test['売れすぎ材料'], 'jra'),
-                                                            index=df_test.index), errors='coerce')
+                _uo = pd.Series(_uflags(df_test['単勝オッズ'], df_test['勝率(偏り前)'], df_test['売れすぎ材料'], 'jra'), index=df_test.index)
+                if '海外馬' in df_test.columns:                 # 海外馬は材料（近走・時計など）が無いので判定しない
+                    _uo = _uo.where(df_test['海外馬'] == '')
+                df_test['売れすぎ'] = pd.to_numeric(_uo, errors='coerce')
         except Exception as _uu:
             logger.warning(f'売れすぎの判定をスキップ: {_uu}')
         ana_horse_nums = []; topics_list = []

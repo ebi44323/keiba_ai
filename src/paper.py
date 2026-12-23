@@ -206,7 +206,7 @@ def _pace_word(pace: str) -> str:
 
 
 # 記者が見る材料（src/jra_ai.py の計算の内訳 AI根拠 の束の名前）
-ABILITY = ('力の比較', '相手のその後', '時計', '上がりの質', '近走の内容', '相手のクラス', '力')
+ABILITY = ('力の比較', '相手のその後', '時計', '上がりの質', '近走の内容', '相手のクラス', '力', '国際レーティング')
 FLOW = ('展開', 'コース・枠', '馬場の偏り', '前走の流れ')
 
 
@@ -263,7 +263,7 @@ def _honme(df, pick) -> dict:
     nos = [int(float(df.iloc[int(i)]['馬番'])) for i in o]
     t = K.build(q[o], nos)
     P = K.order_probs(q[o])
-    if t and t['go']:
+    if t and t['go'] and t['shape'] not in ('横並び', '低い本命'):
         kind, pts, hit = t['kind'], t['pts'], t['hit']
     else:                                                  # 見送りはしない。力の上位3頭で組む
         cs = [(0, 1), (0, 2), (1, 2)]

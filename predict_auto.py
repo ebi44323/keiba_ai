@@ -114,7 +114,7 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
         "",
     ]
     if up:
-        lines.append(f"**{up['head']}**　{up['why']}")
+        lines.append(f"**{'🎯◎の単勝は狙い目' if up['go'] else '⏸️◎の単勝は見送り'}**　{up['why']}")
         for a, b in _KATASA.items():
             conf_text = (conf_text or '').replace(a, b)
     if conf_text:
@@ -153,7 +153,7 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
         lines.append("")
 
     if reco:
-        lines.append(f"**🎫 {'当てにいくなら' if up else '馬券'}** {reco[:300]}{'…' if len(reco)>300 else ''}")
+        lines.append(f"**🎫 買うなら**\n{reco[:420]}{'…' if len(reco)>420 else ''}")
 
     lines.append("")
     lines.append("-# keiba-ebye AI予想 / 馬券は自己責任でお願いします")
