@@ -532,7 +532,7 @@ def _facts(h, r, now, mates) -> list:
         q, f = g.iloc[0], int(g['f'].iloc[0])
         k = next((i for i, v in enumerate(fin['f'].tolist()) if v == 1), None)
         if f >= 6:
-            add('past', 4.4 + .1 * f, f'デビュー戦は{f}着', f"{rname(q, now).replace('・新馬', 'の新馬戦')}は{f}着。" + (f'JRA初勝利は{k + 1}戦目。' if k else ''))
+            add('past', 4.4 + .1 * f, f'デビュー戦は{f}着', f"{rname(q, now).replace('・新馬', 'の新馬戦')}は{f}着。" + (f'JRA初勝利は{k + 1}戦目。' if k else ''), rid(q))
         else:
             add('past', 3.0, 'デビュー戦を勝った馬' if f == 1 else f'{k + 1}戦目で初勝利' if k else f'新馬戦は{f}着', f"{ym(q['D'], now)}の{course(q)}でデビューして{f}着。" + (f'JRA初勝利は{k + 1}戦目。' if k else ''), rid(q))
     w1 = h.streak(lambda v: v == 1)
