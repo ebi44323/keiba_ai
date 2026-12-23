@@ -264,13 +264,14 @@ __SPORTS_CSS__
   <section id="sports" class="spo"></section>
   <section id="ev-std" class="ev std" data-pg="front"></section>
   <section id="summary" class="summary std" data-pg="front"></section>
+  <section id="st-std" class="std" data-pg="front"></section>
   <section id="memo" data-pg="front" hidden></section>
   <main id="main" class="std" data-pg="race"></main>
   <div class="empty std" id="empty" data-pg="race" style="display:none">該当するレースがありません</div>
   <div data-pg="bets"><section id="bets"></section>
   __WIN5__
   </div>
-  <div data-pg="read"><div id="rtab" role="group" aria-label="読み物"></div><section id="special"></section><section id="r-baba" class="ev"></section><section id="r-ppl"></section></div>
+  <div data-pg="read"><div id="rtab" role="group" aria-label="読み物"></div><section id="special"></section><section id="r-story"></section><section id="r-baba" class="ev"></section><section id="r-ppl"></section></div>
 </div>
 <nav id="tabs" aria-label="ページ"><button type="button" data-p="front">一面</button><button type="button" data-p="race">レース</button><button type="button" data-p="bets">買い目</button><button type="button" data-p="read">読み物</button></nav>
 __TAGS__
@@ -289,6 +290,7 @@ __TAGS__
 const R = __DATA__;
 const FRONT = __FRONT__;
 const SPECIAL = __SPECIAL__;
+const STORY = __STORY__;
 const EVE = __EVE__, EDITION = "__EDITION__", DATE_S = "__DATE__";
 const CONF_ORDER={"勝負":0,"通常":1,"回避":2};
 const fmtPct=x=>(x||0).toFixed(1)+"%";
@@ -361,6 +363,7 @@ function buildSpecial(){
     const lo=Math.max(60,Math.min.apply(null,all)-2), hi=Math.max.apply(null,all)+2, X=v=>(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*100;
     const tk=[70,80,90,100].filter(v=>v>lo&&v<hi);
     return '<article class="sp"><div class="sp-h"><small>特別号 '+s.rc+(s.t?(' '+s.t):'')+'</small><h2>'+s.title+'</h2></div>'
+      +((s.st&&s.st.length)?('<h3>全頭ひとこと物語</h3><div class="hs">'+s.st.map(x=>'<div class="hs-r"><span class="wq kw'+x.wk+'">'+x.no+'</span><div><small>'+(x.mk?'<em>'+x.mk+'</em> ':'')+'<b>'+x.nm+'</b> '+x.a+(x.j?'・'+x.j:'')+'</small><strong>'+x.h+'</strong><p>'+x.s+'</p></div></div>').join('')+'</div><p class="fp-n">JRAの2022年以降の全レースと、各馬の近5走から拾った事実だけで組み立てています。</p>'):'')
       +'<h3>全頭の力くらべ</h3><p class="fp-n">薄い点が近6走のうち今日と同じ馬場での走り、濃い点が今の力の見積もり。90が古馬2勝クラスの勝ち馬、100がG1の勝ち馬の目安（2歳はまだ低めに出ます）。点を押すとどのレースか出ます。</p>'
       +'<div class="sp-t"><div class="sp-ax"><span></span><div>'+tk.map(v=>'<i class="num" style="left:'+X(v)+'%">'+v+'</i>').join('')+'</div><span class="num">勝率</span></div>'
       +s.rows.map(r=>'<div class="sp-r"><span><em>'+(r.mk||'')+'</em>'+r.no+' '+r.nm+'</span><div class="sp-p">'+tk.map(v=>'<u style="left:'+X(v)+'%"></u>').join('')
@@ -779,6 +782,12 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             front = _esc_tree(front_page(results_list))
         except Exception as _fe:
             logger.warning(f'一面の生成をスキップ: {_fe}')
+        story = {}
+        try:
+            from src.story import day_stories
+            story = _esc_tree(day_stories(results_list, date_str, edition))
+        except Exception as _se:
+            logger.warning(f'きょうの物語をスキップ: {type(_se).__name__}: {_se}')
         from src.sports_view import PAGES_CSS, SPORTS_CSS, SPORTS_JS
         from src.memo_ui import MEMO_CSS, MEMO_HTML, MEMO_JS
         eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves')}
@@ -787,7 +796,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
                 .replace('__EVE__', json.dumps(_esc_tree(eve), ensure_ascii=False))
                 .replace('__EDITION_JA__', '夕刊' if edition == 'evening' else '朝刊').replace('__EDITION__', edition)
                 .replace('__FRONT__', json.dumps(front, ensure_ascii=False))
-                .replace('__SPECIAL__', json.dumps(special, ensure_ascii=False))
+                .replace('__SPECIAL__', json.dumps(special, ensure_ascii=False)).replace('__STORY__', json.dumps(story, ensure_ascii=False))
                 .replace('__FORMATION_ASSETS__', _FM_ASSETS)
                 .replace('__WIN5__', _win5_section(win5)).replace('__TAGS__', _tag_guide())
                 .replace('__DATA__', json.dumps(races_data, ensure_ascii=False))

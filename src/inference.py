@@ -1079,6 +1079,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
             topics_list.append(shap_reason.strip())
 
         df_test.attrs['馬券'] = _ticket
+        df_test.attrs['外の走'] = {k: v.get('外の走') or [] for k, v in _past.items()} if not skip_live_scrape else {}   # きょうの物語（src/story.py）
         df_test.attrs['対戦'] = _rivals   # 途中の結合で消えるので最後に付ける
         return df_test, topics_list, reco, pace_text, confidence_text, track_type, place, distance, error_log
 

@@ -58,6 +58,15 @@ body[data-view="sports"] .sp{border-radius:0;border:2px solid var(--ink)}
 .it .fire{background:var(--accent-soft)}.it .nk{display:flex;justify-content:center;gap:2px}.it small{font-size:11px;color:var(--muted);display:block;margin-top:2px}.it .off{color:var(--muted)}
 .wq{display:inline-flex;width:23px;height:21px;align-items:center;justify-content:center;font-weight:900;font-size:13.5px;border:1px solid #777;font-variant-numeric:tabular-nums}
 .kw1{background:#fff;color:#111}.kw2{background:#111;color:#fff}.kw3{background:#e0001b;color:#fff}.kw4{background:#1457c8;color:#fff}.kw5{background:#ffe100;color:#111}.kw6{background:#118442;color:#fff}.kw7{background:#f08300;color:#111}.kw8{background:#f59ab8;color:#111}
+.st-w{margin-top:4px}.st-w>h3{font-size:14px;font-weight:900;margin:26px 0 0;padding-bottom:4px;border-bottom:2px solid var(--ink);color:var(--ink)}
+.st{padding:14px 0 12px;border-bottom:1px solid var(--line2)}.st h4,.st-t h4{margin:0;font-size:19px;font-weight:900;line-height:1.4;text-wrap:pretty}.st p,.st-t p{margin:5px 0 0;font-size:15px;line-height:1.75;text-wrap:pretty}
+.st-l h4{font-size:26px;line-height:1.3}
+.st-rc{display:inline-flex;align-items:center;min-height:36px;margin-top:2px;padding:0;border:0;background:none;color:var(--accent);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.st-t{margin-top:18px;border:2px solid var(--ink);padding:0 12px 10px}.st-t>h3{margin:0 -12px 9px;background:var(--ink);color:var(--card);font-size:18px;font-weight:900;padding:5px 11px}.st-t h4{font-size:21px;line-height:1.35}
+.st-t ul{margin:4px 0 0;padding:9px 0 0;border-top:1px solid var(--line2);list-style:none}.st-t li{font-size:14.5px;font-weight:700;line-height:1.5;padding:3px 0}
+.st-m{display:block;width:100%;min-height:44px;margin-top:8px;border:1.5px solid var(--ink);background:none;color:var(--ink);font:inherit;font-size:14.5px;font-weight:800;cursor:pointer}
+.hs-r{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:11px 0;border-top:1px solid var(--line2)}.hs-r small{display:block;font-size:12.5px;color:var(--muted)}.hs-r small b{color:var(--ink);font-size:14.5px}.hs-r em{font-style:normal;font-weight:900;color:var(--accent)}
+.hs-r strong{display:block;font-size:17.5px;font-weight:900;line-height:1.4;margin-top:1px}.hs-r p{margin:2px 0 0;font-size:14px;line-height:1.7;text-wrap:pretty}
 .rc{margin:20px 0 34px;scroll-margin-top:118px}
 .rch{display:flex;align-items:stretch;background:var(--ink);color:var(--card)}
 .rch .rn{background:var(--red);color:#fff;font-size:27px;font-weight:900;padding:6px 11px;display:flex;align-items:center;letter-spacing:-.04em}
@@ -119,7 +128,7 @@ body[data-page="bets"] [data-pg]:not([data-pg="bets"]),body[data-page="read"] [d
 #sp-races .rc{margin:12px 0 18px}
 .rnav{display:flex;gap:8px;margin:0 0 14px}.rnav button{flex:1 1 0;min-height:54px;border:2px solid var(--ink);background:none;color:var(--ink);font:inherit;font-size:16px;font-weight:900;cursor:pointer;line-height:1.25;padding:4px}
 .rnav button:disabled{opacity:.25;cursor:default}.rnav .nx{flex-grow:1.5;background:var(--ink);color:var(--bg);font-size:12.5px}.rnav .nx b{display:block;font-size:16px}
-#rtab{display:flex;gap:8px;margin:12px 0 4px}#rtab button{flex:1 1 0;min-height:46px;border:2px solid var(--ink);background:none;color:var(--ink);font:inherit;font-weight:900;font-size:16px;cursor:pointer;padding:0 4px}
+#rtab{display:flex;gap:8px;margin:12px 0 4px}#rtab button{flex:1 1 0;min-height:46px;border:2px solid var(--ink);background:none;color:var(--ink);font:inherit;font-weight:900;font-size:clamp(13px,3.9vw,16px);white-space:nowrap;cursor:pointer;padding:0 2px}
 #rtab button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 body:not([data-view="sports"]) .bx{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}body:not([data-view="sports"]) .bx.y{background:var(--yel)}
 body .card{scroll-margin-top:8px}
@@ -206,6 +215,19 @@ window.addEventListener('resize',fitName);
 """
 
 SPORTS_JS = SPORTS_BASE + r"""
+// きょうの物語（src/story.py）。押すとそのレースへ
+const RK=rc=>{const r=R.find(q=>q.v+q.r+'R'===rc); return r?r.k:'';};
+function stRc(x){ const k=RK(x.rc); return k===''?'<span class="st-rc num">'+x.rc+'</span>':'<button type="button" class="st-rc num" data-go="'+k+'">'+x.rc+' ›</button>'; }
+function storyHtml(){
+  const s=STORY; if(!s||!s.lead) return ''; const one=(x,c)=>'<article class="st'+c+'"><h4>'+x.h+'</h4><p>'+x.s+'</p>'+stRc(x)+'</article>';
+  return '<div class="st-w">'+one(s.lead,' st-l')+s.sec.map(g=>'<h3>'+g.t+'</h3>'+g.i.map(x=>one(x,'')).join('')).join('')+'<p class="fp-n">JRAの2022年以降の全レースから、事実だけを拾って自動で書いています。地方・海外での成績は含みません。印と勝率には使っていません。</p></div>';
+}
+function storyTeaser(){
+  const s=STORY; if(!s||!s.lead) return ''; const o=[]; s.sec.forEach(g=>{if(g.i.length)o.push(g.i[0]);});
+  return '<section class="st-t"><h3>きょうの物語</h3><h4>'+s.lead.h+'</h4><p>'+s.lead.s+'</p>'+stRc(s.lead)+(o.length?'<ul>'+o.slice(0,3).map(x=>'<li>'+x.h+'</li>').join('')+'</ul>':'')+'<button type="button" class="st-m" data-story="1">物語をぜんぶ読む ›</button></section>';
+}
+document.addEventListener('click',e=>{ const g=e.target.closest('.st-rc[data-go]'); if(g) return goAny(g.dataset.go);
+  if(e.target.closest('[data-story]')){ setPage('read',true); const b=Array.from(document.querySelectorAll('#rtab button')).find(x=>x.textContent==='物語'); if(b) b.click(); } });
 function evTracks(){
   const e=EVE||{}; let h='';
   if(e.tracks&&e.tracks.length){
@@ -298,14 +320,15 @@ function buildSports(){
   if(tks.length) B+='<section class="bx r"><h3>きょうの本線</h3>'+tks.slice(0,6).map(r=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>'+r.tk.n+'</em><span><b class="num">'+r.tk.p+'</b><small>'+r.v+r.r+'R '+(r.title||'')+'（'+r.tk.s+'）</small></span><i class="num">'+r.tk.h+'%</i></button>').join('')+'<p>数字は当たる見込み。'+(skip?'初出走の馬がいる'+skip+'Rは本線を見送り。':'')+'</p></section>';
   h+='<div class="sh">全レースの印<small>押すとそのレースへ。左から◎〇▲（色は枠）、数字は◎の勝率</small></div><table class="it"><thead><tr><th></th>'+vs.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'
     +Array.from(new Set(R.map(r=>+r.r))).sort((p,q)=>p-q).map(n=>'<tr><td class="num">'+n+'</td>'+vs.map(v=>{const r=R.find(x=>x.v===v&&+x.r===n); return r?'<td class="'+(r.conf==='勝負'?'fire':'')+'"><button type="button" data-k="'+r.k+'"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span><small class="num">'+Math.round(r.horses[0].w)+'%'+(r.conf==='回避'?' 回避':r.conf==='勝負'?' 勝負':'')+'</small></button></td>':'<td class="off">—</td>';}).join('')+'</tr>').join('')+'</tbody></table>';
-  h+=FT;
+  h+=storyTeaser()+FT;
   el.innerHTML='<div data-pg="front">'+h+'</div><div data-pg="race"><div class="rbar" id="rbar"></div><div id="sp-races"></div></div>';
   document.getElementById('bets').innerHTML='<div class="s2">'+B+Y+'</div>';
   const sp=document.getElementById('special');
-  rtabs([[sp&&sp.innerHTML?sp:null,'特別号'],['r-baba','馬場',evTracks()],['r-ppl','騎手・厩舎',P?'<div class="s2">'+P+'</div>':'']]);
+  rtabs([[sp&&sp.innerHTML?sp:null,'特別号'],['r-story','物語',storyHtml()],['r-baba','馬場',evTracks()],['r-ppl','騎手・厩舎',P?'<div class="s2">'+P+'</div>':'']]);
   showRace(firstRace().k);
 }
 function onView(v){
+  const st=document.getElementById('st-std'); if(st&&!st.innerHTML) st.innerHTML=storyTeaser();
   const h=evNews(), p=document.getElementById(v==='sports'?'ev-sp':'ev-std'), q=document.getElementById(v==='sports'?'ev-std':'ev-sp'); if(q) q.innerHTML=''; if(p) p.innerHTML=h;
 }
 """ + SPORTS_PAGES

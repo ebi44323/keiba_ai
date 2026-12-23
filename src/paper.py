@@ -7,11 +7,14 @@
 
 「力の数字」は src/jra_ai.py のレーティング（古馬2勝クラスの勝ち馬 = 90・G1の勝ち馬 ≈ 100・未勝利の勝ち馬 ≈ 80）。
 """
+import logging
 import re
 
 import pandas as pd
 
 from src.names import full
+
+logger = logging.getLogger('keiba_ebye')
 
 GRADES = ('G1', 'G2', 'G3', 'JG1', 'JG2', 'JG3')
 
@@ -377,7 +380,16 @@ def special_issue(df, r) -> dict:
             sc.append({'t': '前が競り合った場合', 's': f"直線で差しが届く形。{'・'.join(back)} の出番"})
         a = df.iloc[0]
         sc.append({'t': '力どおりに決まった場合', 's': f"{_name(a)}（勝率{(_f(a.get('勝率(AI予測)')) or 0) * 100:.0f}%）。それでも{100 - (_f(a.get('勝率(AI予測)')) or 0) * 100:.0f}%は別の馬が勝つ"})
-    return {'title': r.get('title', ''), 'rc': f"{r.get('place', '')}{r.get('num', '')}R", 't': r.get('time', ''),
+    st = []
+    try:                                                    # 全頭ひとこと物語（src/story.py・馬番順）
+        from src.story import field_lines
+        fl = field_lines(df, r, r.get('date', ''))
+        wk = df['枠番'].tolist() if '枠番' in df.columns else [None] * len(df)
+        st = sorted(({'no': int(float(x['馬番'])), 'wk': int(_f(w) or 0), 'nm': str(x['馬名']), 'mk': _s(x.get('印')), 'j': full(_s(x.get('騎手'))), 'a': _s(x.get('性齢')),
+                      **fl[int(float(x['馬番']))]} for w, (_, x) in zip(wk, df.iterrows()) if int(float(x['馬番'])) in fl), key=lambda q: q['no'])
+    except Exception as e:
+        logger.warning(f'全頭ひとこと物語をスキップ: {type(e).__name__}: {e}')
+    return {'title': r.get('title', ''), 'rc': f"{r.get('place', '')}{r.get('num', '')}R", 't': r.get('time', ''), 'st': st,
             'rows': rows, 'riv': rivals_lines(df, 6), 'sc': sc, 'wr': two_writers(df, r)}
 
 

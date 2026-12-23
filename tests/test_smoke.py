@@ -609,7 +609,7 @@ def test_sports_view():
         # ページは4つに分かれ、下のタブで替える（v2026-12-23g）
         for pg in ('front', 'race', 'bets', 'read'):
             assert f'data-p="{pg}"' in h and f'data-pg="{pg}"' in h, pg
-        for i in ('sports', 'summary', 'memo', 'main', 'bets', 'rtab', 'special', 'r-baba', 'r-ppl', 'tabs'):
+        for i in ('sports', 'summary', 'memo', 'main', 'bets', 'rtab', 'special', 'r-story', 'r-baba', 'r-ppl', 'st-std', 'tabs'):
             assert h.count(f' id="{i}"') == 1, i
 
 
@@ -1885,6 +1885,50 @@ def test_name_by_id():
     assert names.full('石川裕紀') == '石川裕紀人' and names.full('石川倭') == '石川倭' and names.full(None) == ''
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     assert 'name_ids.csv' in open(os.path.join(root, '.github/workflows/weekly_update.yml'), encoding='utf-8').read()
+
+
+def test_story():
+    """きょうの物語・全頭ひとこと物語（表示専用）: 事実の数え方・JRA と断る・土曜の勝ち分がそろわない日曜は節目を書かない。"""
+    import pandas as pd
+    from src import story as S, track_bias
+    rows = []
+
+    def race(rid, day, name, res, place='中山'):
+        for f, (i, nm, jk) in enumerate(res, 1):
+            rows.append({'着順': f, '馬番': f, '馬名': nm, '性齢': '牡3', '騎手': jk, '人気': f, '馬ID': i, 'レースID': rid, '日付': day, '競馬場': place, '距離': 1600,
+                         '芝/ダート': '芝', 'レース名': name, '母': 'ハハ' + nm, '調教師': '[東] 国枝栄', '馬体重': '480(0)', '出走頭数': len(res)})
+    A, B = ('2023100001', 'エーホース', '武豊'), ('2023100002', 'ビーホース', '横山典弘')
+    race('1', '2025/06/01', '2歳新馬', [A, B])
+    race('2', '2025/12/28', '第42回ホープフルS(G1)', [A, B])
+    race('3', '2026/12/20', '有馬(仮)特別(3勝クラス)', [B, A])
+    d = S.prep(pd.DataFrame(rows))
+    df = pd.DataFrame([{'馬番': 1, '馬名': A[1], '馬ID': A[0], '性齢': '牡3', '騎手': '武豊', '調教師': '[東] 国枝栄', '印': '◎', '勝率(AI予測)': .6},
+                       {'馬番': 2, '馬名': B[1], '馬ID': B[0], '性齢': '牡3', '騎手': '武豊', '調教師': '[東] 国枝栄', '印': '〇', '勝率(AI予測)': .4}])
+    r = {'df': df, 'place': '中山', 'num': 11, 'title': '有馬記念(G1)'}
+    f = S.field_lines(df, r, '2026-12-27', d=d)
+    assert f[1]['h'] == 'ホープフルSの勝ち馬' and '去年12月のホープフルSを制したG1馬。' in f[1]['s'], f
+    assert set(f) == {1, 2} and all(v['h'] and v['s'] for v in f.values())
+    x = S.day_stories([r], '2026-12-27', d=d)
+    hs = [x['lead']['h']] + [i['h'] for g in x['sec'] for i in g['i']]
+    assert any('エーホースとビーホース' in h for h in hs), hs
+    assert S.day_stories([r], '2027-02-27', d=d) == {} and S.field_lines(df, r, '2027-02-27', d=d) == {}      # データが古い
+    assert S.ago(1200) == '3年ぶり' and S.ago(500) == '500日ぶり' and S.short('第67回宝塚記念(G1)') == '宝塚記念' and S.short('天皇賞(春)(G1)') == '天皇賞(春)'
+    # 通算の土台: 公式の通算と合わせた数がそろっている
+    b = S._base()
+    assert b[('騎手', '武豊')] > 4000 and all(v >= 0 for v in b.values()) and len(b) > 350
+    old = track_bias.load_cache
+    try:
+        w = {'no': 1, 'f': 1, 'j': '武豊', 'tr': '[東] 国枝栄'}
+        R = {str(i): {'d': '2026-12-26', 'v': '中山', 'top': [w]} for i in range(12)}
+        track_bias.load_cache = lambda *a: {'races': R}
+        add, late = S._extra_wins(d, pd.Timestamp('2026-12-27'), {'中山'})
+        assert add[('騎手', '武豊')] == 12 and late == 1
+        assert S._extra_wins(d, pd.Timestamp('2026-12-27'), {'中山', '阪神'})[0] is None        # 阪神の土曜が無い
+        R.pop('0')
+        assert S._extra_wins(d, pd.Timestamp('2026-12-27'), {'中山'})[0] is None
+        assert S._extra_wins(d, pd.Timestamp('2026-12-26'), {'中山', '阪神'}) == ({}, 0)          # 土曜はそのまま
+    finally:
+        track_bias.load_cache = old
 
 
 if __name__ == '__main__':

@@ -548,6 +548,8 @@ def fetch_past_races(race_id: str) -> dict:
             res = {k: v for k, v in races[0].items() if not k.startswith('_')}
             overseas = races[0]['_venue'] not in _JAPAN_VENUES
             res['海外帰りフラグ'] = overseas
+            # 表示専用（きょうの物語・src/story.py）: 馬柱の近5走のうち JRA 以外（地方・海外）の走。学習データには無い
+            res['外の走'] = [[x['前走日付'], x['_venue'], x.get('前走クラス名', ''), x.get('前走着順')] for x in races if x['_venue'] not in _JAPAN_VENUES]
             res['前走場'] = races[0]['_venue']   # 表示専用（🏨滞在の人気馬・src/race_flags.py）
             if overseas:
                 # 従来の fetch_horse_last_race と同じ扱い: 日付は最終走のまま、

@@ -122,6 +122,7 @@ def fetch_race(rid: str, date8: str, state: dict):
     nm = dict(zip(d['馬ID'], d['馬名']))
     od = dict(zip(d['馬ID'], pd.to_numeric(d['単勝'], errors='coerce')))
     nk = dict(zip(d['馬ID'], pd.to_numeric(d['人気'], errors='coerce')))
+    jk, tr = dict(zip(d['馬ID'], d['騎手'])), dict(zip(d['馬ID'], d['調教師']))      # 前日の勝ち星（src/story.py の節目）
     n = int(x['頭数'].iloc[0])
     s = race_sums(h)
     top5 = x[x['着順'] <= 5]
@@ -134,7 +135,7 @@ def fetch_race(rid: str, date8: str, state: dict):
     return {'d': f'{date8[:4]}-{date8[4:6]}-{date8[6:8]}', 'v': str(x['場'].iloc[0]), 's': int(x['sf'].iloc[0]), 'R': int(str(rid)[-2:]),
             'k': int(k), 'b': str(d['馬場'].iloc[0]), 'nm': str(d['レース名'].iloc[0]), 'n': n, 'dt': dt,
             'sum': [round(float(v), 5) for v in s[['a', 'b', 'c', 'e']].iloc[0]] if len(s) else None,
-            'top': [{'no': int(r['馬番']), 'w': int(r['枠番']) if r['枠番'] == r['枠番'] else 0, 'nm': str(nm.get(r['馬ID'], '')), 'f': int(r['着順']),
+            'top': [{'no': int(r['馬番']), 'w': int(r['枠番']) if r['枠番'] == r['枠番'] else 0, 'nm': str(nm.get(r['馬ID'], '')), 'f': int(r['着順']), 'j': str(jk.get(r['馬ID'], '')), 'tr': str(tr.get(r['馬ID'], '')),
                      'c1': pos(r['c1']), 'c4': pos(r['c4']), 'o': od.get(r['馬ID']), 'nk': int(nk[r['馬ID']]) if nk.get(r['馬ID']) == nk.get(r['馬ID']) else None}
                     for _, r in x.head(3).iterrows()],
             'tan': _payout(page[0], 'Tansho'), 'fuk': _payout(page[0], 'Fukusho')}
