@@ -912,6 +912,8 @@ def test_paper_sections():
     # 伊藤ホンメは能力の束だけを見る。展開・騎手の点は順番に影響しない
     d3 = df.assign(**{'AI根拠': [[('力の比較', .1 * i), ('騎手', -9. * i), ('展開', -9. * i)] for i in range(n)]})
     assert paper.two_writers(d3, r)['h']['k'] == '8番ウマ7'
+    d6 = df.assign(**{'AI根拠': [[('力の比較', 2. if i == 0 else -.1 * i)] for i in range(n)]})
+    assert paper.two_writers(d6, r)['h']['b'].startswith('単勝 1・当たる見込み'), paper.two_writers(d6, r)['h']['b']
     # 単穴あけるズは展開の束で選ぶ（AI 2〜8番手・4番人気以下）
     d4 = df.assign(**{'AI根拠': [[('力の比較', 1.), ('展開', 1. if i == 4 else 0.)] for i in range(n)]})
     assert paper.two_writers(d4, r)['a']['k'] == '5番ウマ4'

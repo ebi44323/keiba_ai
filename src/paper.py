@@ -274,7 +274,7 @@ def _honme(df, pick) -> dict:
         cs = [(0, 1), (0, 2), (1, 2)]
         kind, pts, hit = '馬連', [sorted((nos[x], nos[y])) for x, y in cs], K.any_prob(P, '馬連', cs)
     if gap >= .5:                       # 能力が抜けているなら単勝で勝負する
-        kind, hit = '単勝', float(q[o[0]])
+        kind, pts, hit = '単勝', [[nos[0]]], float(q[o[0]])
     say = {'単勝': '複勝でお茶は濁さない。頭で買う。', '複勝': '相手は知らん。この馬だけ買う。', '馬連': '力の上から順に組む。ほかは要らない。',
            'ワイド': '力の1位と2位。並べて買えばいい。', '三連複': '力の上位で決まる。余計な穴は拾わない。'}[kind]
     return {'k': _name(a), 'c': ''.join(h) + f"相手は{b['馬名']}、{c['馬名']}の順。", 'b': _bet(kind, pts, hit), 's': say}
