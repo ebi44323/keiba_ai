@@ -588,7 +588,7 @@ def _facts(h, r, now, mates) -> list:
         if m is h or not len(m.g):
             continue
         if h.whole and int(g['c'].iloc[0]) == 0 and g['レースID'].iloc[0] == m.g['レースID'].iloc[0] and pd.notna(g['f'].iloc[0]) and pd.notna(m.g['f'].iloc[0]):
-            add('now', 8, f'{m.nm}と同じ新馬戦', f"{m.nm}とは{ym(g['D'].iloc[0], now)}の新馬戦（{course(g.iloc[0])}）が同じ。あの日は{int(g['f'].iloc[0])}着、相手は{int(m.g['f'].iloc[0])}着。")
+            add('now', 8, f'{m.nm}と同じ新馬戦', f"{m.nm}とは{ym(g['D'].iloc[0], now)}の新馬戦（{course(g.iloc[0])}）が同じ。あの日は{int(g['f'].iloc[0])}着、相手は{int(m.g['f'].iloc[0])}着。", rid(g.iloc[0]))
     # 何度も戦ってきた相手（3戦以上）
     riv = []
     for m in mates:
