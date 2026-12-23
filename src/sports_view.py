@@ -75,7 +75,7 @@ body .han{background:#fff;color:#d7000f;border-color:#d7000f}body .han.回避{co
 .hc>*,.hl>*{border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden}
 .hc.on{background:var(--accent-soft)}.hc .wn{font-size:16px;font-weight:900}.hc .m1{font-size:18px;font-weight:900;color:var(--accent)}.hc .m2{font-size:14px;font-weight:700}
 .hc .vn{flex-direction:column;font-size:17px;font-weight:900;justify-content:flex-start;padding-top:5px}.hc .vn.l{font-size:14.2px}
-.hc .vj{flex-direction:column;font-size:14px;font-weight:600;justify-content:flex-start;padding-top:4px}.hc .vj.l{font-size:11.5px}
+.hc .vj{flex-direction:column;font-size:14px;font-weight:600;justify-content:flex-start;padding-top:4px}.hc .vj.l{font-size:11.5px}.hc .vj.x{font-size:9px}
 .hc .od{flex-direction:column;line-height:1.15;font-weight:800;font-size:12.5px;font-variant-numeric:tabular-nums}.hc .od small{font-size:10.5px;font-weight:600;color:var(--muted)}
 .hc .pw{font-weight:900;font-size:13.5px;font-variant-numeric:tabular-nums}.hc .pw.t{color:#fff;background:var(--red)}
 .hc .rn3{flex-direction:column;line-height:1.1}.rn3 b{font-size:17px;font-weight:900}.rn3 b.g1{color:var(--accent)}.rn3 small{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -155,7 +155,7 @@ function bashira(rc){
   return '<div class="bk"><div class="bkr">'+lab+hs.map((h,i)=>{
     const L=(h.l3||[]).slice().reverse();
     return '<button type="button" class="hc'+(h.no===top?' on':'')+'" data-no="'+h.no+'" aria-label="'+h.no+'番 '+h.nm+'"><span class="wn '+WK(h.wk)+'">'+h.no+'</span><span class="m1">'+(h.mk||'')+'</span><span class="m2">'+m2[i]+'</span><span class="m2">'+m3[i]+'</span><span class="m2">'+m4[i]+'</span>'
-      +'<span class="vn vv'+(h.nm.length>7?' l':'')+'">'+VV(h.nm)+'</span><span>'+(h.sa||'')+'</span><span class="vj vv'+((h.j||'').length>4?' l':'')+'">'+VV(h.j)+'</span><span class="od">'+(h.nk?h.o.toFixed(1)+'<small>'+h.nk+'人気</small>':'—')+'</span><span class="pw'+(h.no===top?' t':'')+'">'+(h.w<9.95?h.w.toFixed(1):Math.round(h.w))+'%</span>'
+      +'<span class="vn vv'+(h.nm.length>7?' l':'')+'">'+VV(h.nm)+'</span><span>'+(h.sa||'')+'</span><span class="vj vv'+((h.j||'').length>5?' l x':(h.j||'').length>4?' l':'')+'">'+VV(h.j)+'</span><span class="od">'+(h.nk?h.o.toFixed(1)+'<small>'+h.nk+'人気</small>':'—')+'</span><span class="pw'+(h.no===top?' t':'')+'">'+(h.w<9.95?h.w.toFixed(1):Math.round(h.w))+'%</span>'
       +[0,1,2].map(k=>{const q=L[k]; return '<span class="rn3">'+(q?'<b class="'+(q[0]===1?'g1':'')+'">'+q[0]+'</b><small>'+q[2]+(q[3]!=null?q[3]:'')+'</small>':'')+'</span>';}).join('')+'</button>';}).join('')+'</div></div>';
 }
 function memoOf(rc,no){

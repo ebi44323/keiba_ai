@@ -223,6 +223,9 @@ def build_name_ids() -> None:
             f = ''
             if kind == '騎手' and len(n) == 4 and n not in seen:
                 f = next((s for s in seen if s.startswith(n)), '') or next((s for s in seen if n in s), '')
+            # 外国人は頭文字を外す（Ｔ．マーカンド → マーカンド）。2人いるデムーロだけ残す（Ｍデムーロ）
+            f = f.replace('．', '') if 'デムーロ' in f else re.sub(r'^[Ａ-ＺA-Z]．', '', f)
+            f = '' if f == n else f
             rows.append((kind, i, n, f or FULL_NAMES.get(n, '')))
     pd.DataFrame(rows, columns=['種別', 'ID', '名前', '表示']).to_csv(OUT_NAMES, index=False)
     print(f'name_ids.csv: {len(rows)}人（正式名が別にある {sum(bool(r[3]) for r in rows)}人）')
