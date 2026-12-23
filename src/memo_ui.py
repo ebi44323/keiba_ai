@@ -84,7 +84,7 @@ MEMO_JS = """
     document.querySelectorAll('#md [name=dir]').forEach(x=>x.checked=x.value===(v.dir||'様子見')); $('mdX').value=v.tx||'';
     $('mdE').textContent=''; $('mdD').hidden=!old; $('mdD').textContent='消す'; sure=false; lock(false); $('md').showModal(); }
   document.addEventListener('click',e=>{ const b=e.target.closest('[data-mb]'); if(b){ e.stopPropagation(); open(b.dataset.mb,b.dataset.rc); return; }
-    const g=e.target.closest('#memo [data-go]'); if(g){ if(document.body.dataset.view==='sports') goSports(g.dataset.go); else { const c=$('rc-'+g.dataset.go); if(c) c.scrollIntoView({block:'start'}); } } },true);
+    const g=e.target.closest('#memo [data-go]'); if(g) goAny(g.dataset.go); },true);
   $('md').addEventListener('input',()=>{ if(cur) LS.s('kb-m-'+cur.id,JSON.stringify(val())); });
   $('mdC').addEventListener('click',()=>{ if(!busy) $('md').close(); });
   $('mdD').addEventListener('click',async()=>{ if(busy) return; if(!sure){ sure=true; $('mdD').textContent='本当に消す'; return; }

@@ -1,8 +1,8 @@
 """朝刊・夕刊の「スポーツ紙」表示（v2026-12-22d〜・表示専用）。src/reports.py のページに差し込む CSS と JS。
 
 - 「いつもの」表示と切り替えられる（選んだ方をブラウザが覚える）。データは同じ races_data（JS の R）を使い、予想は作らない。
-- 中身: 一面の大見出し → 馬場診断（夕刊は答え合わせと朝からの変化も）→ 本日の番付・割れた馬・穴の一発・危険な人気馬
-  → 全レースの印 → 場ごとの馬柱（縦書き・右が1番。馬を押すとその馬の一口メモ）。
+- 下のタブで4ページ（v2026-12-23g・2つの見た目で共通。出す場所は data-pg で決まる）: 一面＝大見出し・（夕刊は答え合わせと朝からの変化）・全レースの印・番付・割れた馬 ／
+  レース＝1つずつの馬柱（縦書き・右が1番。馬を押すとその馬の一口メモ） ／ 買い目＝狙い撃ち・本線・穴・危険な人気馬・WIN5 ／ 読み物＝特別号・馬場・騎手と厩舎。
 - 馬柱の印は4段: AI（勝率の順）・力（レーティングの順）・近走（直近の走り）・最高（近6走でいちばんの走り）。すべて数字の順位。
 - 見出しは数字の条件で選ぶ。実在の新聞の題字や体裁は使わない。画像・外部通信なし。
 """
@@ -102,6 +102,38 @@ body[data-view="sports"] .tk{border:2px solid var(--ink);border-radius:0}
 </style>
 """
 
+# 朝刊・夕刊だけの部品（v2026-12-23g）: 下のタブ・レースの切り替え・読み物の見出し
+PAGES_CSS = """
+<style>
+body{--red:#7a1f3d;--blu:#2b4a7a;--yel:#ffe100;--fade:var(--line2);padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+header.top{position:static;box-shadow:none}
+body[data-page="front"] [data-pg]:not([data-pg="front"]),body[data-page="race"] [data-pg]:not([data-pg="race"]),
+body[data-page="bets"] [data-pg]:not([data-pg="bets"]),body[data-page="read"] [data-pg]:not([data-pg="read"]){display:none!important}
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:center;background:#111;padding-bottom:env(safe-area-inset-bottom,0px);border-top:1px solid #444}
+#tabs button{flex:1 1 0;max-width:170px;min-height:54px;border:0;border-top:4px solid transparent;background:none;color:#c9c9c9;font:inherit;font-size:16px;font-weight:900;cursor:pointer;padding:0 4px 3px}
+#tabs button[aria-current="page"]{color:#fff;background:#2a2a2a;border-top-color:#ff3b30}
+#tabs button:focus-visible,.rbar button:focus-visible,#rtab button:focus-visible{outline:3px solid #ffe100;outline-offset:-3px}
+.rbar{position:sticky;top:0;z-index:12;background:var(--bg);padding-top:8px;margin:0 -12px;padding-left:12px;padding-right:12px;box-shadow:0 8px 8px -8px rgba(0,0,0,.35)}
+.rbar>div{display:flex}.rbar button{flex:1 1 0;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:900;cursor:pointer;padding:0}
+.rb-v button{min-height:40px;font-size:17px;border:2px solid var(--ink)}.rb-v button+button{border-left:0}.rb-v button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.rb-r button{min-height:44px;font-size:17px;border-bottom:5px solid var(--line2)}.rb-r button.勝負{border-bottom-color:var(--red)}.rb-r button.回避{color:var(--muted);font-weight:600}
+.rb-r button[aria-pressed="true"]{background:var(--red);color:#fff;font-weight:900;border-bottom-color:var(--red)}
+#sp-races .rc{margin:12px 0 18px}
+.rnav{display:flex;gap:8px;margin:0 0 14px}.rnav button{flex:1 1 0;min-height:54px;border:2px solid var(--ink);background:none;color:var(--ink);font:inherit;font-size:16px;font-weight:900;cursor:pointer;line-height:1.25;padding:4px}
+.rnav button:disabled{opacity:.25;cursor:default}.rnav .nx{flex-grow:1.5;background:var(--ink);color:var(--bg);font-size:12.5px}.rnav .nx b{display:block;font-size:16px}
+#rtab{display:flex;gap:8px;margin:12px 0 4px}#rtab button{flex:1 1 0;min-height:46px;border:2px solid var(--ink);background:none;color:var(--ink);font:inherit;font-weight:900;font-size:16px;cursor:pointer;padding:0 4px}
+#rtab button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+body:not([data-view="sports"]) .bx{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}body:not([data-view="sports"]) .bx.y{background:var(--yel)}
+body .card{scroll-margin-top:8px}
+.card summary.cs{list-style:none;cursor:pointer;position:relative;padding-bottom:9px}.card summary.cs::-webkit-details-marker{display:none}
+.card summary.cs:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.c3{padding:2px 38px 0 13px;font-size:14px;font-weight:700;line-height:1.5}.c3 span{white-space:nowrap;margin-right:10px;display:inline-block}.c3 em{font-style:normal;color:var(--accent);margin-right:2px}
+.c3 small{font-size:13px;color:var(--muted);font-weight:600}
+.card summary.cs::after{content:"";position:absolute;right:17px;bottom:19px;width:9px;height:9px;border:solid var(--muted);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}.card details[open]>summary.cs::after{transform:rotate(-135deg);bottom:14px}
+footer details summary{cursor:pointer;padding:10px 0;font-weight:700}
+</style>
+"""
+
 # 地方のページ（src/nankan_sports.py）と共用する部品
 SPORTS_BASE = r"""
 const VV=s=>Array.from(s||'').map(c=>'<i class="'+(c==='ー'?'b':'ァィゥェォャュョッヮ'.indexOf(c)>=0?'k':'.．・'.indexOf(c)>=0?'d':'')+'">'+c+'</i>').join('');
@@ -122,7 +154,7 @@ function zekken(h,rc){
 """
 
 SPORTS_JS = SPORTS_BASE + r"""
-function evHtml(){
+function evTracks(){
   const e=EVE||{}; let h='';
   if(e.tracks&&e.tracks.length){
     const X=(v,m)=>50+Math.max(-1,Math.min(1,v/m))*46;
@@ -132,6 +164,10 @@ function evHtml(){
       +(t.w.length?'<details><summary>勝ち馬の位置</summary>'+t.w.map(w=>'<div>'+w.R+'R '+w.no+'番（'+w.n+'頭）'+(w.c?w.c+'番手':'')+'</div>').join('')+'</details>':'')+'</div>').join('')+'</div>'
       +'<p class="fp-n">印の位置は、力どおりなら真ん中。力の見込みより走れた馬が外（内）・後ろ（前）に多いほど寄ります。勝率にも反映しています。</p>';
   }
+  return h;
+}
+function evNews(){
+  const e=EVE||{}; let h='';
   const s=e.score||{};
   if(s.n) h+='<div class="evh">朝の◎ 答え合わせ</div><div class="evs num"><span><b>'+s.n+'</b>戦</span><span><b>'+s.win+'</b>勝</span><span><b>'+s.in3+'</b>回 3着以内</span><span>単勝回収 <b>'+s.tan+'</b>%</span><span>複勝回収 <b>'+s.fuk+'</b>%</span></div>'
     +'<details class="ed2"><summary>全'+s.n+'レースの内訳</summary><table class="et">'+s.rows.map(q=>'<tr><td>'+q.v+q.R+'R</td><td>◎'+q.no+' '+q.nm+(q.f===1?'':'<br><span style="color:var(--muted)">勝ったのは'+q.wn+' '+q.wm+(q.wk?'（'+q.wk+'番人気'+(q.rk?'・朝のAI '+q.rk+'番手':'')+'）':'')+'</span>')+'</td><td class="num '+(q.f?'h':'')+'">'+(q.f?q.f+'着':'着外')+(q.t?'<br>単'+q.t+'円':q.fk?'<br>複'+q.fk+'円':'')+'</td></tr>').join('')+'</table></details>';
@@ -177,19 +213,32 @@ function raceHead(rc){
   if(bm) return '本線は'+a.nm+'、穴は'+bm.nm;
   return '◎'+a.nm+'が中心';
 }
-function buildVenue(){
-  const el=document.getElementById('sp-races'); if(!el) return;
-  el.innerHTML=R.filter(r=>r.v===SV).sort((a,b)=>a.r-b.r).map(rc=>'<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.title||'')+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.track+rc.dist+'m',rc.baba,rc.horses.length+'頭'].filter(Boolean).join('　')+'</span></span>'
+const VS=[]; R.forEach(r=>{if(VS.indexOf(r.v)<0)VS.push(r.v);}); VS.sort((a,b)=>a.localeCompare(b,'ja'));
+const mins=r=>{ const m=/(\d+):(\d+)/.exec(r.t||''); return m?+m[1]*60+ +m[2]:9999; };
+const ofV=v=>R.filter(r=>r.v===v).sort((a,b)=>a.r-b.r), byT=R.slice().sort((a,b)=>mins(a)-mins(b)||VS.indexOf(a.v)-VS.indexOf(b.v));
+let CK=null;
+// 開催日に開いたら次に発走するレース、それ以外は最初のレース
+function firstRace(){ const n=new Date(Date.now()+324e5), d=n.toISOString().slice(0,10).replace(/-/g,''), m=n.getUTCHours()*60+n.getUTCMinutes();
+  const up=(DATE_S.match(/\d+/g)||[]).join('')===d&&byT.find(r=>mins(r)>=m&&mins(r)<9999); return up||ofV(VS[0])[0]; }
+function raceCard(rc){
+  return '<article class="rc" id="sr-'+rc.k+'" data-k="'+rc.k+'"><div class="rch"><span class="rn num">'+rc.r+'R</span><span class="ti"><b>'+(rc.title||'')+'</b><span class="num">'+[rc.t?rc.t+'発走':'',rc.track+rc.dist+'m',rc.baba,rc.horses.length+'頭'].filter(Boolean).join('　')+'</span></span>'
     +(rc.conf!=='通常'?'<span class="han '+rc.conf+'">'+rc.conf+'</span>':'')+'</div><div class="hd2">'+raceHead(rc)+'</div>'+bashira(rc)+'<div class="hk" aria-live="polite">'+memoOf(rc,rc.horses[0].no)+'</div>'
     +'<div class="rx">'+((rc.reason&&rc.reason!=='—')?'<div><b class="c">AIの見解</b> '+rc.reason+'</div>':'')+tkHtml(rc)+wrHtml(rc.wr)
-    +'<details><summary>展開予想図・因縁・くわしいデータ</summary>'+fmHtml(rc)+rsnHtml(rc)+rivHtml(rc.riv)+gxHtml(rc)+'</details></div></article>').join('');
-  document.querySelectorAll('.vt button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===SV?'true':'false'));
+    +'<details><summary>展開予想図・因縁・くわしいデータ</summary>'+fmHtml(rc)+rsnHtml(rc)+rivHtml(rc.riv)+gxHtml(rc)+'</details>'
+    +'<details><summary>馬柱の見方</summary><p class="fp-n">右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から AI＝勝率、力＝レーティング、近走＝直近の走り、最高＝近走でいちばんの走り、の順位。近走の欄は着順と、今日と同じ馬場なら力の数字。</p></details></div></article>';
 }
-function goSports(k){ const rc=R.find(r=>r.k===k); if(!rc) return; if(rc.v!==SV){SV=rc.v; buildVenue();} const e=document.getElementById('sr-'+k); if(e) e.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'}); }
+function showRace(k){
+  const rc=R.find(r=>r.k===k)||firstRace(), el=document.getElementById('sp-races'); if(!el||!rc) return; CK=rc.k; SV=rc.v;
+  const L=ofV(SV), i=L.indexOf(rc), nx=byT[byT.indexOf(rc)+1], go=(r,t,c)=>'<button type="button" class="'+(c||'')+'" data-go="'+(r?r.k:'')+'"'+(r?'':' disabled')+'>'+t+'</button>';
+  document.getElementById('rbar').innerHTML='<div class="rb-v" role="group" aria-label="競馬場">'+VS.map(v=>'<button type="button" data-v="'+v+'" aria-pressed="'+(v===SV)+'">'+v+'</button>').join('')+'</div>'
+    +'<div class="rb-r num" role="group" aria-label="レース">'+L.map(r=>'<button type="button" class="'+r.conf+'" data-go="'+r.k+'" aria-pressed="'+(r===rc)+'" aria-label="'+r.r+'R">'+r.r+'</button>').join('')+'</div>';
+  el.innerHTML=raceCard(rc)+'<div class="rnav num">'+go(L[i-1],L[i-1]?'‹ '+L[i-1].r+'R':'‹')+(nx&&nx!==L[i+1]?go(nx,'次の発走<b>'+nx.v+nx.r+'R '+(nx.t||'')+'</b>','nx'):'')+go(L[i+1],L[i+1]?SV+L[i+1].r+'R ›':'›')+'</div>';
+}
+function goSports(k){ showRace(k); setPage('race',true); }
 function buildSports(){
   const el=document.getElementById('sports'); if(!el||!R.length) return;
-  const f=FRONT||{}, vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);}); vs.sort((a,b)=>a.localeCompare(b,'ja')); SV=vs[0];
-  const hr=(f.hero&&R.find(r=>r.v+r.r+'R'===f.hero.rc))||R[0], a=hr.horses[0]; let h='';
+  const f=FRONT||{}, vs=VS;
+  const hr=(f.hero&&R.find(r=>r.v+r.r+'R'===f.hero.rc))||R[0], a=hr.horses[0]; let h='', B='', P='';
   h+='<div class="t1"><div class="t1-mast"><b>keiba-ebye</b><span>競馬AI新聞<br><span class="num">'+DATE_S+'</span></span><i>'+(EDITION==='evening'?'夕刊':'朝刊')+'</i></div>'
     +'<div class="t1-pic">'+rays()+zekken(a,hr)+'<div class="t1-k">'+kicker(hr)+'</div><div class="t1-v vv" id="t1v" role="img" aria-label="'+a.nm+'">'+VV(a.nm)+'</div><div class="t1-b">'+hr.v+hr.r+'R '+(hr.title||'')+(hr.t?' '+hr.t+'発走':'')+'</div></div>'
     +'<div class="t1-n num"><div>勝つ<br><b>'+Math.round(a.w)+'</b>%</div><div>3着以内<br><b>'+Math.round(a.p)+'</b>%</div></div>'
@@ -198,36 +247,55 @@ function buildSports(){
   const bz=(x,l,r,c)=>'<button type="button" class="bz '+(c||'')+'" data-k="'+x.k+'"><em>'+l+'</em><span><b>'+x.nm+'</b><small>'+x.rc+'</small></span><i class="num">'+r+'</i></button>';
   const all=[]; R.forEach(r=>r.horses.forEach((x,i)=>all.push({k:r.k,rc:r.v+r.r+'R '+(r.title||''),nm:(x.mk||'')+x.no+' '+x.nm,h:x,i:i})));
   const top=all.filter(x=>x.i===0).sort((p,q)=>q.h.w-p.h.w).slice(0,5), bm=all.filter(x=>x.h.bomb).sort((p,q)=>q.h.p-p.h.p).slice(0,5), dg=all.filter(x=>x.h.dg&&x.i>0).sort((p,q)=>p.h.nk-q.h.nk||p.h.w-q.h.w).slice(0,5);
-  h+='<div class="s2"><section class="bx r"><h3>本日の番付（◎の勝率）</h3>'+top.map((x,i)=>bz(x,['横綱','大関','関脇','小結','前頭'][i],Math.round(x.h.w)+'%')).join('')+'</section>';
-  if(f.split){const s=f.split; h+='<section class="bx y"><h3>AIと世間が真っ二つ</h3><p style="font-size:21px;font-weight:900;line-height:1.3">'+s.rc+' '+s.nm+'</p><div class="vs2 num" style="margin-top:9px"><div><span>AI</span><b>'+s.ai+'%</b></div><div><span>世間</span><b>'+s.mk+'%</b></div><div><span>単勝</span><b>'+s.o.toFixed(1)+'</b></div></div>'
-    +'<p>世間の1番人気は'+s.fv+'（'+s.fm+'%）、AIは'+s.fr+'番手・'+s.fa+'%。過去3年、割れたときに勝ったのは◎19%・1番人気28%で、当たるのは世間のほうが多い。</p></section>';}
-  if(bm.length) h+='<section class="bx b"><h3>穴の一発（6番人気以下）</h3>'+bm.map(x=>bz(x,'💣',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
-  if(dg.length) h+='<section class="bx"><h3>この人気馬、危険</h3>'+dg.map(x=>bz(Object.assign({},x,{rc:x.rc+'（'+x.h.dg+'）'}),x.h.nk+'人気',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>1〜3番人気のうち、AIが6位以下、関東馬の西遠征、売れすぎ（近走・厩舎・時計をまとめて見ると、オッズほどは勝っていない型）のどれか。</p></section>';
-  [[f.jk,'乗れてる騎手','その騎手の','騎乗馬'],[f.tk,'乗れてる厩舎','その厩舎の','管理馬']].forEach(q0=>{ if(q0[0]&&q0[0].length) h+='<section class="bx b"><h3>'+q0[1]+'</h3>'+q0[0].map(x=>{const r=R.find(q=>q.v+q.r+'R'===x.rc); return '<button type="button" class="bz s" data-k="'+(r?r.k:'')+'"><em style="font-size:12px;white-space:nowrap">'+x.j+'</em><span><b>'+x.rc+' '+x.m+'</b><small>3着以内 '+x.t+'回／'+x.n+(q0[3]==='騎乗馬'?'鞍':'頭')+'（いつもどおりなら'+Math.round(x.x)+'回）</small></span><i class="num">'+(x.t-x.x>=0?'+':'')+Math.round(x.t-x.x)+'</i></button>';}).join('')+'<p>直近60日。馬の力と'+q0[2]+'いつもの腕から見込まれる回数より、どれだけ多く3着以内に来たか。この近況はAIの勝率にも入っています。馬名は今日いちばん勝率の高い'+q0[3]+'。</p></section>'; });
+  const FT='<div class="s2"><section class="bx r"><h3>本日の番付（◎の勝率）</h3>'+top.map((x,i)=>bz(x,['横綱','大関','関脇','小結','前頭'][i],Math.round(x.h.w)+'%')).join('')+'</section>'+(f.split?(s=>'<section class="bx y"><h3>AIと世間が真っ二つ</h3><p style="font-size:21px;font-weight:900;line-height:1.3">'+s.rc+' '+s.nm+'</p><div class="vs2 num" style="margin-top:9px"><div><span>AI</span><b>'+s.ai+'%</b></div><div><span>世間</span><b>'+s.mk+'%</b></div><div><span>単勝</span><b>'+s.o.toFixed(1)+'</b></div></div>'
+    +'<p>世間の1番人気は'+s.fv+'（'+s.fm+'%）、AIは'+s.fr+'番手・'+s.fa+'%。過去3年、割れたときに勝ったのは◎19%・1番人気28%で、当たるのは世間のほうが多い。</p></section>')(f.split):'')+'</div>';
+  let Y='';
+  if(bm.length) Y+='<section class="bx b"><h3>穴の一発（6番人気以下）</h3>'+bm.map(x=>bz(x,'💣',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>AI上位5頭のうち人気のない馬。3着以内の見込みが高い順。</p></section>';
+  if(dg.length) Y+='<section class="bx"><h3>この人気馬、危険</h3>'+dg.map(x=>bz(Object.assign({},x,{rc:x.rc+'（'+x.h.dg+'）'}),x.h.nk+'人気',x.h.o.toFixed(1)+'倍','s')).join('')+'<p>1〜3番人気のうち、AIが6位以下、関東馬の西遠征、売れすぎ（近走・厩舎・時計をまとめて見ると、オッズほどは勝っていない型）のどれか。</p></section>';
+  [[f.jk,'乗れてる騎手','その騎手の','騎乗馬'],[f.tk,'乗れてる厩舎','その厩舎の','管理馬']].forEach(q0=>{ if(q0[0]&&q0[0].length) P+='<section class="bx b"><h3>'+q0[1]+'</h3>'+q0[0].map(x=>{const r=R.find(q=>q.v+q.r+'R'===x.rc); return '<button type="button" class="bz s" data-k="'+(r?r.k:'')+'"><em style="font-size:12px;white-space:nowrap">'+x.j+'</em><span><b>'+x.rc+' '+x.m+'</b><small>3着以内 '+x.t+'回／'+x.n+(q0[3]==='騎乗馬'?'鞍':'頭')+'（いつもどおりなら'+Math.round(x.x)+'回）</small></span><i class="num">'+(x.t-x.x>=0?'+':'')+Math.round(x.t-x.x)+'</i></button>';}).join('')+'<p>直近60日。馬の力と'+q0[2]+'いつもの腕から見込まれる回数より、どれだけ多く3着以内に来たか。この近況はAIの勝率にも入っています。馬名は今日いちばん勝率の高い'+q0[3]+'。</p></section>'; });
   const vb=R.filter(r=>r.tk&&r.tk.v).sort((p,q)=>q.tk.v.s-p.tk.v.s||q.tk.v.e-p.tk.v.e), vs1=vb.filter(r=>r.tk.v.s), vl=(vs1.length?vs1:vb).slice(0,6);
-  if(vl.length) h+='<section class="bx r"><h3>'+(vs1.length?'🎯きょうの狙い撃ち':'💥きょうの一発')+'</h3>'+vl.map(r=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>単勝</em><span><b class="num">'+r.tk.v.no+' '+r.tk.v.nm+'</b><small>'+r.v+r.r+'R '+(r.title||'')+'・'+r.tk.v.c+'回に1回</small></span><i class="num">'+r.tk.v.o.toFixed(1)+'倍</i></button>').join('')+'<p>◎にこだわらず、AIの勝率のわりにオッズが高い馬。'+(vs1.length?'きょうは'+vs1.length+'頭。':'')+'ほとんどは外れるので少額で。各レースの一発はカードに。</p></section>';
+  if(vl.length) B+='<section class="bx r"><h3>'+(vs1.length?'🎯きょうの狙い撃ち':'💥きょうの一発')+'</h3>'+vl.map(r=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>単勝</em><span><b class="num">'+r.tk.v.no+' '+r.tk.v.nm+'</b><small>'+r.v+r.r+'R '+(r.title||'')+'・'+r.tk.v.c+'回に1回</small></span><i class="num">'+r.tk.v.o.toFixed(1)+'倍</i></button>').join('')+'<p>◎にこだわらず、AIの勝率のわりにオッズが高い馬。'+(vs1.length?'きょうは'+vs1.length+'頭。':'')+'ほとんどは外れるので少額で。各レースの一発はカードに。</p></section>';
   const ORD=['断然','二強','優勢','一枚上','三強','頭ひとつ','横並び','低い本命'], tks=R.filter(r=>r.tk&&r.tk.go).sort((p,q)=>ORD.indexOf(p.tk.s)-ORD.indexOf(q.tk.s)||q.tk.h-p.tk.h), skip=R.filter(r=>r.tk&&r.tk.n&&!r.tk.go).length;
-  if(tks.length) h+='<section class="bx r"><h3>きょうの本線</h3>'+tks.slice(0,6).map(r=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>'+r.tk.n+'</em><span><b class="num">'+r.tk.p+'</b><small>'+r.v+r.r+'R '+(r.title||'')+'（'+r.tk.s+'）</small></span><i class="num">'+r.tk.h+'%</i></button>').join('')+'<p>数字は当たる見込み。'+(skip?'初出走の馬がいる'+skip+'Rは本線を見送り。':'')+'</p></section>';
-  h+='</div><div class="sh">全レースの印<small>左から◎〇▲（色は枠）。数字は◎の勝率</small></div><table class="it"><thead><tr><th></th>'+vs.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'
+  if(tks.length) B+='<section class="bx r"><h3>きょうの本線</h3>'+tks.slice(0,6).map(r=>'<button type="button" class="bz s" data-k="'+r.k+'"><em>'+r.tk.n+'</em><span><b class="num">'+r.tk.p+'</b><small>'+r.v+r.r+'R '+(r.title||'')+'（'+r.tk.s+'）</small></span><i class="num">'+r.tk.h+'%</i></button>').join('')+'<p>数字は当たる見込み。'+(skip?'初出走の馬がいる'+skip+'Rは本線を見送り。':'')+'</p></section>';
+  h+='<div class="sh">全レースの印<small>押すとそのレースへ。左から◎〇▲（色は枠）、数字は◎の勝率</small></div><table class="it"><thead><tr><th></th>'+vs.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'
     +Array.from(new Set(R.map(r=>+r.r))).sort((p,q)=>p-q).map(n=>'<tr><td class="num">'+n+'</td>'+vs.map(v=>{const r=R.find(x=>x.v===v&&+x.r===n); return r?'<td class="'+(r.conf==='勝負'?'fire':'')+'"><button type="button" data-k="'+r.k+'"><span class="nk">'+r.horses.slice(0,3).map(x=>WQ(x.no,x.wk)).join('')+'</span><small class="num">'+Math.round(r.horses[0].w)+'%'+(r.conf==='回避'?' 回避':r.conf==='勝負'?' 勝負':'')+'</small></button></td>':'<td class="off">—</td>';}).join('')+'</tr>').join('')+'</tbody></table>';
-  h+='<div class="vt" role="group" aria-label="競馬場">'+vs.map(v=>'<button type="button" data-v="'+v+'">'+v+'</button>').join('')+'</div>'
-    +'<p class="fp-n">馬柱は右が1番。横にすべらせると続きが出ます。馬を押すと下のメモが替わります。印は上から AI＝勝率、力＝レーティング、近走＝直近の走り、最高＝近走でいちばんの走り、の順位。近走の欄は着順と、今日と同じ馬場なら力の数字。</p><div id="sp-races"></div>';
-  el.innerHTML=h; buildVenue();
-  el.addEventListener('click',e=>{
-    const t=e.target.closest('.vt button'); if(t){SV=t.dataset.v; buildVenue(); return;}
+  h+=FT;
+  el.innerHTML='<div data-pg="front">'+h+'</div><div data-pg="race"><div class="rbar" id="rbar"></div><div id="sp-races"></div></div>';
+  document.getElementById('bets').innerHTML='<div class="s2">'+B+Y+'</div>';
+  // 読み物: あるものだけを見出しに並べ、1つずつ見せる
+  const sp=document.getElementById('special'), T=[[sp&&sp.innerHTML?sp:null,'特別号'],['r-baba','馬場',evTracks()],['r-ppl','騎手・厩舎',P?'<div class="s2">'+P+'</div>':'']]
+    .map(x=>{ let n=x[0]; if(typeof n==='string'){ n=document.getElementById(n); n.innerHTML=x[2]; if(!x[2]) n=null; } return [n,x[1]]; }).filter(x=>x[0]);
+  const rt=document.getElementById('rtab'), sel=i=>{ T.forEach((x,j)=>{x[0].hidden=j!==i;}); rt.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i)); };
+  rt.innerHTML=T.length?T.map((x,i)=>'<button type="button" data-i="'+i+'">'+x[1]+'</button>').join(''):'<p>きょうの読み物はありません。</p>'; if(T.length) sel(0);
+  rt.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) sel(+b.dataset.i); });
+  showRace(firstRace().k);
+  document.addEventListener('click',e=>{
+    const v=e.target.closest('.rb-v button'); if(v){ const n=R.find(r=>r.k===CK).r, L=ofV(v.dataset.v); showRace((L.find(r=>r.r===n)||L[0]).k); raceTop(); return; }
+    const g=e.target.closest('.rbar [data-go],.rnav [data-go]'); if(g){ if(g.dataset.go){ showRace(g.dataset.go); raceTop(); } return; }
     const c=e.target.closest('.hc'); if(c){const art=c.closest('.rc'), rc=R.find(r=>r.k===art.dataset.k); art.querySelectorAll('.hc.on').forEach(x=>x.classList.remove('on')); c.classList.add('on'); art.querySelector('.hk').innerHTML=memoOf(rc,+c.dataset.no); return;}
-    const b=e.target.closest('[data-k].bz,.it button'); if(b) goSports(b.dataset.k);
+    const b=e.target.closest('[data-k].bz,.it button'); if(b&&b.dataset.k) goAny(b.dataset.k);
   });
+}
+function goAny(k){ if(document.body.dataset.view==='sports') goSports(k); else goRace(k); }
+// レースを替えたら、貼り付いている見出しのすぐ下から読めるように戻す
+function raceTop(){ const y=document.getElementById('sp-races').getBoundingClientRect().top-document.getElementById('rbar').offsetHeight; if(y<0) window.scrollBy(0,y); }
+// 下のタブ。ページごとに見ていた位置を覚える
+const YP={};
+function setPage(p,top){
+  const b=document.body; if(b.dataset.page) YP[b.dataset.page]=window.scrollY; b.dataset.page=p;
+  document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-current',x.dataset.p===p?'page':'false'));
+  if(p==='front') fitName(); window.scrollTo(0,top?0:(YP[p]||0));
 }
 function fitName(){ const v=document.getElementById('t1v'); if(!v||!v.offsetParent) return; const H=v.parentNode.clientHeight-62-14-10; v.style.fontSize=Math.min(88,Math.floor(H/(v.children.length*1.0)))+'px'; }
 function setView(v,save){
   document.body.dataset.view=v; document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v?'true':'false'));
-  const h=evHtml(), p=document.getElementById(v==='sports'?'ev-sp':'ev-std'), q=document.getElementById(v==='sports'?'ev-std':'ev-sp'); if(q) q.innerHTML=''; if(p) p.innerHTML=h;
+  const h=evNews(), p=document.getElementById(v==='sports'?'ev-sp':'ev-std'), q=document.getElementById(v==='sports'?'ev-std':'ev-sp'); if(q) q.innerHTML=''; if(p) p.innerHTML=h;
   if(v==='sports') fitName();
   if(save){ try{localStorage.setItem('kb-view',v);}catch(e){} }
 }
 buildSports();
 document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){setView(b.dataset.view,true); window.scrollTo(0,0);}});
-{ let v='sports'; try{v=localStorage.getItem('kb-view')||v;}catch(e){} setView(v,false); }
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b) setPage(b.dataset.p,document.body.dataset.page===b.dataset.p);});
+{ let v='sports'; try{v=localStorage.getItem('kb-view')||v;}catch(e){} setView(v,false); setPage('front',true); }
 window.addEventListener('resize',fitName);
 """

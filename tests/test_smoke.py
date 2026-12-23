@@ -606,6 +606,11 @@ def test_sports_view():
         assert f'<title>keiba-ebye {ja} ' in h and 'data-view="std"' in h and 'function buildSports' in h
         assert not _re.search(r'__[A-Z_0-9]{3,}__', h), _re.search(r'__[A-Z_0-9]{3,}__', h).group()
         assert '"wk": 1' in h and '"j": "山田"' in h
+        # ページは4つに分かれ、下のタブで替える（v2026-12-23g）
+        for pg in ('front', 'race', 'bets', 'read'):
+            assert f'data-p="{pg}"' in h and f'data-pg="{pg}"' in h, pg
+        for i in ('sports', 'summary', 'memo', 'main', 'bets', 'rtab', 'special', 'r-baba', 'r-ppl', 'tabs'):
+            assert h.count(f' id="{i}"') == 1, i
 
 
 def test_danger_favorites():
@@ -1850,7 +1855,7 @@ def test_urare():
 def test_memo_ui():
     """📝メモ（2026-12-23）: 朝刊に部品が入り、データベースが無いと何も出ない作り。"""
     from src import memo_ui as U, reports, sports_view
-    assert reports._MORNING_TEMPLATE.count('__MEMO_HTML__') == 1 and '<section id="memo" hidden>' in reports._MORNING_TEMPLATE
+    assert reports._MORNING_TEMPLATE.count('__MEMO_HTML__') == 1 and '<section id="memo" data-pg="front" hidden>' in reports._MORNING_TEMPLATE
     assert 'class="mm"' in reports._MORNING_TEMPLATE and 'class="mm"' in sports_view.SPORTS_JS
     assert 'if(!window.claude||!window.claude.use) return;' in U.MEMO_JS and "db.doc('memos/owner').get()" in U.MEMO_JS
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

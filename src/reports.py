@@ -244,7 +244,7 @@ __SPORTS_CSS__
       <div class="seg" role="group" aria-label="紙面の切り替え"><button type="button" data-view="sports" aria-pressed="true">スポーツ紙</button><button type="button" data-view="std" aria-pressed="false">いつもの</button></div>
       <button class="themebtn" id="themebtn" type="button" aria-label="明るさの切り替え">◐</button>
     </div>
-    <div class="controls std">
+    <div class="controls std" data-pg="race">
       <div class="ctl-row" id="sortRow">
         <span class="ctl-lab">並替</span>
         <button class="chip" data-sort="venue" aria-pressed="true" type="button">競馬場順</button>
@@ -261,24 +261,29 @@ __SPORTS_CSS__
       </div>
     </div>
   </header>
-  <section id="memo" hidden></section>
   <section id="sports" class="spo"></section>
-  <section id="ev-std" class="ev std"></section>
-  <section id="summary" class="summary std"></section>
-  <section id="special"></section>
-  <main id="main" class="std"></main>
-  <div class="empty std" id="empty" style="display:none">該当するレースがありません</div>
+  <section id="ev-std" class="ev std" data-pg="front"></section>
+  <section id="summary" class="summary std" data-pg="front"></section>
+  <section id="memo" data-pg="front" hidden></section>
+  <main id="main" class="std" data-pg="race"></main>
+  <div class="empty std" id="empty" data-pg="race" style="display:none">該当するレースがありません</div>
+  <div data-pg="bets"><section id="bets"></section>
   __WIN5__
+  </div>
+  <div data-pg="read"><div id="rtab" role="group" aria-label="読み物"></div><section id="special"></section><section id="r-baba" class="ev"></section><section id="r-ppl"></section></div>
 </div>
+<nav id="tabs" aria-label="ページ"><button type="button" data-p="front">一面</button><button type="button" data-p="race">レース</button><button type="button" data-p="bets">買い目</button><button type="button" data-p="read">読み物</button></nav>
 __TAGS__
 <footer>
-  勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。数値は参考情報で的中を保証しません。<br>
+  数値は参考情報で、的中を保証しません。
+  <details><summary>数字と印の決め方</summary>
+  勝率・複勝率・◎はAIの計算で、オッズと人気は使っていません。勝率のバーはそのレースの中での長さ。<br>
   折れ線と「直近」「最高」は力の数字（1走ごとの走りを、負かした相手と着差から出したもの）。古馬2勝クラスの勝ち馬が90、G1の勝ち馬が100前後、未勝利の勝ち馬が80前後。芝とダートは別の物差しなので、今日と同じ馬場の走りだけを出しています。<br>
   馬券は勝率の並び方から券種と点数を決めています（単勝オッズは配当の目安にだけ使用）。当たる見込みは計算上の確率で、買えば得をするという意味ではありません。<br>
   伊藤ホンメと単穴あけるズは架空の記者で、コメントと馬券はAIの数字から自動で組み立てています。伊藤ホンメは能力だけ、単穴あけるズは展開だけで選びます。<br>
   👁うちの目＝単勝1〜5倍で、市場の勝率をAIが1.15倍以上に見直した馬（×は何倍か）。朝のオッズで判定しているので締切までに変わります。確定オッズでの4年分の検証は単回92〜95%・複回94%（100%は超えない）。<br>
   ⚠️危険な人気馬の「売れすぎ」＝1〜3番人気（◎以外）で、近走・厩舎・時計などのメンバー内の比較をまとめると、オッズほどは来ない馬。学習外の3年で、勝率は同じオッズの馬16.6%に対し12.7%。朝のオッズで判定しているので締切までに変わります。勝率と◎には使っていません。<br>
-  keiba-ebye — オフライン表示OK / スマホ最適
+  </details>
 </footer>
 <script>
 const R = __DATA__;
@@ -305,7 +310,7 @@ function buildVenueChips(){
 }
 function goRace(k){
   filter="all"; document.querySelectorAll("#filterRow .chip").forEach(function(c){c.setAttribute("aria-pressed",c.dataset.filter==="all"?"true":"false");});
-  build(); const e=document.getElementById("rc-"+k); if(e) e.scrollIntoView({behavior:"smooth",block:"start"});
+  build(); setPage("race",true); const e=document.getElementById("rc-"+k); if(e){ e.querySelector("details").open=true; e.scrollIntoView({block:"start"}); }
 }
 function buildSummary(){
   const el=document.getElementById("summary"), f=FRONT||{};
@@ -322,7 +327,6 @@ function buildSummary(){
       +'<div class="fp-n">世間の1番人気は'+s.fv+'（'+s.fm+'%）で、AIは'+s.fr+'番手・'+s.fa+'%。今日◎が1番人気でないレースは'+s.all+'Rのうち'+s.n+'R。'
       +'過去3年、割れたときに勝ったのは◎が19%・1番人気が28%で、当たるのは世間のほうが多い。</div></div>';}
   if(f.firm&&f.firm.length) h+='<div class="fp-k">自信の◎</div><div class="fp-firm">'+f.firm.map(function(x){return '<div><small>'+x.rc+'</small><b>'+x.nm+'</b><span class="num">'+x.p+'%</span></div>';}).join('')+'</div>';
-  [[f.jk,'騎手','鞍'],[f.tk,'厩舎','頭']].forEach(function(q0){ if(q0[0]&&q0[0].length) h+='<div class="fp-k">'+q0[1]+'の調子（直近60日）</div><div class="fp-box">'+q0[0].map(function(x){return '<div><b>'+x.j+'</b> 3着以内 <b class="num">'+x.t+'回</b>／'+x.n+q0[2]+'（いつもどおりなら'+Math.round(x.x)+'回）<div class="fp-n">今日'+x.k+q0[2]+'。いちばん期待できるのは'+x.rc+' '+x.m+'（勝率'+x.p+'%）</div></div>';}).join('')+'</div>'; });
   const vs=[]; R.forEach(r=>{if(vs.indexOf(r.v)<0)vs.push(r.v);});
   h+='<div class="fp-k">全レースの◎ <span class="s-counts">🔥勝負 '+nFire+'・⚠️回避 '+nAvoid+'・全'+R.length+'R</span></div><div class="fp-toc">'
     +vs.map(function(v){return '<div class="fp-v"><div class="fp-vn">'+v+'</div>'+R.filter(r=>r.v===v).sort((a,b)=>a.r-b.r).map(function(r){
@@ -420,11 +424,13 @@ function build(){
     const extra=rc.horses.length>5;
     const distLine=(rc.track||'')+(rc.dist?rc.dist+'m':'')+(rc.baba?' '+rc.baba:'');
     card.innerHTML=
-      '<div class="chead"><span class="venue">'+rc.v+'</span><span class="rno num">'+rc.r+'R</span>'
+      '<details class="cd" name="kb-rc"><summary class="cs"><div class="chead"><span class="venue">'+rc.v+'</span><span class="rno num">'+rc.r+'R</span>'
       +(rc.gd?('<span class="gd" style="background:'+rc.gc+'">'+rc.gd+'</span>'):'')
       +'<span class="meta">'+(rc.t?('<span class="num">'+rc.t+'</span><span class="dot"></span>'):'')+'<span>'+distLine+'</span></span>'
       +'<span class="badge '+rc.conf+'">'+(rc.conf==="勝負"?"🔥 勝負":rc.conf==="回避"?"⚠️ 回避":"🟡 通常")+'</span></div>'
       +(rc.title?('<div class="rtitle">'+rc.title+'</div>'):'')
+      +'<div class="c3 num">'+rc.horses.slice(0,3).map(function(h){return '<span><em>'+(h.mk||'')+'</em>'+h.no+' '+h.nm+' <small>'+Math.round(h.w)+'%</small></span>';}).join('')
+      +(rc.tk&&rc.tk.go?'<span><small>本線 '+rc.tk.n+' '+rc.tk.p+'</small></span>':'')+'</div></summary>'
       +(rc.pace?('<div class="pace">'+rc.pace+'</div>'):'')
       +'<div class="hlist">'+rows+'</div>'
       +'<div class="cfoot">'
@@ -439,7 +445,8 @@ function build(){
       +simHtml(rc)
       +tkHtml(rc)
       +gemHtml
-      +'</div>';
+      +'</div></details>';
+    card.firstChild.addEventListener("toggle",function(){ if(this.open&&card.getBoundingClientRect().top<0) card.scrollIntoView({block:"start"}); });
     if(extra){
       const btn=card.querySelector(".toggle");
       btn.addEventListener("click",function(){
@@ -772,11 +779,11 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             front = _esc_tree(front_page(results_list))
         except Exception as _fe:
             logger.warning(f'一面の生成をスキップ: {_fe}')
-        from src.sports_view import SPORTS_CSS, SPORTS_JS
+        from src.sports_view import PAGES_CSS, SPORTS_CSS, SPORTS_JS
         from src.memo_ui import MEMO_CSS, MEMO_HTML, MEMO_JS
         eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves')}
         html = (_MORNING_TEMPLATE
-                .replace('__SPORTS_CSS__', SPORTS_CSS + MEMO_CSS).replace('__MEMO_HTML__', MEMO_HTML).replace('__MEMO_JS__', MEMO_JS).replace('__SPORTS_JS__', SPORTS_JS)
+                .replace('__SPORTS_CSS__', PAGES_CSS + SPORTS_CSS + MEMO_CSS).replace('__MEMO_HTML__', MEMO_HTML).replace('__MEMO_JS__', MEMO_JS).replace('__SPORTS_JS__', SPORTS_JS)
                 .replace('__EVE__', json.dumps(_esc_tree(eve), ensure_ascii=False))
                 .replace('__EDITION_JA__', '夕刊' if edition == 'evening' else '朝刊').replace('__EDITION__', edition)
                 .replace('__FRONT__', json.dumps(front, ensure_ascii=False))
