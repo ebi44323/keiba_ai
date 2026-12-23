@@ -126,6 +126,9 @@ def parse_page(html: str, rid: str) -> pd.DataFrame:
                 h[pre + '通過'], h[pre + '上り'] = mm.group(1), float(mm.group(2))
             m = re.search(r'class="Data07">.*?\(([-\d.]+)\)', p, re.S)
             h[pre + '着差'] = _num(m.group(1)) if m else np.nan
+            # 海外の走は着差が載らず、負けていても (0.0) と出る（例: ケンタッキーダービー 8着）。上りも無い 2着以下の 0.0 は「不明」にする
+            if h[pre + '着差'] == 0 and pre + '上り' not in h and h[pre + '着'].isdigit() and int(h[pre + '着']) >= 2:
+                h[pre + '着差'] = np.nan
         rows.append(h)
     return pd.DataFrame(rows)
 

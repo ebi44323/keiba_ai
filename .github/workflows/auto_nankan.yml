@@ -27,6 +27,9 @@ on:
       force:
         description: '時間帯と投稿済みの確認を飛ばす（true で有効）'
         default: 'false'
+      detail:
+        description: 'レースIDを空白区切りで入れると、投稿せずにそのレースを詳しく出すだけ（力・時計・AIごとの勝率）'
+        default: ''
 
 permissions:
   contents: write   # nankan-report ブランチへの push に必要
@@ -51,7 +54,9 @@ jobs:
           HF_TOKEN:            ${{ secrets.HF_TOKEN }}
           HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DETAIL:              ${{ github.event.inputs.detail }}
         run: |
+          if [ -n "$DETAIL" ]; then python nankan_detail.py $DETAIL | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           ARGS=""
           if [ -n "${{ github.event.inputs.date }}" ]; then ARGS="$ARGS --date ${{ github.event.inputs.date }}"; fi
           if [ "${{ github.event.inputs.no_post }}" = "true" ]; then ARGS="$ARGS --no-post"; fi

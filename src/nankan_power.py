@@ -435,8 +435,8 @@ def predict(horses: list, past_html: str, rid: str, state=None, model=None) -> d
     t = J.place_prob(w, np.full(n, n), meta['place'])
     t = np.maximum(J.to_top3(t, 3), w)
     f = lambda v: None if v != v else round(float(v), 2)                                    # noqa: E731
-    out = {int(b): {'w': float(a), 't': float(c), 'rt': f(r), 'tf': f(tf), 'pp': f(pp)}
-           for b, a, c, r, tf, pp in zip(x['馬番'], w, t, x['RT'], x['TFmean'], x['pp'])}
+    out = {int(b): {'w': float(a), 't': float(c), 'rt': f(r), 'tf': f(tf), 'pp': f(pp), 'jr': f(jr)}
+           for b, a, c, r, tf, pp, jr in zip(x['馬番'], w, t, x['RT'], x['TFmean'], x['pp'], x['JR'])}
     from src.urare import adjust
     ure = adjust(x, 'nankan')                  # 売れすぎの人気馬の材料（オッズなし・表示専用）
     if ure is not None:
