@@ -122,7 +122,9 @@ def fetch_race(rid: str, date8: str, state: dict):
     nm = dict(zip(d['馬ID'], d['馬名']))
     od = dict(zip(d['馬ID'], pd.to_numeric(d['単勝'], errors='coerce')))
     nk = dict(zip(d['馬ID'], pd.to_numeric(d['人気'], errors='coerce')))
-    jk, tr = dict(zip(d['馬ID'], d['騎手'])), dict(zip(d['馬ID'], d['調教師']))      # 前日の勝ち星（src/story.py の節目）
+    # 前日の勝ち星（src/story.py の節目）。結果ページの名前は短い形なので ID から引く
+    from src.names import person
+    jk, tr = ({h: person(k, str(i).split('.')[0].zfill(5), n, []) for h, i, n in zip(d['馬ID'], d[k + 'ID'], d[k])} for k in ('騎手', '調教師'))
     n = int(x['頭数'].iloc[0])
     s = race_sums(h)
     top5 = x[x['着順'] <= 5]
