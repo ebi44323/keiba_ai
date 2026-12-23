@@ -189,7 +189,7 @@ def tri_pick(p, nos, odds) -> dict:
 
 
 def tri_note(x) -> str:
-    return f"◎〇で1・2着、3着に穴。当たるのは{max(2, int(round(1 / x['hit'])))}回に1回くらいの夢枠"
+    return f"◎〇で1・2着、3着はオッズのわりに来そうな馬。当たるのは{max(2, int(round(1 / x['hit'])))}回に1回くらい"
 
 
 RANK = '◎〇▲△☆'

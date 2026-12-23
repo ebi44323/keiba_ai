@@ -889,7 +889,7 @@ def test_tri_extra():
     q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
     assert '3-7-6:' in q[0]['三連単'] and q[1]['三連単'] == '' and set(q[0]) == set(__import__('src.odds_log', fromlist=['x']).COLUMNS), q[0]
     h = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(b), 'confidence': ''}]).decode()
-    assert '"3→7→6"' in h and '夢枠' in h
+    assert '"3→7→6"' in h and '3着はオッズのわりに' in h
 
 
 def test_nankan_overseas_margin():
