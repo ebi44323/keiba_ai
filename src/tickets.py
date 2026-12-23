@@ -1,4 +1,4 @@
-"""馬券の組み立て（v2026-12-22e〜・v2026-12-23c で「本線」と「一発」の2本立てに・JRA）。◎・勝率は変えない。
+"""馬券の組み立て（v2026-12-22e〜・v2026-12-23c で「本線」と「一発」の2本立て・v2026-12-23e で「おまけの三連単」・JRA）。◎・勝率は変えない。
 
 - 本線: 勝率の並び方（レースの形）から券種と点数を決め、当たる見込みを計算する。オッズは使わない（配当の目安の表示だけ）。
   v2026-12-23c で複勝◎をやめて馬連◎〇の1点に（学習外3年で 複勝87・馬連91。当たる回数は 62% → 15%）。
@@ -158,6 +158,40 @@ def wide_pick(p, m, nos, odds) -> dict:
     return {'pts': [list(pair)], 'hit': float(r[k]), 'pay': [float(x) for x in odds[pair]], 'j': k + 1, 'alt': (float(lo[0]), float(r[0])) if ok[0] else None}
 
 
+# ── おまけの三連単（v2026-12-23e・docs/partner_2026-12-23.md）───────────────────────
+# ◎〇を1・2着（どちらの順でも）、3着はほかの馬。当たる確率 ∝ 三連単のオッズの逆数^.973 × AI から見た確率^.072 の期待値が高い4点。
+# 係数は 9,095R の最尤（回収は見ないで決めた）。的中 5.2%（見込みも 5.2%）。回収は 99 だが95%の幅が 71〜143 で、係数を少し動かすと 70〜124 に振れる
+# （697,990円の1本に頼っている）。本線にはしない。「夢枠」。
+TRI_W, TRI_N = (.973, .072), 4
+
+
+def tri_pick(p, nos, odds) -> dict:
+    """p: AI の勝率（高い順）・odds: {(1着, 2着, 3着): オッズ} → {pts, o: 各組のオッズ, hit}。オッズがそろっていなければ {}。"""
+    p = np.asarray(p, float)
+    n = len(p)
+    if n < 5 or not np.isfinite(p).all():
+        return {}
+    T, O = order_probs(p), np.zeros((n, n, n))
+    pos = {int(b): i for i, b in enumerate(nos)}
+    for c, v in odds.items():
+        if all(x in pos for x in c):
+            O[tuple(pos[x] for x in c)] = v
+    if (O > 0).sum() < .9 * n * (n - 1) * (n - 2):
+        return {}
+    ok = O > 0
+    r = np.where(ok, np.where(ok, 1 / np.where(ok, O, 1), 1e-9) ** TRI_W[0] * np.clip(T, 1e-9, 1) ** TRI_W[1], 0)
+    r = r / r.sum()
+    c = sorted(((i, 1 - i, k) for i in (0, 1) for k in range(2, n) if ok[i, 1 - i, k]), key=lambda t: -r[t] * O[t])[:TRI_N]
+    if len(c) < TRI_N:
+        return {}
+    c.sort(key=lambda t: O[t])
+    return {'pts': [[int(nos[i]) for i in t] for t in c], 'o': [float(O[t]) for t in c], 'hit': float(sum(r[t] for t in c))}
+
+
+def tri_note(x) -> str:
+    return f"◎〇で1・2着、3着に穴。当たるのは{max(2, int(round(1 / x['hit'])))}回に1回くらいの夢枠"
+
+
 RANK = '◎〇▲△☆'
 
 
@@ -202,8 +236,9 @@ def text(t) -> str:
 
 
 def _tail(t) -> str:
-    v = t.get('val')
-    return f"\n{label(v)}: 単勝 {v['no']}番{v['nm']}（{v['o']:.1f}倍）。{value_note(v)}" if v else ''
+    v, x = t.get('val'), t.get('tri')
+    s = f"\n{label(v)}: 単勝 {v['no']}番{v['nm']}（{v['o']:.1f}倍）。{value_note(v)}" if v else ''
+    return s + (f"\n🎁おまけの三連単: {' / '.join('→'.join(map(str, q)) + f'（{o:.0f}倍）' for q, o in zip(x['pts'], x['o']))}。{tri_note(x)}" if x else '')
 
 
 # ── 一発（v2026-12-23c・docs/value_2026-12-23.md）────────────────────────────────
@@ -243,7 +278,7 @@ def value_note(v) -> str:
     return s + (f"。{v['floor']:.1f}倍以上つくうちは買い" if v['star'] else '')
 
 
-def from_df(df, unraced=False, debut=False, wide=None) -> dict:
+def from_df(df, unraced=False, debut=False, wide=None, tri=None) -> dict:
     """inference.py の res_df（勝率順）から。val に一発（平地・新馬戦以外・オッズがそろっているとき）。"""
     import pandas as pd
     from src.paper import market
@@ -265,6 +300,7 @@ def from_df(df, unraced=False, debut=False, wide=None) -> dict:
         if w:                                                        # 初出走の馬がいても、新馬戦でなければ買う（学習外 1,452R で 100）
             s = shape(p / p.sum())
             t.update(shape=s, go=True, kind='ワイド', pts=w['pts'], hit=w['hit'], pay=w['pay'], thin=False, real=True, j=w['j'], why=_partner_why(w, s))
+        t['tri'] = tri_pick(p, nos, tri) if tri else {}
     return t
 
 

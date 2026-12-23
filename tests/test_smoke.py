@@ -862,6 +862,50 @@ def test_wide_partner():
     assert '"rl": 1' in h and '〇ではなく▲' in h
 
 
+def test_tri_extra():
+    """おまけの三連単: ◎〇で1・2着の4点・割高な組が入る・オッズが欠けたら出さない・本線は変わらない・朝刊と記録に出る。"""
+    import datetime
+    import numpy as np
+    import pandas as pd
+    from src import tickets as K
+    from src.odds_log import snapshot_rows
+    from src.reports import generate_pdf_report
+    p = np.array([.36, .15, .13, .12, .10, .08, .06])
+    nos = [7, 3, 5, 1, 2, 4, 6]
+    T = K.order_probs(p)
+    od = {(nos[i], nos[j], nos[k]): .725 / T[i, j, k] for i in range(7) for j in range(7) for k in range(7) if len({i, j, k}) == 3}
+    od[(3, 7, 6)] *= 5
+    x = K.tri_pick(p, nos, od)
+    assert len(x['pts']) == 4 and all({q[0], q[1]} == {7, 3} for q in x['pts']) and [3, 7, 6] in x['pts'] and 0 < x['hit'] < .3, x
+    assert x['o'] == [od[tuple(q)] for q in x['pts']] == sorted(x['o'])
+    assert K.tri_pick(p, nos, dict(list(od.items())[:100])) == {} and K.tri_pick(p[:4], nos[:4], od) == {}
+    df = pd.DataFrame({'馬番': nos, '馬名': [f'ウマ{i}' for i in range(7)], '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': 1 / p * .8, 'オッズ取得': True,
+                       '芝/ダート': '芝', '新馬フラグ': 0., '印': '', '期待値': 1.})
+    a, b = K.from_df(df), K.from_df(df, tri=od)
+    assert not a.get('tri') and {k: v for k, v in a.items() if k != 'tri'} == {k: v for k, v in b.items() if k != 'tri'}
+    assert '🎁おまけの三連単: ' in K.text(b) and '3→7→6' in K.text(b) and 'おまけ' not in K.text(a)
+    assert not K.from_df(df, True, debut=True, tri=od).get('tri') and not K.from_df(df.assign(**{'芝/ダート': '障害'}), tri=od).get('tri')
+    df.attrs['馬券'] = b
+    q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
+    assert '3-7-6:' in q[0]['三連単'] and q[1]['三連単'] == '' and set(q[0]) == set(__import__('src.odds_log', fromlist=['x']).COLUMNS), q[0]
+    h = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(b), 'confidence': ''}]).decode()
+    assert '"3→7→6"' in h and '夢枠' in h
+
+
+def test_nankan_overseas_margin():
+    """海外の走は着差が載らず 0.0 と出る。2着以下で上りも無い 0.0 は不明にする（国内の同タイム2着は 0.0 のまま）。"""
+    from src.nankan_ai import parse_page
+    run = lambda pl, no, f3: (f'<td class="Past"><div class="Data01"><span>2026.05.03&nbsp;{pl}</span><span class="Num">{no}</span></div><div class="Data02">x</div>'   # noqa: E731
+                              f'<div class="Data05">ダ2000 2:00.0 <strong>良</strong></div><div class="Data03">18頭 10番 8人 甲 57.0</div><div class="Data06">{f3}</div><div class="Data07">乙(0.0)</div></td>')
+    h = ('<div class="RaceData01">ダ2000m</div><table><tr class="HorseList" id="tr_1"><td class="Waku">1</td><td class="Waku">1</td><td class="Horse_Info"><a href="/horse/2023101758">馬</a></td>'
+         + run('チャーチルダウンズ', 8, '') + run('大井', 2, '2-2-2-2 (38.0) 470(0)') + '</tr></table>')
+    d = parse_page(h, '202648122310')
+    if len(d) and 'p1_着' in d:
+        assert d['p1_着差'].isna().all() and (d['p2_着差'] == 0).all(), d.T
+    else:
+        raise AssertionError('読めていない')
+
+
 def test_race_list_retry():
     """レース一覧: 空の400なら待って読み直す・読めたうえで0件なら開催なし・最後まで読めなければ ok=False。"""
     from src import scraper as S

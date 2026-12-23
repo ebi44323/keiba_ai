@@ -25,18 +25,19 @@ logger = logging.getLogger('keiba_ebye')
 
 COLUMNS = ["記録時刻", "時点", "レースID", "馬番", "馬名", "単勝オッズ", "オッズ取得",
            "人気", "AI勝率", "AI勝率(補正前)", "AI順位", "印", "穴馬",
-           "複勝率", "AIの版", "力", "タグ", "うちの目", "売れすぎ", "本線", "一発"]        # 2026-12-22: タグは投稿した時点のもの（人気を使うタグは確定オッズだと変わる）
+           "複勝率", "AIの版", "力", "タグ", "うちの目", "売れすぎ", "本線", "一発", "三連単"]        # 2026-12-22: タグは投稿した時点のもの（人気を使うタグは確定オッズだと変わる）
 
 
 def _bets(res_df) -> tuple:
-    """投稿した本線と一発を記録用の文字に。"""
+    """投稿した本線・一発・おまけの三連単を記録用の文字に。"""
     try:
         t = res_df.attrs.get("馬券") or {}
         a = f"{t['kind']} {'/'.join('-'.join(map(str, q)) for q in t['pts'])} {(t.get('pay') or [0])[0]:.1f} {t['hit']:.3f}" if t.get("go") else ""
         v = t.get("val")
-        return a, f"{v['no']} {v['o']:.1f} {v['hit']:.3f}{' ★' if v['star'] else ''}" if v else ""
+        b, x = f"{v['no']} {v['o']:.1f} {v['hit']:.3f}{' ★' if v['star'] else ''}" if v else "", t.get("tri")
+        return a, b, f"{'/'.join('-'.join(map(str, q)) + ':' + format(o, '.1f') for q, o in zip(x['pts'], x['o']))} {x['hit']:.3f}" if x else ""
     except Exception:
-        return "", ""
+        return "", "", ""
 
 
 def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> list:
@@ -75,6 +76,7 @@ def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> li
             "売れすぎ": _f("売れすぎ", 2),
             "本線": bets[0] if i == 0 else "",            # ◎の行にだけ。「ワイド 3-7 5.2 0.27」= 券種 組 オッズ 当たる見込み（v2026-12-23d・あとで本番の成績を測る）
             "一発": bets[1] if i == 0 else "",
+            "三連単": bets[2] if i == 0 else "",
         })
     return rows
 
@@ -169,7 +171,8 @@ def fetch_final_odds(race_id: str, types=DEFAULT_TYPES, sleep=0.6):
 
 
 def fetch_pairs(race_id: str, kind: int = 5) -> dict:
-    """いま売られている組み合わせのオッズ。{(小さい馬番, 大きい馬番): (下限, 上限)}（馬連 kind=4 は下限=上限）。取れなければ {}。"""
+    """いま売られている組み合わせのオッズ。{(小さい馬番, 大きい馬番): (下限, 上限)}（馬連 kind=4 は下限=上限）。
+    三連単 kind=8 は {(1着, 2着, 3着): オッズ}。取れなければ {}。"""
     from src.config import http_get
     rid = str(race_id)
     try:
@@ -180,7 +183,10 @@ def fetch_pairs(race_id: str, kind: int = 5) -> dict:
         out = {}
         for k, x in o.items():
             lo = _num(x[0]) if isinstance(x, list) and x else None
-            if lo and len(k) == 4:
+            if kind == 8:
+                if lo and len(k) == 6:
+                    out[(int(k[:2]), int(k[2:4]), int(k[4:]))] = lo
+            elif lo and len(k) == 4:
                 hi = (_num(x[1]) if kind == 5 and len(x) > 1 else None) or lo
                 out[(int(k[:2]), int(k[2:]))] = (lo, max(lo, hi))
         return out

@@ -216,6 +216,8 @@ footer{max-width:680px;margin:20px auto 0;padding:0 14px;color:var(--muted);font
 .tk-b{padding:8px 10px 8px 0;min-width:0}.tk-b b{display:block;font-size:16px;font-weight:900;line-height:1.35}.tk-b small{display:block;color:var(--muted);font-size:12.5px;line-height:1.5}
 .tkt.no{border-color:var(--muted)}.tkt.no .tk-k{background:var(--muted)}.tkt.no .tk-b b{font-size:13.5px}
 .tkt.vb{margin-bottom:7px;border-color:var(--money)}.tkt.vb .tk-k{background:var(--money);font-size:13.5px;line-height:1.35;letter-spacing:0}.tkt.vb.st{border-color:var(--fire)}.tkt.vb.st .tk-k{background:var(--fire)}
+.tkt.om{margin-top:7px;border-style:dashed;border-color:var(--muted)}.tkt.om .tk-k{background:var(--muted);font-size:12px;line-height:1.4;letter-spacing:0}.tk-b{flex:1}
+.om-l{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0 12px;margin-bottom:2px}.om-l span{display:flex;justify-content:space-between;gap:6px;align-items:baseline;white-space:nowrap}.om-l b{display:inline;font-size:14px}.om-l i{font-style:normal;font-size:12.5px;color:var(--muted)}
 .wr2 .wb{border-top:1px dashed var(--muted);padding-top:5px;margin-top:6px}
 .wr2{display:grid;gap:8px}.wr2>div{border-radius:9px;padding:9px 11px;font-size:13px;line-height:1.6;background:var(--calm-bg)}.wr2 .w2{background:var(--warn-bg)}
 .wr2 small{color:var(--muted);margin-left:8px;font-size:11.5px}.wr2 p{margin:3px 0 0}
@@ -341,9 +343,10 @@ function rivHtml(a){ if(!a||!a.length) return ''; return '<div class="riv"><div 
 function tkHtml(rc){
   const t=rc.tk; if(!t||!t.n) return '<div class="reco">💰 <b>買い目</b>：'+(rc.reco||'—')+'</div>';
   const v=t.v, vh=v?'<div class="tkt vb'+(v.s?' st':'')+'"><div class="tk-k">'+v.l.replace(/^(.)/u,'$1<br>')+'</div><div class="tk-b"><b class="num">単勝 '+v.no+'番 '+v.nm+'　'+v.o.toFixed(1)+'倍</b><small class="num">'+v.n+'</small></div></div>':'';
-  if(!t.go) return vh+'<div class="tkt no"><div class="tk-k">本線<br>見送り</div><div class="tk-b"><b>'+t.w+'</b></div></div>';
+  const x=t.t, xh=x?'<div class="tkt om"><div class="tk-k">🎁おまけ<br>三連単</div><div class="tk-b"><div class="om-l num">'+x.p.map(q=>'<span><b>'+q[0]+'</b><i>'+(q[1]>=1000?Math.round(q[1]).toLocaleString():q[1].toFixed(1))+'倍</i></span>').join('')+'</div><small>'+x.n+'</small></div></div>':'';
+  if(!t.go) return vh+'<div class="tkt no"><div class="tk-k">本線<br>見送り</div><div class="tk-b"><b>'+t.w+'</b></div></div>'+xh;
   const o=t.o.length?((t.rl?'・いまのオッズ ':'・配当の目安 ')+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
-  return vh+'<div class="tkt"><div class="tk-k">本線</div><div class="tk-b"><b class="num">'+t.n+' '+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>';
+  return vh+'<div class="tkt"><div class="tk-k">本線</div><div class="tk-b"><b class="num">'+t.n+' '+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>'+xh;
 }
 function wrHtml(w){ if(!w||!w.h) return ''; const one=(c,ic,nm,pa,x)=>'<div class="'+c+'"><b>'+ic+' '+nm+'</b><small>'+pa+'・◎は'+x.k+'</small><p>'+x.c+'</p>'+(x.b?'<p class="wb"><b>馬券</b> <span class="num">'+x.b+'</span><br>'+x.s+'</p>':'')+'</div>';
   return '<div class="wr2">'+one('w1','💪','伊藤ホンメ','能力党',w.h)+one('w2','🏇','単穴あけるズ','展開党',w.a)+'</div>'; }
@@ -586,7 +589,13 @@ def _ticket_card(df) -> dict:
         return {}
     from src.tickets import pts_text
     return {'go': 1 if t['go'] else 0, 's': t['shape'], 'n': t['kind'], 'p': pts_text(t['kind'], t['pts']) if t['go'] else str(t['pts'][0][0]),
-            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0, 'rl': 1 if t.get('real') else 0, 'v': _value_card(t.get('val'))}
+            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0, 'rl': 1 if t.get('real') else 0, 'v': _value_card(t.get('val')), 't': _tri_card(t.get('tri'))}
+
+
+def _tri_card(x):
+    """おまけの三連単（src/tickets.py: tri_pick）。"""
+    from src.tickets import tri_note
+    return {'p': [['→'.join(map(str, q)), round(o, 1)] for q, o in zip(x['pts'], x['o'])], 'n': tri_note(x)} if x else None
 
 
 def _value_card(v):
