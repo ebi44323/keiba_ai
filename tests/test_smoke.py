@@ -1680,6 +1680,16 @@ def test_kouryu_ai():
     m = ka.load()
     assert m is not None and set(m['coef']) == set(ka.FEATS) and set(m['mu']) == set(ka.FEATS)
     assert m['coef']['jra'] > 0
+    assert set(m['coef3']) == set(ka.FEATS) and m['coef3']['交流差'] > 0
+    # 地方馬の交流での善戦だけを数える（地元の重賞・中央馬は 0）
+    import datetime
+    import pandas as pd
+    row = lambda b, aff, nm, pl, mg: dict(rid='202650122411', 馬番=b, date=datetime.date(2026, 12, 24), place='50', 所属=aff, 性齢='牡4', 斤量=56., dist=1400,      # noqa: E731
+                                          baba='良', prize=3000., cls=9., y2=False, y3=False, new=False, R=11, 体重=480., 増減=0., 騎手='a', 調教師='b', 父='c', 母父='d', 脚質='差',
+                                          p1_日付='2026.11.03', p1_場=pl, p1_着='5', p1_名=nm, p1_芝ダ='ダ', p1_距離=1400, p1_頭数=12, p1_着差=mg)
+    f = ka.features(pd.DataFrame([row(1, '愛知', 'JBCスプ Jpn1', '金沢', .7), row(2, '兵庫', '笠松グラン 重賞', '笠松', .7), row(3, '栗東', 'JBCスプ Jpn1', '金沢', .7)]),
+                    pd.Series([np.nan] * 3))
+    assert [round(x, 2) for x in f['交流差']] == [2.3, 0, 0], f['交流差'].tolist()
 
 
 def test_heavy_able_tag():
