@@ -1665,6 +1665,15 @@ def test_formation_view():
     assert 'kbfm' in page and 'テスト特別' in page and '前に行く馬 1頭' in page and 'kbrs' not in page
 
 
+def test_nankan_last3():
+    """南関東は場ごとの最後の3レース（11R までの日は9〜11R）。その3レースの重賞は、重賞の投稿と重ならない。"""
+    from src import nankan as N
+    lst = [{'rid': f'2026{pl}1224{r:02d}', 'name': '', 'time': '', 'grade': '重賞' if r in (8, 9) else ''} for pl, n in (('42', 12), ('44', 11), ('50', 12)) for r in range(1, n + 1)]
+    assert [x[4:6] + x[10:] for x in N.race_ids('', lst)] == ['4210', '4211', '4212', '4409', '4410', '4411']
+    assert [x[0][4:6] + x[0][10:] for x in N.grade_ids('', lst)] == ['4208', '4209', '4408', '5008', '5009']
+    assert N.race_ids('', []) == []
+
+
 def test_kouryu_ai():
     """交流重賞 AI: 格の付け方・馬IDの読み取り・Harville の3着内・モデルの係数がそろっていること。"""
     import numpy as np

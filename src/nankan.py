@@ -1,4 +1,4 @@
-"""南関東（浦和・船橋・大井・川崎）の夕方投稿（10〜12R）。
+"""南関東（浦和・船橋・大井・川崎）の夕方投稿（場ごとの最後の3レース）。
 
 JRA の朝刊とは別。AI は使わない（南関東の馬ごとの過去走を持っていないため）。
 単勝オッズから出した勝率に、4年分の検証で効いた2つだけを掛けて「目安勝率」にする:
@@ -35,7 +35,7 @@ OTHER = {'30': '門別', '35': '盛岡', '36': '水沢', '46': '金沢', '47': '
          '50': '園田', '51': '姫路', '54': '高知', '55': '佐賀'}
 # 一覧の Icon_GradeTypeN: 1〜3=G1〜G3・19〜21=JpnI〜III・4=地方の重賞（5=OP は扱わない）
 GRADE_ICON = {'1': 'GI', '2': 'GII', '3': 'GIII', '19': 'JpnI', '20': 'JpnII', '21': 'JpnIII', '4': '重賞'}
-TARGET_R = (10, 11, 12)
+N_LAST = 3   # 場ごとに最後の3レース（12R の日は10〜12R・11R までの日は9〜11R。v2026-12-24b）
 F_JRA = 1.3
 F_OLD = 0.8
 LIGHT_KG = 4.0       # 🪶軽ハンデの人気馬: 一番重い馬との差（牡換算）
@@ -79,20 +79,23 @@ def race_list(date8: str) -> list:
 
 
 def race_ids(date8: str, lst=None) -> list:
-    """その日の南関東 10〜12R の race_id（12桁: 年4 場2 月日4 R2）。"""
+    """その日の南関東 場ごとの最後の3レースの race_id（12桁: 年4 場2 月日4 R2）。"""
     lst = race_list(date8) if lst is None else lst
-    return sorted(x['rid'] for x in lst if x['rid'][4:6] in NANKAN and int(x['rid'][10:12]) in TARGET_R)
+    out = []
+    for pl in sorted({x['rid'][4:6] for x in lst} & set(NANKAN)):
+        out += sorted(x['rid'] for x in lst if x['rid'][4:6] == pl)[-N_LAST:]
+    return sorted(out)
 
 
 def grade_ids(date8: str, lst=None) -> list:
-    """南関東 10〜12R 以外の重賞（地方全場・ばんえいは除く）→ [(rid, 発走時刻, グレード)]。"""
+    """南関東の夕方投稿（最後の3レース）以外の重賞（地方全場・ばんえいは除く）→ [(rid, 発走時刻, グレード)]。"""
     lst = race_list(date8) if lst is None else lst
-    out = []
+    out, late = [], set(race_ids(date8, lst))
     for x in lst:
-        pl, rr = x['rid'][4:6], int(x['rid'][10:12])
+        pl = x['rid'][4:6]
         if not x['grade'] or pl not in NANKAN and pl not in OTHER:
             continue
-        if pl in NANKAN and rr in TARGET_R:
+        if x['rid'] in late:
             continue  # 南関東の夕方投稿に入る
         out.append((x['rid'], x['time'], x['grade']))
     return out
@@ -812,7 +815,7 @@ FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🌿前走芝＝前走�
 
 
 def collect(date8: str, now=None, min_lead_min=3, lst=None):
-    """その日の南関東 10〜12R を集める → (発走前のレース, 発走済みの race_id)。"""
+    """その日の南関東 場ごとの最後の3レースを集める → (発走前のレース, 発走済みの race_id)。"""
     out, gone = [], []
     for rid in race_ids(date8, lst):
         info = build_race(rid)

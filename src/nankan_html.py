@@ -1,4 +1,4 @@
-"""地方（南関東 10〜12R・ばんえい最終3R・全場の重賞）の夕方版 HTML（JRA の朝刊とは別のアーティファクト用）。
+"""地方（南関東の最後の3R・ばんえい最終3R・全場の重賞）の夕方版 HTML（JRA の朝刊とは別のアーティファクト用）。
 
 auto_nankan.py が nankan_out/latest.html と meta.json を書き、ワークフローが nankan-report ブランチへ置く。
 クラウドの定期タスクがそれを読んで、地方のアーティファクトを差し替える。
@@ -285,7 +285,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東の10〜12R・ばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。一面・レース・買い目・読み物の4ページで、レースは1つずつ見る。スポーツ紙の表示（番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
+<meta name="claude:search" content="地方競馬の夕方のレース（南関東とばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。一面・レース・買い目・読み物の4ページで、レースは1つずつ見る。スポーツ紙の表示（番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
 <style>{_CSS}</style>{FORMATION_CSS}{PAGES_CSS}{SPORTS_CSS}{NANKAN_SPORTS_CSS}</head><body data-view="sports">
 <div class="wrap">
 <header class="top">

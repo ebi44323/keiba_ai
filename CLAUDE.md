@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-24a`
+- 現在: `v2026-12-24b`
 
 ---
 
@@ -31,7 +31,7 @@ health_check.py            週末ヘルスチェック（日曜21:00・成績CSV
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
 fetch_payouts.py           単勝・複勝の払戻を payouts.csv にためる（weekly_update.yml が実行）
 fetch_jra_events.py        JRA公式「競走中の出来事等」（斜行の被害馬・出遅れ等）を jra_events.csv にためる（weekly_update.yml）
-auto_nankan.py             南関東の夕方投稿（10〜12R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
+auto_nankan.py             南関東の夕方投稿（場ごとの最後の3レース・v2026-12-24b から。11R までの日は9〜11R・単勝オッズ＋タグ→Discord と南関東のアーティファクト用HTML。auto_predict.yml の 16:45 の回が呼ぶ）。高知ファイナルは 20:15 の回（auto_nankan.yml）
 build_ume_model.py         👁うちの目のモデルを学習して HF Hub ume_model.pkl へ（weekly_update.yml の最後・手動は ume_model.yml）
 build_jra_ai.py            JRA の予想AI（src/jra_ai.py）の表（毎週 weekly_update.yml）とモデル（--train・手動は jra_ai.yml）を HF Hub に置く
 build_local_state.py       地方の AI v2 の表を前日までの結果で作り直して HF Hub に置く（auto_morning.yml の最後・手動は local_state.yml。再学習ではない）
@@ -602,7 +602,7 @@ git push origin main
 - 南関東専用のアーティファクト（v2026-12-21a・JRA の朝刊とは別）: https://claude.ai/artifact/HJZbyfjmys6oMhm99CpBEh （slug 8405f47a-882f-40b3-b74f-f75fb8e0208a）。
   `auto_nankan.py` が投稿と同時に `nankan_out/latest.html`・`meta.json`（`src/nankan_html.py`）を書き、auto_predict.yml / auto_nankan.yml が **`nankan-report` ブランチ**へ置く。
   クラウドの定期タスク「地方アーティファクト更新」が毎日 16:50 JST（2026-12-22 に 17:07 から前倒し。10R の発走 17:10 に間に合わなかった） に meta の日付が今日なら差し替える（開催が無い日は何もしない）。
-- `auto_nankan.py` + `src/nankan.py`。南関東の開催日だけ 10〜12R を1回 Discord に投稿（印・オッズ・目安勝率・タグ・馬単の上位3組）。
+- `auto_nankan.py` + `src/nankan.py`。南関東の開催日だけ 場ごとの最後の3レースを1回 Discord に投稿（印・オッズ・目安勝率・タグ・馬単の上位3組）。
 - 起動は `auto_predict.yml` の最後のステップ（外部クロックの 16:45 の回）。16:30 前・21:00 以降は何もしない。投稿済みは `posted_races.json` の `nankan`。
   保険と手動実行は `auto_nankan.yml`（date / no_post / force）。開催が無い日は静かに終わる。
 - （v2026-12-21y まで）AI は使っていなかった。南関東以外で使う目安勝率 = 単勝オッズの勝率 × JRA所属(栗東・美浦) 1.3 × 7歳以上 0.8 × 父の型 1.08/0.91（条件付きロジット・2,853R・前半/後半 1.15/1.71 と 0.70/0.82）。
