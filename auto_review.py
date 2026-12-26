@@ -59,7 +59,7 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
      mock.patch("streamlit.cache_data",     _passthrough), \
      mock.patch("streamlit.spinner",        lambda *a, **kw: mock.MagicMock()):
     from src.core_model import prepare_model_and_data
-    from src.scraper import get_todays_races, get_all_payouts
+    from src.scraper import get_todays_races, get_all_payouts, RACE_LIST
     from src.inference import run_real_prediction
     from src.utils import classify_race_class
 from src.config import pending_review_dates, REVIEW_CUTOFF_HOUR, ana_mask
@@ -69,6 +69,23 @@ JST = pytz.timezone("Asia/Tokyo")
 NO_POST = False                    # --no-post: Discord にも HF Hub にも書かず、本文だけ確かめる
 RESULT_LAG_MIN = 12                # 最後のレースの発走から結果が出そろうまで（分）
 MAX_WAIT_MIN = 135                 # 結果を待つ上限（分）。17:00 に起動しても夏の最終 18:30 に間に合う
+
+
+class ListUnreadable(RuntimeError):
+    """レース一覧のページを読めない（開催なしとは違う）。"""
+
+
+def _races(date8: str, tries: int = 4, gap: int = 480) -> list:
+    """その日のレース一覧。ページが読めなければ（403 など）8分おきに読み直し、だめなら例外（v2026-12-26d）。
+    以前は「開催なし」と同じ扱いで終わり、その日の振り返りが抜けたまま緑になっていた。"""
+    for i in range(tries):
+        races = get_todays_races(date8)
+        if races or RACE_LIST.get("ok"):
+            return races
+        if i < tries - 1:
+            logger.warning(f"{date8} のレース一覧を読めない。{gap // 60}分待って読み直す（{i + 1}/{tries}）")
+            time.sleep(gap)
+    raise ListUnreadable(f"{date8} のレース一覧を netkeiba が返さない（403 など）。次の起動でやり直す")
 
 
 def _chunk_lines(lines, limit: int = 1900):
@@ -184,7 +201,8 @@ def _send_alert(text: str) -> bool:
         return False
 
 
-def run(date_str: str = None):
+def run(date_str: str = None) -> bool:
+    """1日分を振り返る。集計して投稿まで進んだら True（開催なし・0件は False）。"""
     now = datetime.datetime.now(JST)
     if date_str:
         target_dt = datetime.datetime.strptime(date_str, "%Y%m%d").replace(tzinfo=JST)
@@ -196,7 +214,7 @@ def run(date_str: str = None):
 
     logger.info(f"振り返り対象日: {date_label}")
 
-    races = get_todays_races(date_str8)
+    races = _races(date_str8)
     if not races:
         # 2026-09-25: 祝日の月曜・火曜開催に対応するため毎日実行に変更した。
         # 無開催の平日は「正常」なので黙って終了する（毎日アラートが飛ぶのを防ぐ）。
@@ -211,7 +229,7 @@ def run(date_str: str = None):
             )
         else:
             logger.info("本日は開催なし（平日）。正常終了。")
-        return
+        return False
 
     logger.info(f"{len(races)} レース取得。モデルロード中...")
 
@@ -567,7 +585,7 @@ def run(date_str: str = None):
             f"→ 全レース結果が未確定（実行が早すぎ）か、払戻/推論のスクレイプ失敗の可能性。"
             f"Actionsログを確認してください。"
         )
-        return
+        return False
 
     def _rate(ret, inv):
         return round(ret / inv * 100, 1) if inv > 0 else 0.0
@@ -666,7 +684,7 @@ def run(date_str: str = None):
         logger.error("Discord 送信失敗")
 
     if NO_POST:
-        return
+        return True
 
     # ── HF Hub に ai_daily_history.csv を保存 ────────────────────────────
     try:
@@ -845,6 +863,7 @@ def run(date_str: str = None):
         save_final_odds(_recs, date_hf)
     except Exception as e:
         logger.warning(f"確定オッズの記録に失敗（スキップ）: {e}")
+    return True
 
 
 def _reviewed_dates():
@@ -875,7 +894,7 @@ def _wait_today(have) -> bool:
     now = datetime.datetime.now(JST)
     if have and now.date() in have:
         return False
-    races = get_todays_races(now.strftime("%Y%m%d"))
+    races = _races(now.strftime("%Y%m%d"))
     if not races:
         return now.hour >= REVIEW_CUTOFF_HOUR
     m = wait_minutes(races, now)
@@ -904,7 +923,7 @@ def resolve_targets() -> list:
         return [recent.strftime("%Y%m%d")]
 
     def has_races(d):
-        return bool(get_todays_races(d.strftime("%Y%m%d")))
+        return bool(_races(d.strftime("%Y%m%d")))
 
     return [d.strftime("%Y%m%d") for d in pending_review_dates(now, have, has_races, today=today)]
 
@@ -932,8 +951,8 @@ if __name__ == "__main__":
         targets = [args.date] if args.date else resolve_targets()
         logger.info(f"振り返り対象: {targets or 'なし'}")
         for target in targets:
-            run(target)
-            done.append(target)
+            if run(target):
+                done.append(target)
         _write_sundays_output(done)
     except Exception as e:
         _write_sundays_output(done)
@@ -948,6 +967,7 @@ if __name__ == "__main__":
             f"🔴 **振り返りクラッシュ** | {_dt}\n"
             f"`auto_review.py` が例外で停止しました:\n"
             f"```{type(e).__name__}: {str(e)[:400]}```\n"
-            f"モデルロード/依存関係/特徴量不整合などの可能性。Actionsログを確認してください。"
+            + ("次の起動（深夜の保険）でやり直します。" if isinstance(e, ListUnreadable)
+               else "モデルロード/依存関係/特徴量不整合などの可能性。Actionsログを確認してください。")
         )
         sys.exit(1)
