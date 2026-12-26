@@ -115,6 +115,8 @@ def _send_discord_direct(res_df, topics, reco, pace_text, conf_text,
     ]
     if up:
         lines.append(f"**{'🎯◎の単勝は狙い目' if up['go'] else '⏸️◎の単勝は見送り'}**　{up['why']}")
+        if 'おいしい◎' in str(res_df.iloc[0].get('前走フラグ', '') or '').split('|'):
+            lines.append('**💰おいしい◎**　AIの1番手なのに7倍以上。世間が見落としている形（当たるのは8回に1回くらい）')
         for a, b in _KATASA.items():
             conf_text = (conf_text or '').replace(a, b)
     if conf_text:

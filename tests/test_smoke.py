@@ -302,6 +302,62 @@ def test_pending_review_dates():
     assert many == [sat, sun]
 
 
+def test_review_wait():
+    """振り返りの開始: 17:00 に起動しても最終レースの結果が出るまで待って当日を処理する。"""
+    import ast
+    import datetime as dt
+    from src.config import pending_review_dates
+    t = lambda h, m: dt.datetime(2026, 12, 26, h, m)                                         # noqa: E731
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'auto_review.py'), encoding='utf-8').read()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == 'wait_minutes')
+    ns = {'datetime': dt, 'RESULT_LAG_MIN': 12, 'MAX_WAIT_MIN': 135, 'REVIEW_CUTOFF_HOUR': 18}
+    exec(compile(ast.Module([fn], []), 'x', 'exec'), ns)
+    w = ns['wait_minutes']
+    rs = [{'time': t(9, 50)}, {'time': t(16, 25)}]
+    assert w(rs, t(17, 0)) == 0 and w(rs, t(16, 30)) == 7 and w(rs, t(12, 0)) is None
+    assert w([{'time': t(18, 30)}], t(17, 0)) == 102 and w([{'time': None}], t(17, 0)) is None
+    held = {dt.date(2026, 12, 26)}
+    f = lambda **k: pending_review_dates(t(17, 0), set(), lambda d: d in held, **k)          # noqa: E731
+    assert f() == [] and f(today=True) == [dt.date(2026, 12, 26)] and f(today=False) == []
+
+
+def test_review_text():
+    """振り返りの本文: 投稿した印で採点・取消を飛ばす・中止・払戻の読み取り・土日まとめ。"""
+    from src import review as V
+    row = lambda f, no, nk, o: (f'<tr class="HorseList"><td>{f}</td><td>1</td><td>{no}</td><td>馬{no}</td><td>牡3</td><td>57</td><td>騎手</td><td>1:12.1</td><td></td><td>{nk}</td><td>{o}</td></tr>')   # noqa: E731
+    pay = lambda c, r, y: f'<tr class="{c}"><th>x</th><td class="Result"><span>{r}</span></td><td class="Payout"><span>{y}</span></td></tr>'      # noqa: E731
+    html = ('<div class="RaceData01">10:00発走 / <!-- <span> --> ダ1200m (右) / 天候:晴 / 馬場:稍 </div>' + row(1, 3, 4, '8.0') + row(2, 1, 1, '2.0') + row(3, 5, 3, '6.0') + row(4, 2, 2, '4.0') + row('中止', 4, 5, '30.0') + row('取消', 6, '', '---')
+            + pay('Tansho', 3, '800円') + pay('Fukusho', '3 1 5', '200円<br />110円<br />180円') + pay('Umaren', '1 3', '900円') + pay('Fuku3', '1 3 5', '1,500円') + pay('Tan3', '3 1 5', '12,300円') + pay('Wide', '1 3 3 5 1 5', '300円 500円 250円'))
+    res = V.parse_result(html)
+    assert res['sf'] == 'ダ' and set(res['fin']) == {1, 2, 3, 4, 5} and res['fin'][4][0] is None, res
+    assert res['pay']['三連単'] == {'3-1-5': 12300} and res['pay']['ワイド'] == {'1-3': 300, '3-5': 500, '1-5': 250} and V.parse_result('<p></p>') == {}
+    c = lambda no, rk, p, **k: {'馬番': no, '馬名': f'馬{no}', 'AI順位': rk, 'AI勝率': p, 'タグ': '', **k}                     # noqa: E731
+    rows = [c(6, 1, .3), c(3, 2, .3, 本線='ワイド 3-5 4.8 0.2', 一発='3 8.0 0.120 ★', 三連単='3-1-5:123.0/1-3-5:90.0 0.05', タグ='おいしい◎|巻き返し'), c(1, 3, .2), c(5, 4, .1), c(2, 5, .06), c(4, 6, .04, タグ=float('nan'))]
+    info = {'place': '中山', 'num': 1, 'title': '3歳以上1勝クラス'}
+    r = V.race('202606050701', info, rows, res, [c(1, 1, .4), c(3, 2, .3)])
+    assert [h['no'] for h in r['h']] == [3, 1, 5, 2, 4] and abs(sum(h['p'] for h in r['h']) - 1) < .01 and r['pre'] == 1, r       # 取消の馬は飛ばして次が◎
+    b = {x['k']: x['y'] for x in r['bets']}
+    assert b == {'◎の単勝': 800, '◎の複勝': 200, '馬連 ◎→〇▲△☆': 900, '三連複 ◎→〇▲△☆': 1500, '本線': 500, '🎯狙い撃ち': 800, '🎁三連単': 12300}, b
+    s = '\n'.join(V.text([dict(r, d='2026-12-26'), {}], ['2026-12-26'], skipped=1))
+    assert '◎は1勝・3着内1回（1R）' in s and '12,300円' in s and '💰7倍以上の◎: 1戦1勝' in s and '読めなかった1R' in s and 'nan' not in s, s
+    k = '\n'.join(V.text([dict(r, d=d) for d in ('2026-12-26', '2026-12-27')], ['2026-12-26', '2026-12-27'], weekend=True))
+    assert '土日のまとめ' in k and '日曜 1R 1勝' in k and '🥇 ◎馬3 8.0倍' in '\n'.join(V.race_list([r]))
+    assert V.race('1', info, rows[:1], res) == {}
+
+
+def test_oishii_tag():
+    """💰おいしい◎: AI1番手で7〜30倍・新AIの平地・新馬戦以外だけ。"""
+    import pandas as pd
+    import src.race_flags as rf
+    df = pd.DataFrame({'芝/ダート': ['芝'] * 5, 'AIの版': ['新'] * 5, '単勝オッズ': [7.0, 9.0, 2.0, 4.0, 5.0], 'オッズ取得': [True] * 5, '騎手': ['川田'] * 5, '新馬フラグ': [1, 0, 0, 0, 0]})
+    f = lambda d: ['おいしい◎' in x for x in rf.attach_today_flags(d)['前走フラグ']]                    # noqa: E731
+    assert f(df) == [True, False, False, False, False] and rf.tags_of('巻き返し|おいしい◎')[0][0] == '💰おいしい◎'
+    up = lambda o: df.assign(単勝オッズ=[o, 9.0, 2.0, 4.0, 5.0])                                     # noqa: E731
+    lem = df.assign(騎手=['ルメール'] + ['川田'] * 4, 単勝オッズ=[9.0, 9.0, 2.0, 4.0, 5.0])
+    for d in (up(6.9), up(30.0), df.assign(AIの版='旧'), df.assign(**{'芝/ダート': '障害'}), df.assign(新馬フラグ=1), df.assign(オッズ取得=[False] + [True] * 4), lem):
+        assert not any(f(d)), d
+
+
 def test_result_page_parsers():
     """結果ページの読み取り（2026-12-18）。2026/03〜 db.netkeiba の書式変更で
     馬場=良・天候=晴の固定値、レース名・上りが空になっていた回帰を防ぐ。HTML は実ページの抜粋。"""

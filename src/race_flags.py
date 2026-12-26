@@ -61,6 +61,10 @@ TAGS = {
     # 3,526頭で 複回76（見込み81・見込み超0.5%）・単回 4〜6番人気で65（見込み80）・前後半 −3/−7・5年すべてマイナス。
     # ダート・前走から36日以上・昇級で強い（docs/more_2026-12-21.md）
     '前走1人気負け': ('👎前走1番人気で負け', 'w'),
+    # AI の◎（1番手）なのに単勝7〜30倍（2026-12-26・新AIの平地・新馬戦以外・表示だけ・docs/nakayama_shiba_2026-12-26.md）。
+    # 学習外3年 385頭で 単回136（95%区間 101〜173・見込み77）・複回98。AI 2番手以下の同じオッズは 75〜87。
+    # 当たるのは8回に1回。年ごとに 153/164/84 と2026年は落ちている。確定オッズでの数字（オッズが2割動く想定だと下がる）。
+    'おいしい◎': ('💰おいしい◎', 'g'),
     # 前走6着以下（着順が後ろ半分）の馬を AI が3番手以内にした（2026-12-22・新AIの平地だけ・人気/オッズは条件に使わない）。
     # 学習外3年 3,566頭で 複回87（見込み81・見込み超100%・3年とも +5〜+9）・単回86（79）。同じ負け方でも AI 4番手以下は見込みどおり（66 vs 65）。
     # 旧「💪前走大敗でも人気」（前走7着以下・2〜3番人気）はこれに置き換えた（docs/tags_2026-12-22.md）
@@ -385,6 +389,7 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。
     転厩休み明け: tenkyu_flags（9番人気以下だけ）。
     滞在人気: 札幌・函館・小倉で 前走場 が同じ・休養日数 60日以内・1〜6番人気。
+    おいしい◎: 新AIの平地・新馬戦以外で AI の1番手が単勝 HON_LO〜HON_HI 倍（オッズは表示の判定だけ。ルメ人気薄とは重ねない）。
     巻き返し: 新AIの平地で AI 3番手以内・comeback()（前走6着以下で着順が後ろ半分）。人気・オッズは使わない。
     前走1人気負け: 前走人気 が1・最新_着順 が4以下・今回2〜6番人気。
     芝ダ得意厩舎 / 芝ダ苦手厩舎: 最新_芝ダート が芝で今走ダート・trainer_shiba_da.csv の区分（得意は1〜6番人気・苦手は4番人気以下）。
@@ -424,6 +429,7 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     lem = [False] * len(df)
     if ninki is not None and '騎手' in df.columns:
         lem = lemaire_long(df['騎手'], pd.to_numeric(df['単勝オッズ'], errors='coerce').where(ninki.notna()))
+    debut = '新馬フラグ' in df.columns and bool((pd.to_numeric(df['新馬フラグ'], errors='coerce') == 1).all())
     new_ai = 'AIの版' in df.columns and len(df) > 0 and str(df['AIの版'].iloc[0]) == '新'
     winter_mare = [False] * len(df)
     if race_date is not None and ninki is not None and '性齢' in df.columns:
@@ -516,6 +522,9 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
         if new_ai and i < TOP_AI and surf in ('芝', 'ダート') and '最新_着順' in df.columns:
             if comeback(df.at[idx, '最新_着順'], df.at[idx, '前走頭数'] if '前走頭数' in df.columns else None):
                 add.append('巻き返し')
+        if new_ai and i == 0 and nk is not None and surf in ('芝', 'ダート') and not lem[i] and not debut \
+                and HON_LO <= float(df.at[idx, '単勝オッズ']) < HON_HI:
+            add.append('おいしい◎')
         if lem[i]:
             add.append('ルメ人気薄')
         if add:
@@ -544,6 +553,10 @@ TOP_AI = 3
 
 # 🧢ルメール騎手の人気薄（2026-12-26・表示専用・docs/lemaire_2026-12-26.md）
 LEM_LO, LEM_HI = 8.0, 30.0
+
+
+# 💰おいしい◎: AI の1番手なのに単勝がこの範囲
+HON_LO, HON_HI = 7.0, 30.0
 
 
 def lemaire_long(jockeys, odds) -> list:
@@ -575,12 +588,13 @@ def tags_of(flag_str: str) -> list:
         elif g[0] not in used:
             used.add(g[0])
             out.append((f"{g[0]}（{'・'.join(g[2][x] for x in g[2] if x in fl)}）", g[1]))
-    return sorted(out, key=lambda t: (t[1] != 'g', '巻き返し' not in t[0]))
+    return sorted(out, key=lambda t: (t[1] != 'g', '💰' not in t[0], '巻き返し' not in t[0]))
 
 
 # 朝刊の「タグの見方」（src/reports.py）。タグを変えたらここも直す
 GUIDE = [
     ('g', '買い材料', [
+        ('💰おいしい◎', 'AIの1番手なのに単勝7〜30倍。世間が見落としている形。ただし当たるのは8回に1回くらい。新馬戦と障害には付けない。'),
         ('🔄巻き返し候補', '前走で大きく負けた（6着以下）のに、AIは3番手以内。人気は見ていない。'),
         ('🌀見えない不利', '記録に残らない前走の負け方。速い流れを先行・馬場の偏りに逆らった・いつもの位置が取れなかった・着順ほど差がない。'),
         ('🏇騎手に強み', '乗り替わりで大きく上の騎手になった、または腕の立つ騎手が人気薄に乗る。'),

@@ -290,14 +290,15 @@ REVIEW_MAX_CATCHUP = 4    # 1回の実行で処理する上限（Discord の連�
 
 
 def pending_review_dates(now, have, has_races,
-                         days=REVIEW_LOOKBACK_DAYS, cap=REVIEW_MAX_CATCHUP):
+                         days=REVIEW_LOOKBACK_DAYS, cap=REVIEW_MAX_CATCHUP, today=None):
     """振り返りが必要な日付（datetime.date）を古い順で返す。
 
     now: JST の現在時刻 / have: 履歴に記録済みの date 集合 /
     has_races: date を受け取り開催があれば True を返す関数。
+    today: 今日を対象に入れるか（auto_review.py が最終レースの結果を見て決める。None なら時刻だけで決める）。
     件数が cap を超えるときは新しい日を優先する。
     """
-    start = 0 if now.hour >= REVIEW_CUTOFF_HOUR else 1
+    start = 0 if (now.hour >= REVIEW_CUTOFF_HOUR if today is None else today) else 1
     found = []
     for i in range(start, days):
         d = now.date() - datetime.timedelta(days=i)

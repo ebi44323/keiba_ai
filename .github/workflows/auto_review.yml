@@ -16,10 +16,9 @@ name: 自動振り返り → Discord 通知
 #   無開催の平日は auto_review.py 側で「開催なし」を検知して静かに終了する
 #   （Discord 通知もアラートも出ない）。
 #
-# ※ 投稿は 18:00 JST（19:30→18:00 に変更 2026-09-19）。
-#   ⚠️ 夏場は最終レースが 18:30 頃まであるため、真夏は最終レースの結果が
-#      未確定のまま集計される可能性がある（秋冬は最終16:30〜17:00で問題なし）。
-#      真夏に不完全になる場合は 19:00〜19:30 に戻すか、確定レースのみ集計する調整を検討。
+# ★ 2026-12-26: 起動時刻ではなく「最終レースの結果が出たか」で始める（auto_review.py: _wait_today）。
+#   外部クロックは実際には 17:00 に動いていて、「18時前は当日を対象にしない」という決め打ちのせいで
+#   毎回空振りし、深夜の cron が投稿していた。早く起動したら結果が出るまで待つ（最大135分）。
 #
 # 【必要な GitHub Secrets】
 #   HF_TOKEN        - HuggingFace APIトークン（read/write権限）
@@ -40,11 +39,19 @@ on:
       weekend_summary:
         description: '土日合算まとめも送る (auto/yes/no・auto=日曜のみ)'
         default: 'auto'
+      no_post:
+        description: '確認用: Discord にも履歴にも書かず、本文を Summary に出す (true/false)'
+        default: 'false'
+
+# 待っている間に別の起動が来ても並べて1つずつ（後から来た方は「記録済み」で何もしない）
+concurrency:
+  group: auto-review-${{ github.event.inputs.no_post == 'true' && github.run_id || 'main' }}
+  cancel-in-progress: false
 
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 240
 
     steps:
       - name: リポジトリをチェックアウト
@@ -79,10 +86,12 @@ jobs:
           DISCORD_REVIEW_WEBHOOK_URL: ${{ secrets.DISCORD_REVIEW_WEBHOOK_URL }}
         run: |
           DATE_ARG="${{ github.event.inputs.date }}"
+          EXTRA=""
+          if [ "${{ github.event.inputs.no_post }}" = "true" ]; then EXTRA="--no-post"; fi
           if [ -n "$DATE_ARG" ]; then
-            python auto_review.py --date "$DATE_ARG"
+            python auto_review.py --date "$DATE_ARG" $EXTRA
           else
-            python auto_review.py
+            python auto_review.py $EXTRA
           fi
 
       # 日曜は当日の振り返りに続けて土日合算まとめも投稿する（ユーザー希望 2026-09-25）。
@@ -99,6 +108,7 @@ jobs:
           MODE="${MODE:-auto}"
           # 実行時刻の曜日ではなく、振り返りを終えた日曜を見る（cron遅延で月曜に回っても出す）
           SUNDAYS="${{ steps.review.outputs.sundays }}"
+          if [ "${{ github.event.inputs.no_post }}" = "true" ]; then MODE=no; fi
           if [ "$MODE" = "no" ]; then
             echo "weekend_summary=no のためスキップ"
           elif [ "$MODE" = "yes" ]; then

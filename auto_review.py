@@ -2,11 +2,11 @@
 自動振り返りスクリプト（GitHub Actions から呼び出し）
 - 指定日（デフォルト: 本日）の全レースを振り返り
 - 本命◎・期待値馬の成績を集計
-- 結果を Discord キュー（HF Hub）に書き込む
-- discord_notify.yml（5分毎）がキューを読んで Discord に送信する
+- 朝刊に出した印とタグを採点して Discord に送信する（本文は src/review.py）
+- 最終レースの前に起動したら、結果が出るまで待ってから始める
 
 使い方:
-  python auto_review.py [--date YYYYMMDD]
+  python auto_review.py [--date YYYYMMDD] [--no-post]
 
 必要な環境変数:
   HF_TOKEN        - HuggingFace API トークン（read/write 権限）
@@ -17,6 +17,7 @@ import os
 import sys
 import io
 import json
+import time
 import argparse
 import datetime
 import logging
@@ -62,8 +63,12 @@ with mock.patch("streamlit.cache_resource", _passthrough), \
     from src.inference import run_real_prediction
     from src.utils import classify_race_class
 from src.config import pending_review_dates, REVIEW_CUTOFF_HOUR, ana_mask
+from src.odds_log import snapshot_rows
 
 JST = pytz.timezone("Asia/Tokyo")
+NO_POST = False                    # --no-post: Discord にも HF Hub にも書かず、本文だけ確かめる
+RESULT_LAG_MIN = 12                # 最後のレースの発走から結果が出そろうまで（分）
+MAX_WAIT_MIN = 135                 # 結果を待つ上限（分）。17:00 に起動しても夏の最終 18:30 に間に合う
 
 
 def _chunk_lines(lines, limit: int = 1900):
@@ -88,145 +93,70 @@ def _chunk_lines(lines, limit: int = 1900):
     return chunks
 
 
-def _send_review_direct(stats: dict, rates: dict, date_label: str) -> bool:
-    """振り返り結果を Discord Webhook に直接送信する（GitHub Actions 用）"""
-    webhook_url = DISCORD_REVIEW_WEBHOOK_URL
-    if not webhook_url:
+def _post_lines(lines) -> bool:
+    """行のリストを Discord に送る（長ければ分けて送る）。no_post のときは送らず、Actions の Summary とログに出す。"""
+    chunks = _chunk_lines(lines)
+    if NO_POST:
+        body = "\n\n---\n\n".join(chunks)
+        logger.info(f"--no-post: Discord には送らない（{len(chunks)}通）\n{body}")
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                f.write(body + "\n")
+        return True
+    if not DISCORD_REVIEW_WEBHOOK_URL:
         logger.error("DISCORD_WEBHOOK_URL / DISCORD_REVIEW_WEBHOOK_URL が未設定のため Discord 送信をスキップ")
         return False
-
-    def _emoji(v):
-        if v >= 150: return "🔥"
-        if v >= 100: return "✅"
-        if v >= 70:  return "🟡"
-        return "❌"
-
-    tan_rate   = rates.get('tan_rate', 0)
-    fuku_rate  = rates.get('fuku_rate', 0)
-    choko_tan  = rates.get('choko_tan_rate', 0)
-    choko_fuku = rates.get('choko_fuku_rate', 0)
-    ana_tan    = rates.get('ana_tan_rate', 0)
-    ana_fuku   = rates.get('ana_fuku_rate', 0)
-    uma_rate   = rates.get('uma_rate', 0)
-    shiba_rate = rates.get('shiba_rate', 0)
-    dart_rate  = rates.get('dart_rate', 0)
-    races      = stats.get('honmei_races', 0)
-
-    lines = [
-        f"📊 **keiba-ebye 振り返りレポート** | {date_label}",
-        f"対象 {races}レース",
-        "",
-        "**【本命(◎) 成績・全レース】**",
-        "```",
-        f"単勝  {_emoji(tan_rate)} {tan_rate:6.1f}%   的中 {stats.get('honmei_tan_hits',0)}/{races}R",
-        f"複勝  {_emoji(fuku_rate)} {fuku_rate:6.1f}%   的中 {stats.get('honmei_fuku_hits',0)}/{races}R",
-        "```",
-        "",
-        f"**【買うべきレース判定】** 全{races}R → 🟢買い {stats.get('buy_races',0)}R / ⚠️見送り {stats.get('miokuri_races',0)}R",
-        "```",
-        f"買い◎単勝  {_emoji(rates.get('buy_tan_rate',0))} {rates.get('buy_tan_rate',0):6.1f}%   的中 {stats.get('buy_tan_hits',0)}/{stats.get('buy_races',0)}R",
-        f"買い◎複勝  {_emoji(rates.get('buy_fuku_rate',0))} {rates.get('buy_fuku_rate',0):6.1f}%   的中 {stats.get('buy_fuku_hits',0)}/{stats.get('buy_races',0)}R",
-        f"🔥勝負のみ  単{rates.get('kachi_tan_rate',0):.1f}% 複{rates.get('kachi_fuku_rate',0):.1f}%  ({stats.get('kachi_races',0)}R)",
-        "```",
-        "",
-        "**【超狙い馬(AI上位5頭 EV1.5+) ベタ買い】**",
-        "```",
-        f"単勝  {_emoji(choko_tan)} {choko_tan:6.1f}%   的中 {stats.get('choko_tan_hits',0)}/{int(stats.get('choko_invest',0)//100)}頭",
-        f"複勝  {_emoji(choko_fuku)} {choko_fuku:6.1f}%   的中 {stats.get('choko_fuku_hits',0)}/{int(stats.get('choko_invest',0)//100)}頭",
-        "```",
-        "",
-        "**【穴馬(6番人気以下×AI上位5頭) ベタ買い】**",
-        "```",
-        f"単勝  {_emoji(ana_tan)} {ana_tan:6.1f}%   的中 {stats.get('ana_tan_hits',0)}/{int(stats.get('ana_invest',0)//100)}頭",
-        f"複勝  {_emoji(ana_fuku)} {ana_fuku:6.1f}%   的中 {stats.get('ana_fuku_hits',0)}/{int(stats.get('ana_invest',0)//100)}頭",
-        "```",
-        "",
-        f"🌱 芝: {shiba_rate:.1f}%  🏜️ ダート: {dart_rate:.1f}%",
-        f"🔗 馬連: {uma_rate:.1f}%  📐 穴馬ワイド: {rates.get('wide_rate', 0):.1f}%",
-    ]
-
-    # ── モデルD 🎯穴馬マーク成績（機能5）─────────────────────────────
-    _d_bets = stats.get("d_ana_bets", 0)
-    if _d_bets > 0:
-        lines += [
-            "",
-            f"**【🎯モデルD穴馬マーク】** {_d_bets}頭",
-            "```",
-            f"複勝  {_emoji(rates.get('d_ana_fuku_rate',0))} 回収{rates.get('d_ana_fuku_rate',0):6.1f}%  的中率{rates.get('d_ana_fuku_hit_rate',0):5.1f}%",
-            f"単勝  {_emoji(rates.get('d_ana_tan_rate',0))} 回収{rates.get('d_ana_tan_rate',0):6.1f}%",
-            "```",
-        ]
-
-    # ── 本命◎ オッズ帯別ROI（機能2: favorite-longshot bias監視）──────────
-    _ob_rates = rates.get("honmei_oband", {})
-    if _ob_rates:
-        _ob_lines = ["", "**【本命◎ オッズ帯別 単勝ROI】**", "```"]
-        for _b in ['〜5', '5-15', '15+']:
-            _od = _ob_rates.get(_b, {"R": 0, "tan_roi": 0})
-            if _od["R"] > 0:
-                _ob_lines.append(f"{_b:>5}倍  {_emoji(_od['tan_roi'])} {_od['tan_roi']:6.1f}%   ({_od['R']}R)")
-        _ob_lines.append("```")
-        lines += _ob_lines
-
-    # ── 複勝率キャリブレーション監視（機能1）───────────────────────────
-    _pred_f = rates.get("honmei_pred_fuku_avg", 0.0)
-    _act_f  = rates.get("honmei_actual_fuku", 0.0)
-    _gap    = rates.get("fuku_calib_gap", 0.0)
-    # 乖離が大きい（|gap|>=15pp）ときは警告。過信(正)/過小(負)を明示。
-    if abs(_gap) >= 15.0 and stats.get("honmei_races", 0) >= 5:
-        _sign = "⚠️過信（予測が実績を上回る）" if _gap > 0 else "⚠️過小評価（予測が実績を下回る）"
-        _calib_line = f"🔎 複勝キャリブ: 予測{_pred_f:.1f}% vs 実{_act_f:.1f}% → 乖離{_gap:+.1f}pp {_sign}"
-    else:
-        _calib_line = f"🔎 複勝キャリブ: 予測{_pred_f:.1f}% vs 実{_act_f:.1f}%（乖離{_gap:+.1f}pp）"
-    # ── 勝率キャリブレーション監視（機能B）──
-    _wgap = rates.get("win_calib_gap", 0.0)
-    if abs(_wgap) >= 8.0 and stats.get("honmei_races", 0) >= 5:
-        _wsign = "⚠️過信" if _wgap > 0 else "⚠️過小評価"
-        _win_calib_line = (f"🎯 勝率キャリブ: 予測{rates.get('honmei_avg_ai',0):.1f}% "
-                           f"vs 実{rates.get('honmei_actual_win',0):.1f}% → 乖離{_wgap:+.1f}pp {_wsign}")
-    else:
-        _win_calib_line = (f"🎯 勝率キャリブ: 予測{rates.get('honmei_avg_ai',0):.1f}% "
-                           f"vs 実{rates.get('honmei_actual_win',0):.1f}%（乖離{_wgap:+.1f}pp）")
-    lines += [
-        "",
-        _calib_line,
-        _win_calib_line,
-        f"📈 本命AI勝率: 予測{rates.get('honmei_avg_ai',0):.1f}% vs 実勝者{rates.get('winner_avg_ai',0):.1f}%",
-    ]
-
-    # ── 券種別 収支（機能D）──
-    _ledger = rates.get("ledger", {})
-    if _ledger:
-        _led_lines = ["", "**【券種別 収支】**", "```"]
-        for _bt, _lv in _ledger.items():
-            if _lv.get("投資", 0) > 0:
-                _led_lines.append(
-                    f"{_bt:<5} {_emoji(_lv['回収率'])} 回収{_lv['回収率']:6.1f}%  "
-                    f"(投{_lv['投資']//100}点 / 払{_lv['払戻']}円)")
-        _led_lines.append("```")
-        lines += _led_lines
-
-    lines += [
-        "",
-        "-# keiba-ebye / 結果は参考情報です",
-    ]
-    # 情報量が増え 2000字上限を超えるため、行単位で 1900字以内に分割送信する。
-    chunks = _chunk_lines(lines)
-    try:
-        ok_all = True
-        for _ci, _c in enumerate(chunks):
-            resp = requests.post(
-                webhook_url,
-                json={"content": _c, "username": "keiba-ebye 📊"},
-                timeout=15,
-            )
+    ok_all = True
+    for i, c in enumerate(chunks):
+        try:
+            for _ in range(3):
+                resp = requests.post(DISCORD_REVIEW_WEBHOOK_URL, json={"content": c, "username": "keiba-ebye 📊"}, timeout=15)
+                if resp.status_code != 429:
+                    break
+                time.sleep(min(10, float(resp.json().get("retry_after", 2)) + .5))
             if resp.status_code not in (200, 204):
                 ok_all = False
-                logger.warning(f"Discord送信失敗 HTTP {resp.status_code} (chunk {_ci+1}/{len(chunks)}): {resp.text[:200]}")
-        return ok_all
+                logger.warning(f"Discord送信失敗 HTTP {resp.status_code} ({i+1}/{len(chunks)}): {resp.text[:200]}")
+        except Exception as e:
+            ok_all = False
+            logger.error(f"Discord送信エラー: {e}")
+    return ok_all
+
+
+def _build_report(races, date_hf, now_rows):
+    """朝刊に出した印とタグを採点した本文（src/review.py）。now_rows: {レースID: 振り返りで予想し直した行}（朝の記録が無いレースの代わり）。"""
+    from src import review as V
+    am = V.load_snap(HF_REPO_ID, HF_TOKEN, date_hf, "morning")
+    pre = V.load_snap(HF_REPO_ID, HF_TOKEN, date_hf, "pre")
+    rs = []
+    for r in races:
+        rid = str(r["id"])
+        rows = am.get(rid) or pre.get(rid) or now_rows.get(rid)
+        x = V.race(rid, r, rows, V.fetch_result(rid), pre.get(rid)) if rows else {}
+        if x:
+            rs.append({**x, "d": date_hf})
+        time.sleep(.4)
+    if not rs:
+        return [], []
+    logger.info(f"朝の記録 {sum(str(r['id']) in am for r in races)}R / 直前の記録 {len(pre)}R / 採点 {len(rs)}R")
+    tracks = []
+    try:
+        from src import evening, jra_ai, track_bias
+        state, _ = jra_ai.load()
+        if state is not None:
+            days = track_bias.ensure(date_hf, state)
+            tracks = evening.tracks(state, days, date_hf, sorted({(x["v"], int(x["sf"] == "ダ")) for x in rs if x["sf"] != "障"}))
     except Exception as e:
-        logger.error(f"Discord送信エラー: {e}")
-        return False
+        logger.warning(f"馬場診断をスキップ: {e}")
+    total = V._hub(HF_REPO_ID, HF_TOKEN, "review/total.json") or {}
+    total[date_hf] = V.summary(rs)
+    if not NO_POST:
+        try:
+            V._hub(HF_REPO_ID, HF_TOKEN, f"review/{date_hf}.json", rs)
+            V._hub(HF_REPO_ID, HF_TOKEN, "review/total.json", total)
+        except Exception as e:
+            logger.warning(f"振り返りの保存に失敗（投稿には影響なし）: {e}")
+    return V.text(rs, [date_hf], tracks, {k: v for k, v in total.items() if k <= date_hf}, len(races) - len(rs)), V.race_list(rs)
 
 
 def _send_alert(text: str) -> bool:
@@ -236,8 +166,8 @@ def _send_alert(text: str) -> bool:
     2026-04〜09 の数ヶ月間、集計0件でも無言 return していたため成績が蓄積されなかった問題への対策。
     """
     webhook_url = DISCORD_REVIEW_WEBHOOK_URL
-    if not webhook_url:
-        logger.error("Webhook 未設定のため警告送信をスキップ")
+    if NO_POST or not webhook_url:
+        logger.error(f"警告は送らない（no-post か Webhook 未設定）: {text}")
         return False
     try:
         resp = requests.post(
@@ -337,6 +267,7 @@ def run(date_str: str = None):
 
     # ── 機能A: レース×馬 明細（ai_race_history.csv に蓄積）─────────────────
     race_detail_rows = []
+    now_rows = {}
 
     # 集計スキップの内訳カウンタ（サイレント障害検知用）
     skip = {"infer_fail": 0, "infer_none": 0, "payout_fail": 0, "no_result": 0}
@@ -361,6 +292,7 @@ def run(date_str: str = None):
             skip["infer_none"] += 1
             continue
 
+        now_rows[str(r["id"])] = snapshot_rows(res_df, r["id"], "review", now)
         try:
             payouts = get_all_payouts(r["id"])
         except Exception as e:
@@ -714,11 +646,27 @@ def run(date_str: str = None):
             f"実行が早すぎる、または一部レースのスクレイプ失敗の可能性があります。"
         )
 
-    ok = _send_review_direct(stats, rates, date_label)
+    try:
+        body, listing = _build_report(races, date_hf, now_rows)
+    except Exception as e:
+        logger.exception("振り返りの本文を作れなかった")
+        body, listing = [], []
+        err = f"{type(e).__name__}: {str(e)[:200]}"
+    else:
+        err = "朝の記録か結果ページを読めなかった"
+    if not body:      # 中身を作れないときは数字だけでも出す
+        body = [f"📊 **きょうの振り返り** | {date_label}", f"◎ {races_n}戦{stats['honmei_tan_hits']}勝・3着内{stats['honmei_fuku_hits']}回　"
+                f"単{rates['tan_rate']:.0f}% 複{rates['fuku_rate']:.0f}%", f"-# くわしい採点は作れなかった（{err}）"]
+    ok = _post_lines(body)
+    if listing:
+        ok = _post_lines(listing) and ok
     if ok:
         logger.info("Discord 送信成功")
     else:
         logger.error("Discord 送信失敗")
+
+    if NO_POST:
+        return
 
     # ── HF Hub に ai_daily_history.csv を保存 ────────────────────────────
     try:
@@ -912,19 +860,53 @@ def _reviewed_dates():
         return None
 
 
+def wait_minutes(races, now):
+    """今日のレースが全部終わって結果が出るまであと何分か（0 なら今すぐ振り返れる）。待つには長すぎるなら None。"""
+    last = max((r["time"] for r in races if r.get("time")), default=None)
+    if last is None:
+        return 0 if now.hour >= REVIEW_CUTOFF_HOUR else None
+    m = (last + datetime.timedelta(minutes=RESULT_LAG_MIN) - now).total_seconds() / 60
+    return 0 if m <= 0 else (m if m <= MAX_WAIT_MIN else None)
+
+
+def _wait_today(have) -> bool:
+    """今日の振り返りを今回の実行でやるか。最終レースの前に起動したら、結果が出るまで待つ（v2026-12-26d）。
+    以前は「18時より前は当日を対象にしない」と決め打ちだったので、17:00 の起動が毎回空振りして深夜の投稿になっていた。"""
+    now = datetime.datetime.now(JST)
+    if have and now.date() in have:
+        return False
+    races = get_todays_races(now.strftime("%Y%m%d"))
+    if not races:
+        return now.hour >= REVIEW_CUTOFF_HOUR
+    m = wait_minutes(races, now)
+    if m is None:
+        return False
+    if m:
+        logger.info(f"最終レースの結果が出るまで {m:.0f}分 待つ")
+        time.sleep(m * 60)
+    last = max(races, key=lambda r: (r.get("time") or now, r["id"]))
+    for _ in range(12):                                    # 審議などで遅れることがあるので、確定まで最大36分見に行く
+        if get_all_payouts(last["id"]).get("tansho"):
+            break
+        logger.info(f"{last['place']}{last['num']}R がまだ確定していない。3分待つ")
+        time.sleep(180)
+    return True
+
+
 def resolve_targets() -> list:
     """対象日（YYYYMMDD）を古い順に返す。履歴に無い開催日をさかのぼって拾う。"""
-    now = datetime.datetime.now(JST)
     have = _reviewed_dates()
+    today = _wait_today(have)
+    now = datetime.datetime.now(JST)
     if have is None:
         # 履歴が読めないときは二重投稿を避けるため直近の1日だけにする
-        recent = now if now.hour >= REVIEW_CUTOFF_HOUR else now - datetime.timedelta(days=1)
+        recent = now if today else now - datetime.timedelta(days=1)
         return [recent.strftime("%Y%m%d")]
 
     def has_races(d):
         return bool(get_todays_races(d.strftime("%Y%m%d")))
 
-    return [d.strftime("%Y%m%d") for d in pending_review_dates(now, have, has_races)]
+    return [d.strftime("%Y%m%d") for d in pending_review_dates(now, have, has_races, today=today)]
 
 
 def _write_sundays_output(done: list):
@@ -942,7 +924,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="振り返り自動集計 → Discord 通知")
     parser.add_argument("--date", type=str, default=None,
                         help="対象日 YYYYMMDD（省略時は履歴に無い直近の開催日）")
+    parser.add_argument("--no-post", action="store_true", help="Discord にも HF Hub にも書かず、本文だけ作る（確認用）")
     args = parser.parse_args()
+    NO_POST = args.no_post
     done = []
     try:
         targets = [args.date] if args.date else resolve_targets()

@@ -206,6 +206,16 @@ def run(sat_str: str = None, sun_str: str = None):
     logger.info(f"取得: 土={found.get(sat_label)} 日={found.get(sun_label)}")
 
     msg = build_message(rows, sat_label, sun_label, found)
+    try:
+        from src import review as V
+        ds = [datetime.datetime.strptime(d, "%Y%m%d").strftime("%Y-%m-%d") for d in (sat_str, sun_str)]
+        got = {d: V._hub(HF_REPO_ID, HF_TOKEN, f"review/{d}.json") for d in ds}
+        if all(got.values()):      # 2日そろっていれば、日次と同じ採点（朝刊の印）で合算する
+            msg = "\n".join(V.text([r for d in ds for r in got[d]], ds, weekend=True))
+        else:
+            logger.info(f"review/ がそろっていないので従来のまとめを使う: {[d for d in ds if not got[d]]}")
+    except Exception as e:
+        logger.warning(f"新しいまとめを作れなかったので従来のまとめを使う: {e}")
 
     review_url = DISCORD_REVIEW_WEBHOOK_URL
     if not review_url:
