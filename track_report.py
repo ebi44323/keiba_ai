@@ -83,6 +83,48 @@ def shape_jra(snap: pd.DataFrame, hist: pd.DataFrame) -> pd.DataFrame:
                          '複': _num(m['複勝払戻']), 'p': _num(m['AI勝率']), 'タグ': m['タグ'], '印': m['印'], '人気順': _num(m['単勝オッズ']).groupby(m['レースID']).rank(method='first')})
 
 
+def moves(snap: pd.DataFrame, hist: pd.DataFrame) -> str:
+    """朝・直前・確定で単勝がどう動いたか。動き = log(あとの市場の勝率 / 前の市場の勝率) から、同じオッズ帯の中央値を引いたもの。
+    売れた馬・動かなかった馬・売れなかった馬が、あとの値段から見て走っているかを見る（2026-12-26・表示にも予想にも使っていない）。"""
+    k = ['レースID', '馬番']
+    a, b = snap.copy(), hist.copy()
+    for x in (a, b):
+        x['レースID'], x['馬番'] = x['レースID'].astype(str), _num(x['馬番'])
+        x['単勝オッズ'] = _num(x['単勝オッズ'])
+    a = a[a['単勝オッズ'] > 0]
+    w = a.drop_duplicates(k + ['時点'], keep='last').pivot(index=k, columns='時点', values='単勝オッズ').reset_index()
+    first = a.sort_values('時点').drop_duplicates(k)[k + ['AI勝率', 'AI順位', '馬名']]
+    d = w.merge(first, on=k).merge(b[k + ['日付', '単勝オッズ', '単勝払戻', '複勝払戻']].drop_duplicates(k), on=k).rename(columns={'単勝オッズ': '確定'})
+    d = d[d['確定'] > 0]
+    o = ['## 単勝の動き', f"{d['日付'].min()} 〜 {d['日付'].max()}・{d['レースID'].nunique()}R"]
+    pts = [c for c in ('morning', 'pre') if c in d.columns] + ['確定']
+    for i, p in enumerate(pts):
+        for q in pts[i + 1:]:
+            x = d[d[p].notna() & d[q].notna()].copy()
+            x = x[x.groupby('レースID')['馬番'].transform('size') >= 5]
+            x = x[x.groupby('レースID')['単勝払戻'].transform(lambda s: (_num(s) > 0).any())]
+            if x['レースID'].nunique() < 10:
+                continue
+            for c in (p, q):
+                x['q' + c] = 1 / x[c] / (1 / x[c]).groupby(x['レースID']).transform('sum')
+            v = np.log(x['q' + q] / x['q' + p])
+            x['動き'] = v - v.groupby(pd.cut(x[p], [0, 3, 5, 8, 15, 30, 60, 1e9])).transform('median')
+            x['勝'] = _num(x['単勝払戻']).gt(0) * 1.0
+            x['単'], x['複'] = _num(x['単勝払戻']).fillna(0), _num(x['複勝払戻']).fillna(0)
+            x['AI順位'], x['AI勝率'] = _num(x['AI順位']), _num(x['AI勝率'])
+            win = x[x['勝'] == 1]
+            o.append(f"\n### {p} → {q}（{x['レースID'].nunique()}R） logloss {p} {-np.log(win['q' + p]).mean():.3f} / {q} {-np.log(win['q' + q]).mean():.3f} / AI {-np.log(win['AI勝率'].clip(lower=1e-4)).mean():.3f}")
+            rows = []
+            for nm, g in (('全馬', x), ('AI 5位まで', x[x['AI順位'] <= 5]), ('◎', x[x['AI順位'] == 1]), ('◎で1番人気でない', x[(x['AI順位'] == 1) & (x['q' + q] < x.groupby('レースID')['q' + q].transform('max'))])):
+                for lb, lo, hi in (('売れなかった', -9, -.15), ('動かない', -.15, .15), ('売れた', .15, 9)):
+                    y = g[(g['動き'] > lo) & (g['動き'] <= hi)]
+                    if len(y):
+                        rows.append({'馬': nm, '動き': lb, '頭数': len(y), '勝ち': int(y['勝'].sum()), f'{p}の値段なら': y['q' + p].sum(), f'{q}の値段なら': y['q' + q].sum(),
+                                     '3着内': int((y['複'] > 0).sum()), '単回': y['単'].mean(), '複回': y['複'].mean()})
+            o.append(table(rows))
+    return '\n'.join(o) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--since', default='2026-12-22')
@@ -101,6 +143,10 @@ def main():
         out.append(report(shape_jra(pd.concat(snap), rd('ai_race_history.csv')), 'JRA（投稿した時点のタグ）'))
     else:
         out.append(report(pd.DataFrame(), 'JRA（投稿した時点のタグ）'))
+    try:
+        out.append(moves(pd.concat([rd(f) for f in files if f.startswith('odds_snap/') and f[10:20] >= a.since]), rd('ai_race_history.csv')))
+    except Exception as e:
+        out.append(f'## 単勝の動き\n集計できない: {type(e).__name__}: {e}\n')
     loc = [rd(f) for f in files if f.startswith('local_log/')]
     d = shape_local(pd.concat(loc)) if loc else pd.DataFrame(columns=['日付', '種別'])
     d = d[d['日付'] >= a.since]
