@@ -35,6 +35,7 @@ TAGS = {
     # 今走の材料（2026-12-19 追加・前走ではないが同じ列に載せる）。docs/jockey_weight_2026-12-19.md
     '騎手強化': ('🏇騎手強化', 'g'),   # 乗り替わりで大きく強い騎手に（複回80・見込み74・見込み超の確率99.6%・100未満）
     '軽量': ('⚖️軽量注意', 'w'),       # レース平均より2kg以上軽い（毎年 同じ人気帯より −2〜−12pt）
+    'ルメ人気薄': ('🧢ルメールの人気薄', 'w'),  # 単勝8〜30倍のルメール騎手（454頭で単回38・見込み80・5年ともマイナス・v2026-12-26a）
     '腕人気薄': ('🏅腕で人気薄', 'g'),  # 上位10%の騎手が8番人気以下に乗る（複回73・見込み67・見込み超の確率92%・100未満）
     '西遠征': ('🚚関東馬の西遠征', 'w'),
     # 上位3頭の支持（単勝の勝率の上位3頭の合計）が45%以下の混戦で9番人気以下（2026-12-21・表示だけ）。
@@ -379,6 +380,7 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     軽量: 斤量がレース平均より 2kg 以上軽い。
     腕人気薄: 騎手の残差 ≥ JTOP_TH かつ 単勝オッズ順で JTOP_NINKI 番人気以下（オッズ未取得の馬は付けない）。
     西遠征: 所属が美浦 かつ 競馬場が京都・阪神・中京。1〜5番人気 か AI上位5頭（df が勝率順に並んでいる前提）だけ。
+    ルメ人気薄: lemaire_long（オッズ未取得の馬は付けない）。
     混戦人気薄: 上位3頭の支持が KONSEN_TOP3 以下のレースで KONSEN_NINKI 番人気以下（オッズが8割以上取れたときだけ）。
     芝血統初ダ: turf_sire_first_dirt。1〜5番人気 か AI上位5頭だけ。
     転厩休み明け: tenkyu_flags（9番人気以下だけ）。
@@ -419,6 +421,9 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
     except Exception as e:
         logger.warning(f'芝血統の初ダートをスキップ: {e}')
         fd = [False] * len(df)
+    lem = [False] * len(df)
+    if ninki is not None and '騎手' in df.columns:
+        lem = lemaire_long(df['騎手'], pd.to_numeric(df['単勝オッズ'], errors='coerce').where(ninki.notna()))
     new_ai = 'AIの版' in df.columns and len(df) > 0 and str(df['AIの版'].iloc[0]) == '新'
     winter_mare = [False] * len(df)
     if race_date is not None and ninki is not None and '性齢' in df.columns:
@@ -511,6 +516,8 @@ def attach_today_flags(df: pd.DataFrame, race_date=None) -> pd.DataFrame:
         if new_ai and i < TOP_AI and surf in ('芝', 'ダート') and '最新_着順' in df.columns:
             if comeback(df.at[idx, '最新_着順'], df.at[idx, '前走頭数'] if '前走頭数' in df.columns else None):
                 add.append('巻き返し')
+        if lem[i]:
+            add.append('ルメ人気薄')
         if add:
             cur = [f for f in str(df.at[idx, '前走フラグ'] or '').split('|') if f]
             df.at[idx, '前走フラグ'] = '|'.join(cur + add)
@@ -534,6 +541,15 @@ GROUPS = [
 # 起きた事実だけのもの（次走は市場どおり）はタグにせず、「前走:」の行の文章で見せる
 MEMO_ONLY = ('被害', '出遅れ', 'ゲート', '疾病')
 TOP_AI = 3
+
+# 🧢ルメール騎手の人気薄（2026-12-26・表示専用・docs/lemaire_2026-12-26.md）
+LEM_LO, LEM_HI = 8.0, 30.0
+
+
+def lemaire_long(jockeys, odds) -> list:
+    """単勝8〜30倍のルメール騎手の馬。朝刊の注意と、🎯狙い撃ち／💥一発から外すのに使う。勝率・◎には使わない。"""
+    return [bool('ルメール' in str(j) and pd.notna(o) and LEM_LO <= float(o) < LEM_HI) for j, o in zip(jockeys, pd.to_numeric(pd.Series(list(odds)), errors='coerce'))]
+
 # AI 3番手以内の馬では効かない注意（学習外3年: 軽量 83 vs 83・前走1番人気で負け 80 vs 82・楽逃げ 82 vs 84）
 NO_TOP = ('軽量', '前走1人気負け', '楽逃げ好走')
 
@@ -574,6 +590,7 @@ GUIDE = [
         ('🪜障害2〜3戦目', '中山・京都・阪神・小倉の障害で、慣れてきたころ。')]),
     ('w', '注意', [
         ('❄️🏨🚚🌱', '冬の牝馬・滞在の人気馬・関東馬の西遠征・芝血統の初ダート。人気ほど走らない。'),
+        ('🧢ルメールの人気薄', 'ルメール騎手の単勝8〜30倍。AIは騎手の腕で高く見るが、この形は勝ち切れない。🎯💥の対象からも外す。'),
         ('🏚️厩舎の苦手条件', 'かっこの中の条件で、毎年人気ほど走らない厩舎。'),
         ('🗓️長い休み明け', '半年ぶりの人気馬、または厩舎が変わった休み明け。'),
         ('⚖️👎🐌', '軽量・前走1番人気で負け・前走楽逃げ。AIが4番手以下にした馬だけに付く。'),

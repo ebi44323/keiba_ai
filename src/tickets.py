@@ -250,13 +250,14 @@ STAR_P, STAR_EV = .08, 2.0
 WM, WA = .919, .133                  # 当たる見込み = 市場^WM × AI^WA（学習外3年で当てはめ。一発の馬で 見込み11.4%・実際11.8%）
 
 
-def value_bet(p, nos, names, odds) -> dict:
-    """p: AI の勝率・odds: 単勝オッズ（取れていない馬は NaN）。並びは同じ順。→ {no, nm, i 行, o, p, mk 世間, hit, star, floor}。無ければ {}。"""
+def value_bet(p, nos, names, odds, skip=None) -> dict:
+    """p: AI の勝率・odds: 単勝オッズ（取れていない馬は NaN）。並びは同じ順。→ {no, nm, i 行, o, p, mk 世間, hit, star, floor}。無ければ {}。
+    skip: 選ばない馬（🧢ルメール騎手の人気薄。外すと一発 90.5→90.7・狙い撃ち 107→109・docs/lemaire_2026-12-26.md）。"""
     p, o = np.asarray(p, float), np.asarray(odds, float)
     ok = np.isfinite(o) & (o >= 1) & np.isfinite(p) & (p > 0)
     if len(p) < 5 or ok.mean() < .8:
         return {}
-    c = np.where(ok & (p >= V_MIN) & (o <= V_CAP))[0]
+    c = np.where(ok & (p >= V_MIN) & (o <= V_CAP) & ~(np.zeros(len(p), bool) if skip is None else np.asarray(skip, bool)))[0]
     if not len(c):
         return {}
     i = int(c[np.argmax(p[c] * o[c])])
@@ -295,7 +296,8 @@ def from_df(df, unraced=False, debut=False, wide=None, tri=None) -> dict:
         o = num('単勝オッズ')
         if 'オッズ取得' in df.columns:
             o = o.where(df['オッズ取得'].fillna(False).astype(bool))
-        t['val'] = value_bet(p, nos, list(df['馬名']), o.values)
+        from src.race_flags import lemaire_long
+        t['val'] = value_bet(p, nos, list(df['馬名']), o.values, lemaire_long(df['騎手'], o) if '騎手' in df.columns else None)
         w = wide_pick(p, m.values, nos, wide) if wide and not m.isna().any() else {}
         if w:                                                        # 初出走の馬がいても、新馬戦でなければ買う（学習外 1,452R で 100）
             s = shape(p / p.sum())

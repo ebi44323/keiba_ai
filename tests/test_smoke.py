@@ -808,6 +808,21 @@ def test_tickets():
     assert not t['go'] and '見送り' in K.text(t) and K.build([.5, .5], [1, 2]) == {}
 
 
+def test_lemaire_long():
+    """🧢ルメール騎手の単勝8〜30倍: 注意タグが付き、🎯💥から外れる。勝率・並びは変わらない。オッズ未取得・8倍未満・ほかの騎手には付かない。"""
+    import pandas as pd
+    from src import tickets as K
+    from src.race_flags import attach_today_flags, lemaire_long, tags_of
+    assert lemaire_long(['ルメール', 'ルメール', 'ルメール', '武豊', None], [14.1, 7.9, 30.0, 14.1, None]) == [True, False, False, False, False]
+    p = [.35, .2, .15, .10, .10, .06, .04]
+    df = pd.DataFrame({'馬番': range(1, 8), '馬名': [f'ウマ{i}' for i in range(7)], '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': [2.2, 4.0, 6.0, 21.0, 9.0, 25.0, 90.0], 'オッズ取得': True,
+                       '芝/ダート': '芝', '新馬フラグ': 0., '騎手': ['武豊'] * 3 + ['ルメール'] + ['武豊'] * 3, '斤量': 56., '競馬場': '中山'})
+    a = attach_today_flags(df)
+    assert [i for i, f in enumerate(a['前走フラグ']) if 'ルメ人気薄' in f] == [3] and ('🧢ルメールの人気薄', 'w') in tags_of(a['前走フラグ'].iloc[3])
+    assert list(a['勝率(AI予測)']) == p and K.from_df(df)['val']['no'] != 4 and K.from_df(df.assign(騎手='武豊'))['val']['no'] == 4
+    assert not any('ルメ人気薄' in f for f in attach_today_flags(df.assign(オッズ取得=False))['前走フラグ'])
+
+
 def test_value_bet():
     """一発: 勝率×オッズ最大の馬・狙い撃ちの基準・当たる見込みは市場寄り・新馬戦/障害/オッズ不足では出さない。"""
     import numpy as np
