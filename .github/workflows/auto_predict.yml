@@ -54,7 +54,7 @@ permissions:
 jobs:
   predict:
     runs-on: ubuntu-latest
-    timeout-minutes: 40   # 14:30 の回は夕刊（残り約10レースの予想し直し）も作る
+    timeout-minutes: 40   # 14:00 の回は夕刊（残り約10レースの予想し直し）も作る
 
     steps:
       - name: リポジトリをチェックアウト
@@ -91,7 +91,7 @@ jobs:
           WMAX=${{ github.event.inputs.window_max || '28' }}
           python predict_auto.py --window-min $WMIN --window-max $WMAX
 
-      # 夕刊（2026-12-22〜）: 14:15〜15:30 の最初の回だけ動く。残りのレースを当日の馬場と結果を入れて予想し直し、
+      # 夕刊（2026-12-22〜）: 14:00〜15:30 の最初の回だけ動く。残りのレースを当日の馬場と結果を入れて予想し直し、
       # Discord に1通投稿して、朝刊のページを夕刊に差し替える。ほかの回と開催の無い日は何もしない。
       - name: 夕刊
         if: always()

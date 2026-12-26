@@ -9,7 +9,7 @@ HuggingFace Spaces にデプロイ。GitHub push → sync.yml → HF自動反映
 - 形式: `v年-月-日+アルファベット`（同日複数回は a→b→c と増やす）
 - 例: `v2026-03-28a`、`v2026-03-28b`
 - **用途**: HF Space Filesタブでコード到達確認・アプリ画面で起動確認に使う
-- 現在: `v2026-12-26a`
+- 現在: `v2026-12-26b`
 
 ---
 
@@ -25,7 +25,7 @@ train_and_push.py          ローカル再学習→HF Hub保存スクリプト�
 build_horse_tables.py      馬ごとの過去走テーブルだけを作り直し HF Hub に置く（再学習ではない・weekly_update.yml が実行）
 predict_auto.py            発走前自動予想スクリプト（GitHub Actions経由）
 auto_morning.py            朝刊 全レース予想→Discord投稿スクリプト（土日 7:00 JST）
-auto_evening.py            夕刊（開催日の 14:15〜15:30 の最初の回だけ。auto_predict.yml の最後が呼ぶ。Discord 1通＋朝刊のページを差し替え）
+auto_evening.py            夕刊（開催日の 14:00〜15:30 の最初の回だけ。auto_predict.yml の最後が呼ぶ。Discord 1通＋朝刊のページを差し替え）
 auto_review.py             当日振り返りスクリプト（土日 18:00 JST）
 health_check.py            週末ヘルスチェック（日曜21:00・成績CSV未蓄積を検知しDiscord警告）
 auto_weekend_summary.py    土日合算まとめ→Discord投稿スクリプト
@@ -485,7 +485,7 @@ git push origin main
   地方・海外の成績は手元に無いので、文は必ず「JRAで」「JRAのG1」と書く。2021年以前から走っている馬は通算と書かない（`Horse.whole`）。騎手が馬を「選んだ」など心情は書かない。
   騎手・調教師の通算は `career_base.csv`（2021年までの勝ち数＝JRA公式の通算−手元の勝ち数。2026年の勝ち数は公式と全員一致を確認）＋手元の勝ち数。日曜は土曜の勝ち分を `track_days.json`（`top` の `j` `tr`）から足し、
   今日の場の前日12Rが全部そろわなければ節目とリーディングの話は出さない。夕刊も出さない。zip が14日以上古いと全部出さない。Claude が書くコラムは保留（ユーザー判断）。
-- **夕刊（v2026-12-22d）**: 14:30 ごろ残りのレースを予想し直す。`posted_races.json` の `evening` で1日1回。`morning-report` ブランチを夕刊で上書きし（`meta.json` の `edition`）、
+- **夕刊（v2026-12-22d・v2026-12-26b で 14:00 開始・定期タスクは 14:05 に前倒し。旧 14:15 開始・14:46 差し替えでは10Rの発走に間に合わなかった）**: 14:00 ごろ残りのレースを予想し直す。`posted_races.json` の `evening` で1日1回。`morning-report` ブランチを夕刊で上書きし（`meta.json` の `edition`）、
   Claude の定期タスクが同じアーティファクトへ載せる。試し刷りは auto_predict.yml の `evening_date`（投稿せず `evening-test` ブランチへ）。
 - 診断（calibration_report）は 2026-12-26 以降だけを見る。
 

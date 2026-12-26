@@ -1,6 +1,6 @@
-"""夕刊: 14時半ごろ、まだ走っていないレースを当日の馬場と結果を入れて予想し直し、朝刊を夕刊に差し替える（2026-12-22〜）。
+"""夕刊: 14時ごろ、まだ走っていないレースを当日の馬場と結果を入れて予想し直し、朝刊を夕刊に差し替える（2026-12-22〜）。
 
-- auto_predict.yml の毎回の最後に呼ばれる。開催日の 14:15〜15:30（JST）の最初の1回だけ動き、ほかは何もしない
+- auto_predict.yml の毎回の最後に呼ばれる。開催日の 14:00〜15:30（JST）の最初の1回だけ動き、ほかは何もしない
   （投稿済みの目印は posted_races.json の `evening`）。外部クロックの起動は増やしていない。
 - 中身: 馬場診断（内外・前後・時計）／朝の◎の答え合わせ／朝からの変化／残りレースの最新の予想。
 - 出力: Discord に1通（HTML 添付）と、morning_out/（ワークフローが morning-report ブランチへ置く）。
@@ -18,7 +18,7 @@ import auto_morning as M
 
 logger = M.logging.getLogger('auto_evening')
 MARK = 'evening'
-START, END = datetime.time(14, 15), datetime.time(15, 30)
+START, END = datetime.time(14, 0), datetime.time(15, 30)      # 2026-12-26: 14:15 → 14:00（ページの差し替えが10Rの発走に間に合わなかった）
 PICKS_URL = 'https://raw.githubusercontent.com/{repo}/morning-report/picks.json'
 
 
