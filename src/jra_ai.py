@@ -940,6 +940,17 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
         p = p0 * np.exp(dv)
         p = p / p.sum()
         why = [sorted(w + [('馬場の偏り', round(float(b), 3))], key=lambda q: -q[1]) for w, b in zip(why, dv)]
+    if int(x['sf'].iloc[0]) < 2:
+        # コースの癖の残り（中山の芝だけ・v2026-12-26c・docs/nakayama_shiba_2026-12-26.md）
+        from src import track_bias as T
+        dv = T.fixed(str(entries['場'].iloc[0]), int(x['sf'].iloc[0]), x['crm'], x['馬番'])
+        if dv.any():
+            p = p * np.exp(dv)
+            p = p / p.sum()
+            for w, b in zip(why, dv):
+                d = dict(w)
+                d['コース・枠'] = round(d.get('コース・枠', 0.0) + float(b), 3)
+                w[:] = sorted(d.items(), key=lambda q: -q[1])
     pp = x['pp'].values if 'pp' in x.columns else np.full(len(x), np.nan)
     out = pd.DataFrame({'pp': pp, 'known': x['c1mean'].notna().values, 'win': p, 'win0': p0, 'place': place_prob(p, len(x), coef), 'RT': x['RT'].values, 'RTv': x['RTv'].values,
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})

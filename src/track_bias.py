@@ -29,6 +29,9 @@ BASE_F = {0: -0.1889, 1: -0.3178}
 BASE_G = {'中京0': -.1277, '中京1': .0203, '中山0': -.0783, '中山1': .024, '京都0': -.0428, '京都1': -.0707, '函館0': -.0465,
           '函館1': -.0116, '小倉0': .0791, '小倉1': -.1002, '新潟0': .0786, '新潟1': .1276, '札幌0': -.0482, '札幌1': .1595,
           '東京0': .0216, '東京1': .0709, '福島0': -.091, '福島1': .0036, '阪神0': -.1928, '阪神1': .0633}
+# AI の見立てに残っていたコースの癖（前後・内外。マイナス = 前・内を上げる）。中山の芝だけ、前に行く馬と内の馬番を3年とも低く見ていた。
+# 縮めた係数（ridge 30）。ほかの19コースは残した年で良くならないか、頭数が足りないので入れない。docs/nakayama_shiba_2026-12-26.md
+FIXED = {'中山0': (-.26, -.22)}
 SUMS = ['rid', '日付', '場', 'sf', 'R', 'a', 'b', 'c', 'e']
 
 
@@ -260,6 +263,17 @@ def shift(bias: dict, crm, uma) -> np.ndarray:
     u = np.asarray(uma, float)
     g0 = (u - 1) / max(len(u) - 1, 1) - .5
     x = COEF_F * bias['F'] * pos + COEF_G * bias['G'] * np.nan_to_num(g0)
+    return x - x.mean()
+
+
+def fixed(venue: str, sf: int, crm, uma) -> np.ndarray:
+    """AI がいつも低く見ているコースの癖の分（FIXED のコースだけ・それ以外は0）。勝率（対数）に足す。オッズ不使用。"""
+    c = FIXED.get(f'{venue}{int(sf)}')
+    u = np.asarray(uma, float)
+    if c is None or len(u) < 2:
+        return np.zeros(len(u))
+    pos = pd.Series(np.asarray(crm, float)).fillna(.5).values
+    x = c[0] * pos + c[1] * np.nan_to_num((u - 1) / (len(u) - 1) - .5)
     return x - x.mean()
 
 

@@ -560,6 +560,11 @@ def test_track_bias():
     assert np.allclose(T.apply(p, {'F': 0., 'G': 0.}, crm, uma), p), '偏りが無ければ勝率は変わらない'
     L = T.level({'F': 0., 'G': .2})
     assert L['lg'] == 2 and '外' in L['gt'] and L['lf'] == 0
+    # コースの癖の残り（v2026-12-26c）: 中山の芝だけ、内と前を上げる。ほかは0
+    d = T.fixed('中山', 0, np.full(n, .5), uma)
+    assert all(np.diff(d) < 0) and abs(d.sum()) < 1e-9 and abs(d[0] - .11) < 1e-9, d
+    assert all(np.diff(T.fixed('中山', 0, np.linspace(0, 1, n), np.full(n, 5))) < 0)
+    assert not T.fixed('中山', 1, crm, uma).any() and not T.fixed('東京', 0, crm, uma).any()
     # 当日のレースは「今のレース番号−2」まで
     runs = pd.DataFrame([{'rid': '202606010199', '日付': pd.Timestamp('2026-12-01'), '場': '中山', 'sf': 1, '馬番': i + 1, '頭数': n,
                           'c1': i / 9, 'RT': 0., 'RTp': .1 * i, '着順': i + 1} for i in range(n)])
