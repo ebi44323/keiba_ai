@@ -790,7 +790,7 @@ def generate_pdf_report(results_list, ev_threshold=1.5, all_memos: dict = None, 
             logger.warning(f'きょうの物語をスキップ: {type(_se).__name__}: {_se}')
         from src.sports_view import PAGES_CSS, SPORTS_CSS, SPORTS_JS
         from src.memo_ui import MEMO_CSS, MEMO_HTML, MEMO_JS
-        eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves')}
+        eve = {k: v for k, v in (extra or {}).items() if k in ('tracks', 'score', 'moves', 'cush')}
         html = (_MORNING_TEMPLATE
                 .replace('__SPORTS_CSS__', PAGES_CSS + SPORTS_CSS + MEMO_CSS).replace('__MEMO_HTML__', MEMO_HTML).replace('__MEMO_JS__', MEMO_JS).replace('__SPORTS_JS__', SPORTS_JS)
                 .replace('__EVE__', json.dumps(_esc_tree(eve), ensure_ascii=False))

@@ -238,6 +238,8 @@ function evTracks(){
       +(t.w.length?'<details><summary>勝ち馬の位置</summary>'+t.w.map(w=>'<div>'+w.R+'R '+w.no+'番（'+w.n+'頭）'+(w.c?w.c+'番手':'')+'</div>').join('')+'</details>':'')+'</div>').join('')+'</div>'
       +'<p class="fp-n">印の位置は、力どおりなら真ん中。力の見込みより走れた馬が外（内）・後ろ（前）に多いほど寄ります。勝率にも反映しています。</p>';
   }
+  if(e.cush&&e.cush.length) h+='<div class="evh">芝のクッション値</div><div class="trk">'+e.cush.map(t=>'<div class="tk"><h4>'+t.v+' <span class="num">'+t.x.toFixed(1)+'</span><small>'+t.t+'</small></h4><p><b>'+t.w+'</b>（'+t.v+'の平均 '+t.a.toFixed(1)+'）</p></div>').join('')+'</div>'
+      +'<p class="fp-n">JRA発表の芝の硬さ。大きいほど硬い。足しても当たりは良くならなかったので、勝率と印には使っていません。</p>';
   return h;
 }
 function evNews(){

@@ -4,11 +4,46 @@
   picks(...)    … 朝の印を残しておく小さな表（picks.json）。夕刊の答え合わせと「朝からの変化」に使う
   build(...)    … 夕刊: 馬場診断・朝の答え合わせ・朝からの変化
 """
+import re
 import statistics
 
 import pandas as pd
 
 SF = {0: '芝', 1: 'ダート'}
+# 芝のクッション値（JRA公式・表示だけ。予想には使わない＝docs/cushion_2026-12-26.md）。場ごとの平均とばらつきは 2023/12〜2026/11
+CUSH_URL = 'https://www.jra.go.jp/keiba/baba/_data_cushion.html'
+CUSH = {'札幌': (7.6, .41), '函館': (7.3, .54), '福島': (9.3, .40), '新潟': (9.3, .42), '東京': (9.5, .36), '中山': (9.6, .78),
+        '中京': (9.6, .63), '京都': (10.2, .82), '阪神': (9.0, .38), '小倉': (9.2, .67)}
+
+
+def parse_cushion(html: str, date) -> dict:
+    """JRA の馬場情報の部品ページ → {場: その日（無ければ前日）の一番新しいクッション値}。古い開催の値は返さない。"""
+    day, out = pd.Timestamp(date).normalize(), {}
+    for v, body in re.findall(r'<div id="rc\w+" title="([^"]+)">(.*?)(?=<div id="rc|\Z)', html, re.S):
+        if v not in CUSH:
+            continue
+        for mo, d, h, mi, x in re.findall(r'(\d+)月(\d+)日[^<\d]*(\d+)時(\d+)分</div>\s*<div class="cushion">\s*([\d.]+)', body):
+            t = pd.Timestamp(day.year - (int(mo) > day.month), int(mo), int(d))
+            if not 0 <= (day - t).days <= 1:
+                continue
+            a, sd = CUSH[v]
+            z = (float(x) - a) / sd
+            w = 'ふつう' if abs(z) < .7 else ('' if abs(z) < 1.5 else 'かなり') + ('硬め' if z > 0 else '柔らかめ')
+            k = (t, int(h), int(mi))
+            if v not in out or k > out[v]['_']:
+                out[v] = {'v': v, 'x': float(x), 'a': a, 'w': w, 't': f"{'前日' if t < day else '今日'}{int(h)}時{int(mi):02d}分", '_': k}
+    return {v: {k: y for k, y in e.items() if k != '_'} for v, e in out.items()}
+
+
+def cushion(date, venues) -> list:
+    """今日芝を使う場のクッション値。読めなければ空（出さないだけ）。"""
+    try:
+        from src.config import http_get
+        r = http_get(CUSH_URL, timeout=10, retries=1)
+        got = parse_cushion(r.content.decode('cp932', 'ignore'), date) if r.status_code == 200 else {}
+    except Exception:                                                                 # noqa: BLE001
+        got = {}
+    return [got[v] for v in venues if v in got]
 
 
 def _i(v):
@@ -113,4 +148,4 @@ def moves(pk: dict, results: list) -> list:
 
 def build(state, days, date, results: list, pk: dict) -> dict:
     vs = sorted({(r['place'], 1 if 'ダ' in str(r.get('track', '')) else 0) for r in results if '障' not in str(r.get('track', ''))})
-    return {'tracks': tracks(state, days, date, vs), 'score': score(pk, days), 'moves': moves(pk, results)}
+    return {'cush': cushion(date, [v for v, s in vs if s == 0]), 'tracks': tracks(state, days, date, vs), 'score': score(pk, days), 'moves': moves(pk, results)}

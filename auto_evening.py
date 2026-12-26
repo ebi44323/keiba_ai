@@ -46,6 +46,7 @@ def discord_text(label: str, eve: dict, results: list, first: str) -> str:
         L.append('**馬場診断**')
         for t in eve['tracks']:
             L.append(f"・{t['v']}{t['s']}{'（' + t['b'] + '）' if t['b'] else ''}: {t['gt']}・{t['ft']}" + (f"・{t['tm']}" if t.get('tm') else ''))
+        L += [f"・{c['v']}芝のクッション値 {c['x']:.1f}（{c['w']}・平均{c['a']:.1f}）" for c in eve.get('cush') or []]
         L.append('')
     s = eve['score']
     if s['n']:

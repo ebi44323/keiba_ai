@@ -653,6 +653,19 @@ def test_evening_material():
     assert len(m) == 1 and m[0]['chg'] and m[0]['x'] == '1番エー' and '重から不良' in m[0]['why'], m
 
 
+def test_cushion():
+    """クッション値: その日の一番新しい値を読み、無ければ前日、古い開催は出さない。"""
+    from src import evening as E
+    u = lambda t, x: f'<div class="unit"><div class="time">{t}</div>\n<div class="cushion">{x}</div></div>'                   # noqa: E731
+    h = ('<div id="rcA" title="中山">' + u('12月26日（土曜）7時00分', '8.0') + u('12月25日（金曜）10時30分', '7.7') + '</div><div id="rcB" title="阪神">'
+         + u('12月25日（金曜）10時00分', '9.1') + '</div><div id="rcC" title="中京">' + u('12月20日（日曜）6時30分', '10.1') + '</div>')
+    g = E.parse_cushion(h, '2026-12-26')
+    assert set(g) == {'中山', '阪神'} and g['中山'] == {'v': '中山', 'x': 8.0, 'a': 9.6, 'w': 'かなり柔らかめ', 't': '今日7時00分'}, g
+    assert g['阪神']['w'] == 'ふつう' and g['阪神']['t'].startswith('前日')
+    assert E.parse_cushion('', '2026-12-26') == {} and set(E.parse_cushion(h, '2026-12-27')) == {'中山'}
+    assert '前日7時00分' == E.parse_cushion(h, '2026-12-27')['中山']['t']
+
+
 def test_sports_view():
     """朝刊: 2つの見た目が入り、置き換え忘れの目印が残っていない。夕刊は題字が変わる。"""
     import pandas as pd
