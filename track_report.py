@@ -149,7 +149,7 @@ def pair_moves(snap: pd.DataFrame, final: dict) -> tuple:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--since', default='2026-12-22')
-    ap.add_argument('--dump', default='', help='朝・直前の記録を1つの CSV に書き出すファイル名')
+    ap.add_argument('--raw', action='store_true', help='朝・直前の単勝オッズを1頭1行でログに出す（手元での検証用）')
     a = ap.parse_args()
     from huggingface_hub import HfApi, hf_hub_download
     repo, tok = os.environ['HF_REPO_ID'], os.environ['HF_TOKEN']
@@ -182,8 +182,10 @@ def main():
                         final[str(j['rid'])] = j['t']
         t, _ = pair_moves(al, final) if '本線' in al.columns else ('## 本線のオッズの動き\nまだ記録がない\n', None)
         out.append(t)
-        if a.dump:
-            al.to_csv(a.dump, index=False)
+        if a.raw:
+            for r in al.itertuples(index=False):
+                r = r._asdict() if hasattr(r, '_asdict') else r
+                print('RAW', *[r.get(c, '') for c in ('時点', 'レースID', '馬番', '単勝オッズ', 'AI勝率', '記録時刻')], str(r.get('本線') or '').replace(' ', '_'), sep=',')
     except Exception as e:
         out.append(f'## 本線のオッズの動き\n集計できない: {type(e).__name__}: {e}\n')
     loc = [rd(f) for f in files if f.startswith('local_log/')]
