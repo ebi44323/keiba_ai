@@ -125,9 +125,31 @@ def moves(snap: pd.DataFrame, hist: pd.DataFrame) -> str:
     return '\n'.join(o) + '\n'
 
 
+def pair_moves(snap: pd.DataFrame, final: dict) -> tuple:
+    """投稿した本線（ワイド・馬連）のオッズが締切までにどう動いたか。final: {レースID: {券種番号: {組: オッズ}}}（odds_final/）。→ (表の文字, 明細)"""
+    kinds, rows = {'馬連': '4', 'ワイド': '5'}, []
+    for _, r in snap[snap['本線'].fillna('').astype(str).str.count(' ') == 3].iterrows():
+        k, c, o, h = str(r['本線']).split(' ')
+        if k not in kinds or c.count('-') != 1 or not float(o):
+            continue
+        a, b = sorted(map(int, c.split('-')))
+        f = (final.get(str(r['レースID']), {}).get(kinds[k]) or {}).get(f'{a:02d}{b:02d}')
+        f = f[0] if isinstance(f, (list, tuple)) else f
+        if f:
+            rows.append({'レースID': str(r['レースID']), '時点': r['時点'], '券種': k, '組': c, 'その時': float(o), '締切': float(f), '見込み': float(h)})
+    d = pd.DataFrame(rows)
+    if not len(d):
+        return '## 本線のオッズの動き\nまだ記録がない\n', d
+    d['比'] = d['締切'] / d['その時']
+    t = [{'時点': k[0], '券種': k[1], '組': len(g), '平均の比': f"{np.exp(np.log(g['比']).mean()):.2f}", '下がった%': (g['比'] < 1).mean() * 100, '1割以上下落%': (g['比'] < .9).mean() * 100}
+         for k, g in d.groupby(['時点', '券種'])]
+    return '## 本線のオッズの動き（投稿した時点 → 締切）\n' + table(t) + '\n', d
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--since', default='2026-12-22')
+    ap.add_argument('--dump', default='', help='朝・直前の記録を1つの CSV に書き出すファイル名')
     a = ap.parse_args()
     from huggingface_hub import HfApi, hf_hub_download
     repo, tok = os.environ['HF_REPO_ID'], os.environ['HF_TOKEN']
@@ -147,6 +169,23 @@ def main():
         out.append(moves(pd.concat([rd(f) for f in files if f.startswith('odds_snap/') and f[10:20] >= a.since]), rd('ai_race_history.csv')))
     except Exception as e:
         out.append(f'## 単勝の動き\n集計できない: {type(e).__name__}: {e}\n')
+    try:
+        import gzip
+        import json
+        al = pd.concat([rd(f) for f in files if f.startswith('odds_snap/') and f[10:20] >= a.since])
+        final = {}
+        for f in files:
+            if f.startswith('odds_final/') and f[11:21] >= a.since:
+                with gzip.open(hf_hub_download(repo, f, repo_type='dataset', token=tok), 'rt', encoding='utf-8') as fh:
+                    for ln in fh:
+                        j = json.loads(ln)
+                        final[str(j['rid'])] = j['t']
+        t, _ = pair_moves(al, final) if '本線' in al.columns else ('## 本線のオッズの動き\nまだ記録がない\n', None)
+        out.append(t)
+        if a.dump:
+            al.to_csv(a.dump, index=False)
+    except Exception as e:
+        out.append(f'## 本線のオッズの動き\n集計できない: {type(e).__name__}: {e}\n')
     loc = [rd(f) for f in files if f.startswith('local_log/')]
     d = shape_local(pd.concat(loc)) if loc else pd.DataFrame(columns=['日付', '種別'])
     d = d[d['日付'] >= a.since]
