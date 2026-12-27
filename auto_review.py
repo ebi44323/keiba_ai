@@ -149,7 +149,7 @@ def _build_report(races, date_hf, now_rows):
     for r in races:
         rid = str(r["id"])
         rows = am.get(rid) or pre.get(rid) or now_rows.get(rid)
-        x = V.race(rid, r, rows, V.fetch_result(rid), pre.get(rid)) if rows else {}
+        x = V.race(rid, r, rows, V.fetch_result(rid), pre.get(rid), now_rows.get(rid)) if rows else {}
         if x:
             rs.append({**x, "d": date_hf})
         time.sleep(.4)
@@ -173,7 +173,7 @@ def _build_report(races, date_hf, now_rows):
             V._hub(HF_REPO_ID, HF_TOKEN, "review/total.json", total)
         except Exception as e:
             logger.warning(f"振り返りの保存に失敗（投稿には影響なし）: {e}")
-    return V.text(rs, [date_hf], tracks, {k: v for k, v in total.items() if k <= date_hf}, len(races) - len(rs)), V.race_list(rs)
+    return V.text(rs, [date_hf], tracks, {k: v for k, v in total.items() if k <= date_hf}, len(races) - len(rs)), V.ana_list(rs) + V.race_list(rs)
 
 
 def _send_alert(text: str) -> bool:

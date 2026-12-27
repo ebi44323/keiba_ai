@@ -345,6 +345,29 @@ def test_review_text():
     assert V.race('1', info, rows[:1], res) == {}
 
 
+def test_review_longshots():
+    """穴馬の激走理由: 通過順と上がりから来方・材料の良し悪し・次走。朝の記録に無い材料は予想し直した行から補う。"""
+    from src import review as V
+    row = lambda f, no, nk, o, a: (f'<tr class="HorseList"><td>{f}</td><td>1</td><td>{no}</td><td>馬{no}</td><td>牡3</td><td>57</td><td>騎手</td><td>1:12.1</td><td></td><td>{nk}</td><td>{o}</td><td>{a}</td></tr>')   # noqa: E731
+    pay = lambda c, r, y: f'<tr class="{c}"><th>x</th><td class="Result"><span>{r}</span></td><td class="Payout"><span>{y}</span></td></tr>'      # noqa: E731
+    cor = lambda n, t: f'<tr><th><strong>{n}</strong>コーナー</th><td>{t}</td></tr>'                                                      # noqa: E731
+    html = ('<div class="RaceData01">10:00発走 / ダ1200m (右) / 馬場:稍 </div>' + row(1, 7, 7, '30.0', '38.5') + row(2, 8, 8, '60.0', '36.0') + row(3, 1, 1, '2.0', '37.0') + ''.join(row(i + 2, i, i, str(i * 3.0), '38.0') for i in range(2, 7))
+            + pay('Tansho', 7, '3,000円') + pay('Fukusho', '7 8 1', '500円<br />900円<br />110円') + cor(1, '') + cor(3, '(*2,7)<span class="fwB">1</span>,3,4,5-6,8') + cor(4, '7,2,1,3,4,5=6,8'))
+    res = V.parse_result(html)
+    assert res['run'][7] == {'c1': .143, 'c4': 0.0, 'q': 1, 'a': 8} and res['run'][8] == {'c1': 1.0, 'c4': 1.0, 'q': 8, 'a': 1}, res['run']
+    rows = [{'馬番': n, '馬名': f'馬{n}', 'AI順位': i + 1, 'AI勝率': .2 - i * .02, 'タグ': '騎手強化' if n == 7 else ''} for i, n in enumerate([1, 2, 8, 3, 4, 5, 7, 6])]
+    now = [{'馬番': 7, '想定位置': .6, '穴材料': '力上位|前走負け|この場○|休み明け'}, {'馬番': 8, '想定位置': .8, '穴材料': '芝→ダ|距離短縮'}]
+    r = V.race('202606050701', {'place': '中山', 'num': 1, 'title': 'テスト'}, rows, res, None, now)
+    s = '\n'.join(V.ana_list([r, {}]))
+    a, b = [x for x in s.split('\n') if x.startswith('・')]
+    assert '馬7' in a and '予想より前で運べた（4角1番手・上がり8位）' in a and '**力の数字が上位なのに前走で負けて人気落ち・この競馬場で走れている**' in a and '休み明け' in a and '次は割引き' in a, a
+    assert '馬8' in b and '後ろから差してきた（4角8番手・上がり1位）' in b and '材料: 芝→ダート・距離短縮' in b and '次も見直せる' in b, b
+    t = '\n'.join(V.text([dict(r, d='2026-12-27')], ['2026-12-27']))
+    assert '穴馬の激走理由' in t and '来方: 予想より前で運べた 1頭／末脚 1頭' in t and '力の数字が上位 1/1' in t and '芝→ダート 1/1' in t and 'nan' not in t, t
+    q = V.race('1', {}, rows, dict(res, run={}), None, None)                       # 通過順も材料も無い昔の形でも落ちない
+    assert V._ana_lines([q]) == [] and V.ana_list([q]) and '穴馬の激走理由' not in '\n'.join(V.text([dict(q, d='2026-12-27')], ['2026-12-27']))
+
+
 def test_oishii_tag():
     """💰おいしい◎: AI1番手で7〜30倍・新AIの平地・新馬戦以外だけ。"""
     import pandas as pd
@@ -905,15 +928,20 @@ def test_value_bet():
     p = [.35, .2, .15, .10, .10, .06, .04]
     o = [2.2, 4.0, 6.0, 21.0, 9.0, 25.0, 90.0]
     nm = [f'ウマ{i}' for i in range(7)]
-    v = K.value_bet(p, range(1, 8), nm, o)
-    assert v['no'] == 4 and v['star'] and abs(v['floor'] - 20) < 1e-9 and v['mk'] < v['hit'] < .10, v
+    v = K.value_bet(p, range(1, 8), nm, o[:3] + [20.0] + o[4:])
+    assert v['no'] == 4 and not v['star'] and v['close'] < 20 and v['hit'] < .10 and '締切の想定は' in K.value_note(v), v      # 今の20倍なら期待値2.0だが、締切までに売れる分で届かない
+    v = K.value_bet(p, range(1, 8), nm, o[:3] + [29.0] + o[4:])
+    assert v['no'] == 4 and v['star'] and abs(v['floor'] - 20) < 1e-9 and 20 < v['close'] < 29, v
     assert '20.0倍以上' in K.value_note(v) and 'AIの勝率は10%' in K.value_note(v)
+    c = K.closing_share(p, [1 / x for x in o])
+    assert abs(c.sum() - 1) < 1e-9 and c[0] > (1 / o[0]) / sum(1 / x for x in o) and c[6] < c[5]
+    o = o[:3] + [29.0] + o[4:]
     w = K.value_bet(p, range(1, 8), nm, [2.2, 4.0, 6.0, 12.0, 9.0, 25.0, 90.0])
     assert w['no'] == 6 and not w['star'] and '買い' not in K.value_note(w)              # 勝率8%未満は狙い撃ちにしない
     assert K.value_bet(p, range(1, 8), nm, [2.2, 4.0] + [np.nan] * 5) == {}
     df = pd.DataFrame({'馬番': range(1, 8), '馬名': nm, '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': o, 'オッズ取得': True, '芝/ダート': '芝', '新馬フラグ': 0.})
     t = K.from_df(df)
-    assert t['val']['no'] == 4 and '🎯狙い撃ち: 単勝 4番ウマ3（21.0倍）' in K.text(t) and K.text(t).startswith('本線: ワイド')
+    assert t['val']['no'] == 4 and '🎯狙い撃ち: 単勝 4番ウマ3（29.0倍）' in K.text(t) and K.text(t).startswith('本線は見送り。ワイドのオッズが')
     assert not K.from_df(df.assign(新馬フラグ=1.), True).get('val') and not K.from_df(df.assign(**{'芝/ダート': '障害'})).get('val')
     t = K.from_df(df.assign(新馬フラグ=[1.] + [0.] * 6), True)                             # 初出走が1頭だけなら本線は見送り・一発は出す
     assert not t['go'] and t['val'] and '狙い撃ち' in K.text(t)
@@ -936,24 +964,40 @@ def test_wide_partner():
             x = .775 / K.combo_prob(T, 'ワイド', (i, j))
             base[tuple(sorted((nos[i], nos[j])))] = (x, x * 1.1)
     alt = dict(base)
-    alt[(5, 7)] = (base[(5, 7)][0] * 1.4, base[(5, 7)][1] * 1.4)            # ▲のワイドだけ割高に付いている
+    alt[(5, 7)] = (base[(5, 7)][0] * 1.6, base[(5, 7)][1] * 1.6)            # ▲のワイドだけ割高に付いている
     w = K.wide_pick(p, p, nos, alt)
-    assert w['pts'] == [[5, 7]] and w['j'] == 2 and .06 <= w['hit'] < .5 and w['alt'], w
+    assert w['pts'] == [[5, 7]] and w['j'] == 2 and .06 <= w['hit'] < .5 and w['ev'] >= K.WIDE_EV and abs(w['ev'] - w['hit'] * w['close']) < 1e-9 and w['close'] < w['pay'][0], w
+    b = K.wide_pick(p, p, nos, base)
+    assert b and b['ev'] < K.WIDE_EV
     assert K.wide_pick(p, p, nos, {k: v for k, v in list(alt.items())[:10]}) == {}
     df = pd.DataFrame({'馬番': nos, '馬名': [f'ウマ{i}' for i in range(7)], '勝率(AI予測)': p, '複勝率(AI予測)': p, '単勝オッズ': o, 'オッズ取得': True, '芝/ダート': '芝', '新馬フラグ': 0.})
     t = K.from_df(df, wide=alt)
-    assert t['go'] and t['kind'] == 'ワイド' and t['pts'] == [[5, 7]] and '〇ではなく▲' in t['why'] and 'いまのオッズ' in K.text(t), K.text(t)
+    assert t['go'] and t['kind'] == 'ワイド' and t['pts'] == [[5, 7]] and '◎と▲' in t['why'] and 'いまのオッズ' in K.text(t) and '締切の想定は' in K.text(t), K.text(t)
+    t0 = K.from_df(df, wide=base)                                               # 期待値が足りないレースは見送り（いちばんましな組は書く）
+    assert not t0['go'] and t0['kind'] == '見送り' and 'いちばんましな ワイド' in K.text(t0) and t0['cand'], K.text(t0)
     assert K.from_df(df, True, wide=alt)['go'] and not K.from_df(df, True, debut=True, wide=alt)['go']
-    assert K.from_df(df)['kind'] == '馬連' and K.from_df(df.assign(**{'芝/ダート': '障害'}), wide=alt)['kind'] == '馬連'
+    x, y = K.from_df(df), K.from_df(df.assign(**{'芝/ダート': '障害'}), wide=alt)
+    assert not x['go'] and 'そろっていなくて' in x['why'] and not y['go'] and '障害' in y['why']
     from src.reports import generate_pdf_report
     df = df.assign(印='', 期待値=1.)
     df.attrs['馬券'] = t
     import datetime
     from src.odds_log import snapshot_rows
     q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
-    assert q[0]['本線'].startswith('ワイド 5-7 ') and q[1]['本線'] == '' and q[0]['一発'], q[0]
+    assert q[0]['本線'].startswith('ワイド 5-7 ') and q[1]['本線'] == '' and q[0]['一発'] and q[0]['本線候補'].startswith('5-7 ') and q[0]['本線候補'].count(' ') == 4, q[0]
+    df.attrs['馬券'] = t0
+    q = snapshot_rows(df, '1', 'pre', datetime.datetime(2026, 12, 26))
+    assert q[0]['本線'] == '' and q[0]['本線候補'] and q[1]['本線候補'] == ''
+    from track_report import cand_moves
+    c = q[0]['本線候補'].split(' ')
+    a, b = sorted(map(int, c[0].split('-')))
+    s = cand_moves(pd.DataFrame(q), {'1': {'5': {f'{a:02d}{b:02d}': float(c[1]) / 2}}})
+    assert '見送り' in s and '0.50' in s and 'まだ記録がない' in cand_moves(pd.DataFrame(q), {}), s
+    h0 = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(t0), 'confidence': ''}]).decode()
+    assert '"go": 0' in h0 and 'いちばんましな' in h0
+    df.attrs['馬券'] = t
     h = generate_pdf_report([{'df': df, 'place': '中山', 'num': 1, 'title': 'テスト', 'time': '10:00', 'pace': '', 'track': '芝', 'dist': 1600, 'rid': '1', 'reco': K.text(t), 'confidence': ''}]).decode()
-    assert '"rl": 1' in h and '〇ではなく▲' in h
+    assert '"rl": 1' in h and '◎と▲' in h and '締切の想定' in h
 
 
 def test_tri_extra():

@@ -351,7 +351,7 @@ function tkHtml(rc){
   const v=t.v, vh=v?'<div class="tkt vb'+(v.s?' st':'')+'"><div class="tk-k">'+v.l.replace(/^(.)/u,'$1<br>')+'</div><div class="tk-b"><b class="num">単勝 '+v.no+'番 '+v.nm+'　'+v.o.toFixed(1)+'倍</b><small class="num">'+v.n+'</small></div></div>':'';
   const x=t.t, xh=x?'<div class="tkt om"><div class="tk-k">🎁おまけ<br>三連単</div><div class="tk-b"><div class="om-l num">'+x.p.map(q=>'<span><b>'+q[0]+'</b><i>'+(q[1]>=1000?Math.round(q[1]).toLocaleString():q[1].toFixed(1))+'倍</i></span>').join('')+'</div><small>'+x.n+'</small></div></div>':'';
   if(!t.go) return vh+'<div class="tkt no"><div class="tk-k">本線<br>見送り</div><div class="tk-b"><b>'+t.w+'</b></div></div>'+xh;
-  const o=t.o.length?((t.rl?'・いまのオッズ ':'・配当の目安 ')+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
+  const o=t.o.length?((t.rl?'・いまのオッズ ':'・配当の目安 ')+t.o[0].toFixed(1)+(t.o[1]>t.o[0]+.05?'〜'+t.o[1].toFixed(1):'')+'倍'+(t.c?'（締切の想定 '+t.c.toFixed(1)+'倍）':'')+(t.x?'（いちばん人気の組だと元が取れない）':'')):'';
   return vh+'<div class="tkt"><div class="tk-k">本線</div><div class="tk-b"><b class="num">'+t.n+' '+t.p+'</b><small class="num">当たる見込み '+t.h+'%'+o+'</small><small>'+t.w+'</small></div></div>'+xh;
 }
 function wrHtml(w){ if(!w||!w.h) return ''; const one=(c,ic,nm,pa,x)=>'<div class="'+c+'"><b>'+ic+' '+nm+'</b><small>'+pa+'・◎は'+x.k+'</small><p>'+x.c+'</p>'+(x.b?'<p class="wb"><b>馬券</b> <span class="num">'+x.b+'</span><br>'+x.s+'</p>':'')+'</div>';
@@ -600,7 +600,7 @@ def _ticket_card(df) -> dict:
         return {}
     from src.tickets import pts_text
     return {'go': 1 if t['go'] else 0, 's': t['shape'], 'n': t['kind'], 'p': pts_text(t['kind'], t['pts']) if t['go'] else str(t['pts'][0][0]),
-            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0, 'rl': 1 if t.get('real') else 0, 'v': _value_card(t.get('val')), 't': _tri_card(t.get('tri'))}
+            'h': round(t['hit'] * 100), 'w': t['why'], 'o': t.get('pay') or [], 'x': 1 if t.get('thin') else 0, 'rl': 1 if t.get('real') else 0, 'c': round(t['close'], 1) if t.get('close') else 0, 'e': round(t.get('ev') or 0, 3), 'v': _value_card(t.get('val')), 't': _tri_card(t.get('tri'))}
 
 
 def _tri_card(x):
@@ -612,7 +612,7 @@ def _tri_card(x):
 def _value_card(v):
     """一発（src/tickets.py: value_bet）。"""
     from src.tickets import label, value_note
-    return _esc_tree({'s': 1 if v['star'] else 0, 'l': label(v), 'no': v['no'], 'nm': v['nm'], 'o': round(v['o'], 1), 'n': value_note(v), 'e': round(v['p'] * v['o'], 2),
+    return _esc_tree({'s': 1 if v['star'] else 0, 'l': label(v), 'no': v['no'], 'nm': v['nm'], 'o': round(v['o'], 1), 'n': value_note(v), 'e': round(v['ev'], 2),
                       'c': max(2, int(round(1 / v['hit'])))}) if v else None
 
 

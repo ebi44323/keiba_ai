@@ -146,6 +146,22 @@ def pair_moves(snap: pd.DataFrame, final: dict) -> tuple:
     return '## 本線のオッズの動き（投稿した時点 → 締切）\n' + table(t) + '\n', d
 
 
+def cand_moves(snap: pd.DataFrame, final: dict) -> str:
+    """本線候補（見送ったレースも・v2026-12-27a）の 想定の締切オッズ と 実際の締切。CLOSE_W・WIDE_C（src/tickets.py）を直すかの材料。"""
+    rows = []
+    for _, r in snap[snap['本線候補'].fillna('').astype(str).str.count(' ') == 4].iterrows():
+        c, o, cl, h, ev = str(r['本線候補']).split(' ')
+        a, b = sorted(map(int, c.split('-')))
+        f = (final.get(str(r['レースID']), {}).get('5') or {}).get(f'{a:02d}{b:02d}')
+        f = f[0] if isinstance(f, (list, tuple)) else f
+        if f and float(o) and float(cl):
+            rows.append({'時点': r['時点'], '買い': isinstance(r.get('本線'), str) and r['本線'] != '', '実/今': np.log(f / float(o)), '想/今': np.log(float(cl) / float(o)), '期待値': float(ev), '締切の期待値': float(h) * f})
+    if not rows:
+        return '## 本線候補の想定オッズ\nまだ記録がない\n'
+    return '## 本線候補の想定オッズ（今のオッズとの比）\n' + table([{'時点': k[0], '本線': '買い' if k[1] else '見送り', 'R': len(g), '想定': f"{np.exp(g['想/今'].mean()):.2f}", '実際': f"{np.exp(g['実/今'].mean()):.2f}",
+        '期待値の想定': f"{g['期待値'].mean():.2f}", '締切での期待値': f"{g['締切の期待値'].mean():.2f}"} for k, g in pd.DataFrame(rows).groupby(['時点', '買い'])]) + '\n'
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--since', default='2026-12-22')
@@ -182,6 +198,8 @@ def main():
                         final[str(j['rid'])] = j['t']
         t, _ = pair_moves(al, final) if '本線' in al.columns else ('## 本線のオッズの動き\nまだ記録がない\n', None)
         out.append(t)
+        if '本線候補' in al.columns:
+            out.append(cand_moves(al, final))
         if a.raw:
             for r in al.itertuples(index=False):
                 r = r._asdict() if hasattr(r, '_asdict') else r

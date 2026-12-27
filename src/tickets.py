@@ -1,10 +1,11 @@
-"""馬券の組み立て（v2026-12-22e〜・v2026-12-23c で「本線」と「一発」の2本立て・v2026-12-23e で「おまけの三連単」・JRA）。◎・勝率は変えない。
+"""馬券の組み立て（JRA）。オッズは買う馬・レースを選ぶだけに使い、◎・勝率は変えない。
 
-- 本線: 勝率の並び方（レースの形）から券種と点数を決め、当たる見込みを計算する。オッズは使わない（配当の目安の表示だけ）。
-  v2026-12-23c で複勝◎をやめて馬連◎〇の1点に（学習外3年で 複勝87・馬連91。当たる回数は 62% → 15%）。
-- 一発: AI の勝率×オッズがいちばん高い馬の単勝。◎とは限らない。買う馬を選ぶだけで、勝率・◎には影響しない。
+- 本線: ◎からのワイド1点。想定の締切オッズで期待値を計り、足りるレース（1割強・1日2〜4R）だけ買う。残りは見送り（v2026-12-27a）。
+- 一発: AI の勝率×想定の締切オッズ がいちばん高い馬の単勝。◎とは限らない。期待値2以上なら 🎯狙い撃ち。
   AI の勝率が高めに出ている馬を拾いやすいので、当たる見込みは市場と混ぜた勝率で控えめに出す。
-検証: docs/tickets_2026-12-22.md・docs/value_2026-12-23.md
+- おまけ: ◎〇を1・2着にした三連単4点（v2026-12-23e）。
+build() の券種の表（PLAN）は、伊藤ホンメ（src/paper.py）の馬券と、期待値を計る前の下地に使う。
+検証: docs/ev_2026-12-27.md（旧: tickets_2026-12-22・value_2026-12-23・partner_2026-12-23）
 """
 import itertools
 
@@ -120,17 +121,31 @@ def build(p, nos, unraced=False, m=None) -> dict:
     return out
 
 
-# ── 本線の相手をオッズで選ぶ（v2026-12-23d・docs/partner_2026-12-23.md）──────────────────
-# ◎から買うワイド1点。当たる確率 ∝ ワイドのオッズの逆数^.752 × 単勝オッズから見た確率^.233 × AI から見た確率^.098、の期待値が最大の相手。
-# 平地 9,419R（2024〜2026・競走中止などのあったレースを除く）で 的中27%・回収92（年 97/88/90）。ワイド◎〇固定 84・馬連◎〇固定 88。
-# 前の年だけで当てはめても 92。オッズが締切までに1割動く想定だと 89。単勝オッズだけで作ると 83 なので、ワイドのオッズが取れないときは使わない。
-# 形ごとに券種を過去の成績で選ぶやり方（馬連・三連複も使い分け）は、選んでいない年では 85 まで落ちたので採らない。
-WIDE_W, WIDE_MIN = (.752, .233, .098), .06
+# ── 締切のオッズを想定する（v2026-12-27a・docs/ev_2026-12-27.md）──────────────────────
+# 朝のオッズはそのまま締切まで残らない。AI の上位馬ほど締切までに買われる（12/19〜27 の 120R で、投稿した本線のワイドは平均で朝の 0.73 倍・直前の 0.83 倍）。
+# 締切の支持率 ∝ 今の支持率^.95 × AI の勝率^.29（日を抜いて確かめて、朝のオッズのままより締切に近い）。馬券選びだけに使う。勝率・◎には使わない。
+CLOSE_W = (.95, .29)
+
+
+def closing_share(p, m) -> np.ndarray:
+    """p: AI の勝率・m: 今の単勝オッズから見た勝率（NaN は 0 扱い）→ 締切での世間の勝率の想定。"""
+    m = np.nan_to_num(np.asarray(m, float))
+    q = np.where(m > 0, np.clip(m, 1e-9, 1) ** CLOSE_W[0] * np.clip(np.asarray(p, float), 1e-3, 1) ** CLOSE_W[1], 0)
+    return q / q.sum()
+
+
+# ── 本線: ◎から買うワイド1点。期待値が足りるレースだけ（v2026-12-27a）──────────────────────
+# 当たる確率 ∝ ワイドのオッズの逆数^.75 × 想定の締切の支持率から見た確率^.155 × AI から見た確率^.24。
+# 想定の締切オッズ = exp(.05) × 今のオッズ^.875 × 今の支持率から見た確率^.37 × 想定の締切の支持率から見た確率^-.455 × AI から見た確率^-.03。
+# 期待値 = 当たる確率 × 想定の締切オッズ。平地 9,437R（2024〜2026）に朝のオッズの動きを再現して測ると、
+#   全レース 87・期待値 .93 以上だけ（1割強・1日2〜4R）96（直前のオッズなら 94）。見込みと的中は一致（20%）。100 を安定して超える線は無い。
+#   馬連は期待値で選んでも 83〜86・◎〇固定 88 で、良くならない。
+WIDE_W, WIDE_C, WIDE_MIN, WIDE_EV = (.75, .155, .24), (.05, .875, .37, -.455, -.03), .06, .93
 
 
 def wide_pick(p, m, nos, odds) -> dict:
-    """p: AI の勝率（高い順）・m: 単勝オッズから見た勝率（同じ順）・odds: {(馬番, 馬番): (下限, 上限)}。
-    → {pts, hit, pay, j: 相手の順位(0始まり), alt: 〇のときの (下限, 当たる見込み)}。無ければ {}。"""
+    """p: AI の勝率（高い順）・m: 今の単勝オッズから見た勝率（同じ順）・odds: {(馬番, 馬番): (下限, 上限)}。
+    → {pts, hit, pay 今のオッズ, close 想定の締切オッズ（下限）, ev, j: 相手の順位(0始まり)}（◎との組で期待値が最大の1点）。無ければ {}。"""
     p, m = np.asarray(p, float), np.asarray(m, float)
     n = len(p)
     if n < 5 or not (np.isfinite(p).all() and np.isfinite(m).all()):
@@ -147,15 +162,17 @@ def wide_pick(p, m, nos, odds) -> dict:
         return np.array([s[i, j] for i, j in ix])
     L = lambda x: np.log(np.clip(x, 1e-7, 1))                                                # noqa: E731
     q = np.where(ok, 1 / np.where(ok, lo, 1), 0)
-    z = WIDE_W[0] * L(q / q.sum() * 3) + WIDE_W[1] * L(wide(m)) + WIDE_W[2] * L(wide(p))
+    now, end, ai = L(wide(m)), L(wide(closing_share(p, m))), L(wide(p))
+    z = WIDE_W[0] * L(q / q.sum() * 3) + WIDE_W[1] * end + WIDE_W[2] * ai
     r = np.where(ok, np.exp(z - z[ok].max()), 0)
     r = np.minimum(r / r.sum() * 3, 1)
     c = [k for k in range(n - 1) if ok[k] and r[k] >= WIDE_MIN]          # 先頭の n-1 個が ◎ との組
     if not c:
         return {}
-    k = max(c, key=lambda x: r[x] * lo[x])
+    cl = np.exp(WIDE_C[0] + WIDE_C[1] * np.log(np.where(ok, lo, 1)) + WIDE_C[2] * now + WIDE_C[3] * end + WIDE_C[4] * ai)
+    k = max(c, key=lambda x: r[x] * cl[x])
     pair = tuple(sorted((int(nos[0]), int(nos[k + 1]))))
-    return {'pts': [list(pair)], 'hit': float(r[k]), 'pay': [float(x) for x in odds[pair]], 'j': k + 1, 'alt': (float(lo[0]), float(r[0])) if ok[0] else None}
+    return {'pts': [list(pair)], 'hit': float(r[k]), 'pay': [float(x) for x in odds[pair]], 'close': float(cl[k]), 'ev': float(r[k] * cl[k]), 'j': k + 1}
 
 
 # ── おまけの三連単（v2026-12-23e・docs/partner_2026-12-23.md）───────────────────────
@@ -195,16 +212,19 @@ def tri_note(x) -> str:
 RANK = '◎〇▲△☆'
 
 
-def _partner_why(w, s) -> str:
-    """相手をそう選んだ理由。"""
-    nm = RANK[w['j']] if w['j'] < 5 else f"{w['j'] + 1}番手"
-    if w['j'] == 1:
-        t = '〇がオッズのわりにいちばん来る。素直に'
-    else:
-        t = f"相手は〇ではなく{nm}"
-        if w['alt']:
-            t += f"。〇なら{w['alt'][0]:.1f}倍で当たる見込み{w['alt'][1] * 100:.0f}%、オッズのわりに来るのは{nm}の方"
-    return t + {'一枚上': '（◎が抜けて2番手以下は団子）', '頭ひとつ': '（◎が一歩前、2番手以下は団子）', '低い本命': '（荒れ模様なので控えめに）'}.get(s, '')
+def _mark(j) -> str:
+    return RANK[j] if j < 5 else f'{j + 1}番手'
+
+
+def _partner_why(w) -> str:
+    """このレースを買う理由。"""
+    return f"◎と{_mark(w['j'])}の組が、締切まで売れてもまだ値段に見合う。きょう買える数少ないレース"
+
+
+def _skip_why(w) -> str:
+    """見送る理由。いちばんましな組も書く。"""
+    return (f"いちばんましな ワイド {pts_text('ワイド', w['pts'])}（◎{_mark(w['j'])}）でも、"
+            f"当たる見込み{w['hit'] * 100:.0f}%に対して締切の想定が{w['close']:.1f}倍。値段が安い")
 
 
 def pts_text(kind, pts) -> str:
@@ -230,6 +250,8 @@ def text(t) -> str:
     if t.get('pay'):
         a, b = t['pay']
         s += f"。{'いまのオッズ' if t.get('real') else '配当の目安は'}{a:.1f}倍" + (f"〜{b:.1f}倍" if b > a + .05 else '')
+        if t.get('close'):
+            s += f"（締切の想定は{t['close']:.1f}倍）"
         if t.get('thin'):
             s += '（いちばん人気の組だと元が取れない）'
     return s + _tail(t)
@@ -241,31 +263,34 @@ def _tail(t) -> str:
     return s + (f"\n🎁おまけの三連単: {' / '.join('→'.join(map(str, q)) + f'（{o:.0f}倍）' for q, o in zip(x['pts'], x['o']))}。{tri_note(x)}" if x else '')
 
 
-# ── 一発（v2026-12-23c・docs/value_2026-12-23.md）────────────────────────────────
-# AI の勝率×オッズがいちばん高い馬の単勝。学習外 2024〜2026 の平地 9,875R（確定オッズ・払戻は全部）:
-#   全レース 1頭ずつ 単回90（同じオッズの馬 80）・3年とも上。うち勝率8%以上で期待値2以上（狙い撃ち・1日4〜5頭）は 103（80）。
-#   どちらも 100 を安定して超えるとは言えない。締切までにオッズが10〜30%動く想定だと 86・92〜96 まで下がる。
-V_MIN, V_CAP = .05, 30.0             # AI の勝率の下限・単勝オッズの上限（これより人気の無い馬は勝率の誤差の方が大きい）
+# ── 一発（v2026-12-23c・v2026-12-27a で想定の締切オッズに変更・docs/ev_2026-12-27.md）────────────────
+# AI の勝率 × 想定の締切オッズ がいちばん高い馬の単勝。朝のオッズの動きを再現した 2024〜2026 の平地 9,437R:
+#   全レース 1頭ずつ 85〜86。うち勝率8%以上で期待値2以上（🎯狙い撃ち・1日2〜3頭）は 98〜101（年 119/97/85・直前 106/109/77）。
+#   前のやり方（今のオッズのまま計算・1日5〜6頭）は 92〜93。確定オッズで測った 103 は、朝に買う人の成績ではなかった。
+V_MIN, V_CAP = .05, 30.0             # AI の勝率の下限・想定の締切オッズの上限（これより人気の無い馬は勝率の誤差の方が大きい）
 STAR_P, STAR_EV = .08, 2.0
-WM, WA = .919, .133                  # 当たる見込み = 市場^WM × AI^WA（学習外3年で当てはめ。一発の馬で 見込み11.4%・実際11.8%）
+WM, WA = .919, .133                  # 当たる見込み = 締切の支持率^WM × AI^WA（学習外3年。想定の支持率でも 見込み11.5〜12.0%・実際12.7〜13.9%）
 
 
 def value_bet(p, nos, names, odds, skip=None) -> dict:
-    """p: AI の勝率・odds: 単勝オッズ（取れていない馬は NaN）。並びは同じ順。→ {no, nm, i 行, o, p, mk 世間, hit, star, floor}。無ければ {}。
-    skip: 選ばない馬（🧢ルメール騎手の人気薄。外すと一発 90.5→90.7・狙い撃ち 107→109・docs/lemaire_2026-12-26.md）。"""
+    """p: AI の勝率・odds: 今の単勝オッズ（取れていない馬は NaN）。並びは同じ順。
+    → {no, nm, i 行, o 今のオッズ, close 想定の締切オッズ, p, mk 世間, hit, ev, star, floor}。無ければ {}。
+    skip: 選ばない馬（🧢ルメール騎手の人気薄。docs/lemaire_2026-12-26.md）。"""
     p, o = np.asarray(p, float), np.asarray(odds, float)
     ok = np.isfinite(o) & (o >= 1) & np.isfinite(p) & (p > 0)
     if len(p) < 5 or ok.mean() < .8:
         return {}
-    c = np.where(ok & (p >= V_MIN) & (o <= V_CAP) & ~(np.zeros(len(p), bool) if skip is None else np.asarray(skip, bool)))[0]
-    if not len(c):
-        return {}
-    i = int(c[np.argmax(p[c] * o[c])])
     m = np.where(ok, 1 / np.where(ok, o, 1), 0)
     m = m / m.sum()
-    q = np.where(ok, np.clip(m, 1e-9, 1) ** WM * np.clip(p, 1e-6, 1) ** WA, 0)
-    return {'i': i, 'no': int(nos[i]), 'nm': str(names[i]), 'o': float(o[i]), 'p': float(p[i]), 'mk': float(m[i]), 'hit': float(q[i] / q.sum()),
-            'star': bool(p[i] >= STAR_P and p[i] * o[i] >= STAR_EV), 'floor': float(STAR_EV / p[i])}
+    e = closing_share(p, m)
+    cl = np.where(ok, .8 / np.where(ok, e, 1), np.inf)                    # 単勝の払戻率 80%
+    c = np.where(ok & (p >= V_MIN) & (cl <= V_CAP) & ~(np.zeros(len(p), bool) if skip is None else np.asarray(skip, bool)))[0]
+    if not len(c):
+        return {}
+    i = int(c[np.argmax(p[c] * cl[c])])
+    q = np.where(ok, np.clip(e, 1e-9, 1) ** WM * np.clip(p, 1e-6, 1) ** WA, 0)
+    return {'i': i, 'no': int(nos[i]), 'nm': str(names[i]), 'o': float(o[i]), 'close': float(cl[i]), 'p': float(p[i]), 'mk': float(m[i]), 'hit': float(q[i] / q.sum()),
+            'ev': float(p[i] * cl[i]), 'star': bool(p[i] >= STAR_P and p[i] * cl[i] >= STAR_EV), 'floor': float(STAR_EV / p[i])}
 
 
 def label(v) -> str:
@@ -275,7 +300,7 @@ def label(v) -> str:
 
 def value_note(v) -> str:
     n = max(2, int(round(1 / v['hit'])))
-    s = f"AIの勝率は{v['p'] * 100:.0f}%、世間の見立ては{v['mk'] * 100:.0f}%。当たるのは{n}回に1回くらい"
+    s = f"AIの勝率は{v['p'] * 100:.0f}%、世間の見立ては{v['mk'] * 100:.0f}%。当たるのは{n}回に1回くらい。締切の想定は{v['close']:.1f}倍"
     return s + (f"。{v['floor']:.1f}倍以上つくうちは買い" if v['star'] else '')
 
 
@@ -299,10 +324,13 @@ def from_df(df, unraced=False, debut=False, wide=None, tri=None) -> dict:
         from src.race_flags import lemaire_long
         t['val'] = value_bet(p, nos, list(df['馬名']), o.values, lemaire_long(df['騎手'], o) if '騎手' in df.columns else None)
         w = wide_pick(p, m.values, nos, wide) if wide and not m.isna().any() else {}
-        if w:                                                        # 初出走の馬がいても、新馬戦でなければ買う（学習外 1,452R で 100）
-            s = shape(p / p.sum())
-            t.update(shape=s, go=True, kind='ワイド', pts=w['pts'], hit=w['hit'], pay=w['pay'], thin=False, real=True, j=w['j'], why=_partner_why(w, s))
+        if w:                                                        # 初出走の馬がいても、新馬戦でなければ計算する（学習外 1,452R で確認）
+            go = w['ev'] >= WIDE_EV
+            t.update(shape=shape(p / p.sum()), go=go, kind='ワイド' if go else '見送り', pts=w['pts'], hit=w['hit'], pay=w['pay'], close=w['close'], ev=w['ev'],
+                     thin=False, real=True, j=w['j'], cand=w, why=_partner_why(w) if go else _skip_why(w))
         t['tri'] = tri_pick(p, nos, tri) if tri else {}
+    if not t.get('cand') and t['go']:                                # 期待値を計れないレースは買わない（v2026-12-27a）
+        t.update(go=False, kind='見送り', pay=None, thin=False, why='障害はワイドの期待値を計る式が無い' if jump else '新馬戦は力が測れない' if debut else 'ワイドのオッズがまだそろっていなくて、期待値を計れない')
     return t
 
 

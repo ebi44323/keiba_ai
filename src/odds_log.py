@@ -25,7 +25,7 @@ logger = logging.getLogger('keiba_ebye')
 
 COLUMNS = ["記録時刻", "時点", "レースID", "馬番", "馬名", "単勝オッズ", "オッズ取得",
            "人気", "AI勝率", "AI勝率(補正前)", "AI順位", "印", "穴馬",
-           "複勝率", "AIの版", "力", "タグ", "うちの目", "売れすぎ", "本線", "一発", "三連単"]        # 2026-12-22: タグは投稿した時点のもの（人気を使うタグは確定オッズだと変わる）
+           "複勝率", "AIの版", "力", "タグ", "うちの目", "売れすぎ", "本線", "一発", "三連単", "本線候補", "想定位置", "穴材料"]        # 2026-12-22: タグは投稿した時点のもの（人気を使うタグは確定オッズだと変わる）
 
 
 def _bets(res_df) -> tuple:
@@ -50,6 +50,8 @@ def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> li
     rows = []
     ts = now.strftime("%Y-%m-%d %H:%M")
     bets = _bets(res_df)
+    w = (res_df.attrs.get("馬券") or {}).get("cand")
+    cand = f"{'-'.join(map(str, w['pts'][0]))} {w['pay'][0]:.1f} {w['close']:.1f} {w['hit']:.3f} {w['ev']:.2f}" if w else ""
     for i, r in df.iterrows():
         def _f(col, nd=4):
             v = pd.to_numeric(r.get(col), errors="coerce")
@@ -77,6 +79,9 @@ def snapshot_rows(res_df, race_id: str, kind: str, now: datetime.datetime) -> li
             "本線": bets[0] if i == 0 else "",            # ◎の行にだけ。「ワイド 3-7 5.2 0.27」= 券種 組 オッズ 当たる見込み（v2026-12-23d・あとで本番の成績を測る）
             "一発": bets[1] if i == 0 else "",
             "三連単": bets[2] if i == 0 else "",
+            "本線候補": cand if i == 0 else "",           # 見送ったレースも。「3-7 5.2 4.6 0.200 0.92」= 組 今のオッズ 想定の締切 当たる見込み 期待値（v2026-12-27a）
+            "想定位置": _f("想定位置率", 3),               # 1角の位置の予想（0=先頭〜1=最後方）。振り返りの「穴馬の激走理由」で使う
+            "穴材料": r.get("穴材料", ""),                 # 走る前に分かっていた材料（src/jra_ai.py: notes）
         })
     return rows
 

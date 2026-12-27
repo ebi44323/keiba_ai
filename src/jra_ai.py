@@ -891,6 +891,19 @@ def debut_shift(e: pd.DataFrame, x: pd.DataFrame, state: dict, date):
     return s if (s['d_sib'] != 0).any() or (c != 0).any() else None
 
 
+def notes(x: pd.DataFrame) -> list:
+    """走る前に分かっていた材料を1頭ずつ「力上位|前走負け|…」に。振り返りの「穴馬の激走理由」だけに使う（勝率・◎には使わない）。
+    6番人気以下 86,510頭（2024〜2026）で、オッズ以上に来たのは 力上位 と この場○ だけ。芝→ダ・休み明け・叩き2戦目・昇級・格上帰り は3年ともオッズほど来ない。
+    docs/ana_2026-12-27.md"""
+    n = x['cn'].fillna(0)
+    q = {'力上位': (x['k_RT'] >= .75) & (n >= 1), '時計上位': (x['k_TFmax'] >= .75) & (n >= 2), 'この場○': (x['vfit'] > 0) & (x['vn'] >= 2),
+         '渋馬場○': (x['wet'] >= 1) & (x['wfit'] > 0) & (x['wn'] >= 1), '前走負け': x['fin1'] >= .4, '前走好走': x['fin1'] <= .2,
+         '芝→ダ': (x['sf'] == 1) & (x['psf'] == 0), 'ダ→芝': (x['sf'] == 0) & (x['psf'] == 1), '休み明け': x['n365'] >= 90,
+         '叩き2戦目': (x['n365b'] >= 90) & (x['n365'] <= 45), '昇級': x['dcls'] > 0, '格上帰り': x['dcls'] < 0,
+         '距離延長': x['d_dist'] >= 200, '距離短縮': x['d_dist'] <= -200, '初出走': n == 0}
+    return ['|'.join(k for k, v in q.items() if bool(v.iloc[i])) for i in range(len(x))]
+
+
 def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None, rated=None) -> pd.DataFrame:
     """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。
     bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。
@@ -956,6 +969,7 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
                          'RTk': x['RT'].rank(ascending=False, method='min').values, 'TFmax': x['TFmax'].values, 'why': why})
     out['兄姉'] = [f'兄姉{int(n)}頭のデビュー戦は3着内{int(t)}頭' if n else '' for n, t in zip(sb['n'], sb['t3'])] if sb is not None else ''
     out['ure'] = np.nan if ure is None else ure
+    out['notes'] = notes(x) if int(x['sf'].iloc[0]) < 2 else ''
     out.attrs['pace'] = pace
     out.attrs['debut'] = bool(int(x['sf'].iloc[0]) < 2 and x['cn'].fillna(0).max() == 0)
     return out

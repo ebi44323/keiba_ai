@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 URL = 'https://race.netkeiba.com/race/result.html?race_id={}'
 KINDS = {'Tansho': ('単勝', 1), 'Fukusho': ('複勝', 1), 'Umaren': ('馬連', 2), 'Wide': ('ワイド', 2), 'Umatan': ('馬単', 2), 'Fuku3': ('三連複', 3), 'Tan3': ('三連単', 3)}
 WD = '月火水木金土日'
+ANA = 6                                    # 穴馬 = 6番人気以下
 BIG = 7.0                                  # 💰おいしい◎（src/race_flags.py: HON_LO）と同じ線
 
 
@@ -54,11 +55,34 @@ def parse_result(html: str) -> dict:
             pay[nm] = {'-'.join(map(str, no[i * k:i * k + k] if cls in ('Umatan', 'Tan3') else sorted(no[i * k:i * k + k]))): y for i, y in enumerate(yen)}
     if not fin or not pay.get('単勝'):
         return {}
+    run = _running(html, fin, txt)
     m = re.search(r'RaceData01">(.*?)</div>', html, re.S)
     d = txt(m[1]) if m else ''
     sf = '障' if '障' in d else '芝' if '芝' in d else 'ダ'
     b = re.search(r'/ (?:馬場\s*:\s*)?(良|稍重?|重|不良?)(?= |$|/)', d)
-    return {'fin': fin, 'pay': pay, 'sf': sf, 'b': b[1] if b else ''}
+    return {'fin': fin, 'pay': pay, 'sf': sf, 'b': b[1] if b else '', 'run': run}
+
+
+def _running(html, fin, txt) -> dict:
+    """{馬番: {c1 最初のコーナーの位置 0=先頭〜1=最後方, c4 最後のコーナーの位置, q 最後のコーナーの順番, a 上がりの順位}}。無いものは入れない。"""
+    out = {k: {} for k in fin}
+    co = []
+    for b in re.findall(r'<th>\s*(?:<strong>)?\d(?:</strong>)?\s*コーナー\s*</th>\s*<td>(.*?)</td>', html, re.S):
+        o = [int(x) for x in re.findall(r'\d+', txt(b))]
+        if len(o) >= 3:
+            co.append({k: i for i, k in enumerate(o)})
+    n = max(len(fin) - 1, 1)
+    f3 = {}
+    for tr in re.findall(r'<tr[^>]*HorseList.*?</tr>', html, re.S):
+        t = [txt(c) for c in re.findall(r'<td.*?</td>', tr, re.S)]
+        if len(t) > 11 and t[2].isdigit() and int(t[2]) in fin and _f(t[11]):
+            f3[int(t[2])] = _f(t[11])
+    for k, e in out.items():
+        if co and k in co[0] and k in co[-1]:
+            e.update(c1=round(min(co[0][k] / n, 1), 3), c4=round(min(co[-1][k] / n, 1), 3), q=co[-1][k] + 1)
+        if k in f3:
+            e['a'] = 1 + sum(v < f3[k] for v in f3.values())
+    return out
 
 
 def fetch_result(rid) -> dict:
@@ -80,8 +104,9 @@ def _key(c, ordered=False):
     return '-'.join(map(str, c if ordered else sorted(c)))
 
 
-def race(rid, info: dict, rows: list, res: dict, pre: list = None) -> dict:
-    """rows: 投稿した時点の記録（odds_log.COLUMNS の列・AI順位の順）。pre: 直前予想の記録（◎が替わったかを見るだけ）。"""
+def race(rid, info: dict, rows: list, res: dict, pre: list = None, now: list = None) -> dict:
+    """rows: 投稿した時点の記録（odds_log.COLUMNS の列・AI順位の順）。pre: 直前予想の記録（◎が替わったかを見るだけ）。
+    now: 振り返りで予想し直した行（朝の記録に 想定位置・穴材料 が無いときの代わり。印には使わない）。"""
     from src.tickets import order_probs
     fin, pay = res.get('fin') or {}, res.get('pay') or {}
     rows = sorted((r for r in rows if _f(r.get('馬番')) and int(_f(r['馬番'])) in fin), key=lambda r: _f(r.get('AI順位')) or 99)
@@ -93,12 +118,18 @@ def race(rid, info: dict, rows: list, res: dict, pre: list = None) -> dict:
     P = order_probs(q)
     in3 = P.sum((1, 2)) + P.sum((0, 2)) + P.sum((0, 1))
     hs = []
+    alt = {int(_f(r['馬番'])): r for r in now or [] if _f(r.get('馬番'))}
+    st = lambda v: '' if v is None or str(v) == 'nan' else str(v)                                  # noqa: E731
     for i, r in enumerate(rows):
         n = int(_f(r['馬番']))
         f, nk, o, nm = fin[n]
         g = str(r.get('タグ') or '')
         hs.append({'no': n, 'nm': str(r.get('馬名') or nm), 'p': round((_f(r.get('AI勝率')) or 0) / s, 4), 'm': round(float(q[i]), 4), 'x3': round(float(in3[i]), 4),
                    'o': o, 'nk': nk, 'f': f, 'g': '' if g == 'nan' else g})
+        if nk >= ANA:                                                 # 穴馬の激走理由（v2026-12-27a）
+            pp = next((x for x in (_f(r.get('想定位置')), _f(alt.get(n, {}).get('想定位置'))) if x is not None), None)
+            hs[-1].update({k: v for k, v in (('pp', pp), ('mt', st(r.get('穴材料')) or st(alt.get(n, {}).get('穴材料')))) if v not in (None, '')},
+                          **((res.get('run') or {}).get(n) or {}))
     a = [h['no'] for h in hs]
     U, F3 = pay.get('馬連', {}), pay.get('三連複', {})
     tan, fuk = pay['単勝'], pay.get('複勝', {})
@@ -237,6 +268,94 @@ def _miss_lines(rs):
     return L
 
 
+# ── 穴馬の激走理由（v2026-12-27a・docs/ana_2026-12-27.md）──────────────────────────
+#  6番人気以下 86,510頭（2024〜2026）の検証で分けた材料。数字はオッズどおりに来たときとの差。
+GOOD_M = {'力上位': '力の数字が上位', 'この場○': 'この競馬場で走れている'}                    # 毎年オッズ以上に来る（この場○ は AI 8番手以内のとき）
+SOLD_M = {'芝→ダ': '芝→ダート', '休み明け': '休み明け', '叩き2戦目': '叩き2戦目', '昇級': '昇級', '格上帰り': '格上帰り'}      # 毎年オッズほど来ない
+ELSE_M = {'前走好走': '前走好走', '時計上位': '時計が上位', '渋馬場○': '渋った馬場の実績', 'ダ→芝': 'ダート→芝', '距離延長': '距離延長', '距離短縮': '距離短縮', '初出走': '初出走'}
+FRONT_USUAL = 50                                                                                 # 来た穴馬のうち4角で前1/4にいた割合（%）
+
+
+def _how(h) -> tuple:
+    """(来方の種類, 1行の説明)。通過順と上がりから。"""
+    c4, a, pp = h.get('c4'), h.get('a'), h.get('pp')
+    t = '・'.join(([f"4角{h['q']}番手"] if h.get('q') else []) + ([f'上がり{a}位'] if a else []))
+    t = f'（{t}）' if t else ''
+    if c4 is not None and c4 <= .25:
+        if pp is not None and (h['c1'] - pp <= -.2 or c4 - pp <= -.25):
+            return '予想より前で運べた', '予想より前で運べた' + t
+        return '前で運んだ', '前で運んだ' + t
+    if a and a <= 3:
+        return '末脚', ('後ろから差してきた' if c4 is None or c4 >= .5 else '中団から伸びた') + t
+    return '流れ込み', ('好位から粘り込んだ' if (c4 if c4 is not None else 1) < .5 else 'じわじわ伸びて届いた') + t if t else '通過順の記録なし'
+
+
+def _mats(h, i) -> list:
+    """走る前にあった材料 [(種類 g=オッズ以上に来る s=売れすぎになりやすい n=どちらでもない, 言葉)]。i: AI の順位（0始まり）。"""
+    from src.race_flags import tags_of
+    m = [x for x in str(h.get('mt') or '').split('|') if x]
+    o = [('g', GOOD_M['力上位'] + ('なのに前走で負けて人気落ち' if '前走負け' in m else ''))] if '力上位' in m else []
+    if 'この場○' in m and i < 8:
+        o.append(('g', GOOD_M['この場○']))
+    o += [('n', re.sub(r'（.*?）', '', t)) for t, c in tags_of(h['g']) if c == 'g']
+    return o + [('s', v) for k, v in SOLD_M.items() if k in m] + [('n', v) for k, v in ELSE_M.items() if k in m]
+
+
+def _next(h, i) -> str:
+    """来た穴馬の次走（120日以内）7,180頭の検証から。勝った馬と新馬は次に売れすぎ・AI5番手以内で2〜3着の馬はやや見直せる・ほかはオッズどおり。"""
+    if '初出走' in str(h.get('mt') or ''):
+        return '次は割引き'
+    if h['f'] == 1:
+        return '次は割引き'
+    return '次も見直せる' if i < 5 else ''
+
+
+def _longshots(rs):
+    return [(r, i, h) for r in rs for i, h in enumerate(r['h']) if h['nk'] >= ANA]
+
+
+def _ana_lines(rs) -> list:
+    """穴馬の激走理由のまとめ。"""
+    al = _longshots(rs)
+    hit = [x for x in al if (x[2]['f'] or 99) <= 3]
+    if not hit or not any('c4' in h or 'a' in h for _, _, h in hit):
+        return []
+    L = [f"・3着以内に来た6番人気以下は{len(hit)}頭（オッズどおりなら{sum(h['x3'] for _, _, h in al):.1f}頭）。うちAI5番手以内が{sum(i < 5 for _, i, _ in hit)}頭、6〜8番手が{sum(5 <= i < 8 for _, i, _ in hit)}頭"]
+    how = {}
+    for r, i, h in hit:
+        how.setdefault(_how(h)[0], []).append(h['nm'])
+    L.append('・来方: ' + '／'.join(f'{k} {len(how[k])}頭' for k in ('予想より前で運べた', '前で運んだ', '末脚', '流れ込み') if k in how))
+    c = [h['c4'] <= .25 for _, _, h in hit if 'c4' in h]
+    if len(c) >= 8:
+        s = sum(c) / len(c) * 100
+        L.append(f"　4角で前1/4にいたのは{s:.0f}%（ふだんの穴馬は{FRONT_USUAL}%）→ {'差しが届いた日' if s <= 35 else '前が残った日' if s >= 65 else 'ふだんどおり'}")
+    for kd, lb in (('g', '毎年オッズ以上に来る材料'), ('s', '売れすぎになりやすい材料')):
+        z = []
+        for w in (GOOD_M if kd == 'g' else SOLD_M).values():
+            v = [h for _, i, h in al if any(k == kd and t.startswith(w) for k, t in _mats(h, i))]
+            if v:
+                z.append(f"{w} {sum((h['f'] or 99) <= 3 for h in v)}/{len(v)}（{sum(h['x3'] for h in v):.1f}）")
+        if z:
+            L.append(f'・{lb}: ' + '／'.join(z))
+    return L + ['-# 来た数/いた数（オッズどおりなら何頭か）']
+
+
+def ana_list(rs: list) -> list:
+    """来た穴馬を1頭ずつ: 来方・走る前にあった材料・次走。"""
+    hit = [x for x in _longshots([r for r in rs if r]) if (x[2]['f'] or 99) <= 3]
+    if not hit:
+        return []
+    L = ['**💣 来た穴馬、1頭ずつ**（6番人気以下で3着以内）']
+    for r, i, h in sorted(hit, key=lambda x: (x[0]['rid'][:10], x[0]['R'], x[2]['f'])):
+        m = _mats(h, i)
+        g, o = [t for k, t in m if k == 'g'], [t for k, t in m if k != 'g']
+        s = f"・{_name(r, True)} **{h['nm']}** {h['f']}着（{h['nk']}番人気 {h['o']:.1f}倍・AI{i + 1}番手） {_how(h)[1]}。"
+        s += ('読めた材料: **' + '・'.join(g) + '**' + (f"、ほかに{'・'.join(o[:3])}" if o else '') if g else '材料: ' + '・'.join(o[:4]) if o else '走る前の材料は見当たらない') + '。'
+        n = _next(h, i)
+        L.append(s + (n + '。' if n else ''))
+    return L + ['-# 次は割引き＝勝った穴馬と新馬で来た穴馬は、次走で売れすぎる（3年とも）／次も見直せる＝AI5番手以内で2〜3着だった穴馬（次走はややオッズ以上）／何も無ければオッズどおり', '']
+
+
 def _bet_table(rs):
     ks = ['◎の単勝', '◎の複勝', '馬連 ◎→〇▲△☆', '三連複 ◎→〇▲△☆', '本線', '🎯狙い撃ち', '💥一発', '🎁三連単']
     L = ['```', _pad('', 20) + '的中    回収率']
@@ -290,6 +409,9 @@ def text(rs: list, dates: list, tracks: list = None, total: dict = None, skipped
     t = _tag_lines(rs)
     if t:
         L += ['', '**🏷️ タグの答え合わせ**'] + t
+    a = _ana_lines(rs)
+    if a:
+        L += ['', '**💣 穴馬の激走理由**'] + a
     L += ['', '**🔍 取りこぼし**'] + _miss_lines(rs)
     up = [(r['h'][i]['p'], r['h'][i]['m']) for r in rs for i in [_win(r)] if i is not None]
     a = sum(p > m for p, m in up)

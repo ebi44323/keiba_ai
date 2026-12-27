@@ -857,6 +857,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                     df_test[_c] = _r[_k].values
                 df_test['AI根拠'] = _r['why'].tolist()
                 df_test['兄姉'] = _r['兄姉'].tolist()
+                df_test['穴材料'] = _r['notes'].tolist()          # 振り返りの「穴馬の激走理由」だけ（v2026-12-27a）
                 df_test['売れすぎ材料'] = _r['ure'].values       # 表示専用（src/urare.py）。勝率・◎には使わない
                 if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
                     from src.pedigree import memo as _pm
