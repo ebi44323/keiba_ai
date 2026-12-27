@@ -50,6 +50,8 @@ SIRE_OTHER = False   # 南関東以外の重賞にも父の型を掛けるか
 _BASE = 'https://nar.netkeiba.com'
 JRA_PLACES = {'札幌', '函館', '福島', '新潟', '東京', '中山', '中京', '京都', '阪神', '小倉'}
 NANKAN_PLACES = set(NANKAN.values())
+KNOWN_PLACES = NANKAN_PLACES | set(OTHER.values()) | set('札幌 函館 福島 新潟 東京 中山 中京 京都 阪神 小倉 帯広 帯広(ば)'.split())      # ここに無い前走の場は海外
+ABROAD = '✈️海外帰り（AIは低めに出る）'      # 交流重賞の43頭（2021〜2026）: 実際 10勝・3着内27回／AIの見込み 6.0勝・20.3回／市場 9.7勝
 
 
 def _get(url, retries=2):
@@ -418,6 +420,8 @@ def score(horses: list, nankan: bool = True, jpn: bool = False, kochi: bool = Fa
             h['tags'].append(f'🐴JRA{h["所属"]}')
             if jpn and h.get('前走芝'):
                 h['tags'].append('🌿前走芝')
+        if jpn and ai and h.get('前走場') and h['前走場'] not in KNOWN_PLACES:
+            h['tags'].append(ABROAD)
         if h is top_local:
             h['tags'].append('🏠地方の1番人気')
         if h.get('年齢', 0) >= 7:
@@ -667,6 +671,14 @@ def build_race(race_id: str, grade: str = '') -> dict:
             # 南関東の交流重賞は、力・時計を見る南関東 v2 と半々（幾何平均）。73R（2024〜2026・学習外）で
             # logloss 1.863→1.731・◎勝率 33→41%（docs/nankan_ai2_2026-12-22.md）
             pr = blend(pr, _power(info, phtml, race_id, 'nankan_power'))
+        if pr:
+            # GI・JpnI は主催者のプレレーティングで直す（src/nar_rating.py・64R で logloss 1.871→1.807）
+            from src import nar_rating as nr
+            rate = nr.fetch(race_id, [h['馬名'] for h in info['horses']])
+            info['rated'] = len(rate)
+            pr = nr.adjust(pr, info['horses'], rate)
+            for h in info['horses']:
+                h['レーティング'] = rate.get(h['馬名'])
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
@@ -807,7 +819,9 @@ FOOTER = ('目安勝率 = 単勝オッズの勝率 × JRA所属1.3（南関東�
 FOOTER_OTHER = ('南関東以外の重賞（交流重賞を除く）は、地方全場を1つの物差しにそろえた AI。学習外 188R で ◎の勝率 46%（1番人気 47%）・3着内 78%（81%）。'
                 'AI が使えないときだけ 単勝オッズの勝率 × JRA所属1.3 × 7歳以上0.8 の目安。')
 
-FOOTER_JPN = ('交流重賞のタグ（表示だけ）: 🌿前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
+FOOTER_JPN = ('GI・JpnI の AI は、主催者が出すプレレーティングで勝率を直している（牝馬は混合戦だけ+4・レーティングの無い馬はそのまま）。'
+              '✈️海外帰り＝前走が海外の馬。AIは海外の走の中身を読めず低めに出る（43頭で実際10勝・AIの見込み6勝）。オッズはほぼ見込みどおり。'
+              '交流重賞のタグ（表示だけ）: 🌿前走芝＝前走が芝の中央馬。3着内が同じオッズより −15pt・複回41（2019〜2026・335R）。'
               '🏠地方の1番人気＝地方馬で一番売れている馬。3着内 −5pt・複回53（8年中7年マイナス）。'
               '地方馬をまとめて買っても市場どおりで、穴は「地方が強い」より「中央の芝帰りが売れすぎ」から出る。'
               '🪶軽ハンデの人気馬＝牡に換算した斤量が一番重い馬より4kg以上軽く5倍以下。JRAのハンデ戦で3着内 +7〜9pt（前後半とも）・交流 +9（24頭）。'

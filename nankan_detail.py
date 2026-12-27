@@ -42,7 +42,7 @@ def table(rid: str) -> str:
     v = views(info, phtml, rid)
     base = v.get('南関v2') or v.get('全場') or {}
     zone = {f['no']: f'{f["z"]} {f["e"]:.2f}' for f in info.get('formation', [])}
-    head = ['馬番', '馬名', '騎手', '斤量', '単勝', '市場', '投稿AI', '3着内'] + list(v) + ['力', '中央の力', '時計', '1角予想', '隊列', '騎手調子', '厩舎調子']
+    head = ['馬番', '馬名', '騎手', '斤量', '単勝', '市場', '投稿AI', '3着内'] + list(v) + ['レーティング', '力', '中央の力', '時計', '1角予想', '隊列', '騎手調子', '厩舎調子']
     ov = {h['馬番']: 1 / h['オッズ'] for h in info['ranked'] if h.get('オッズ')}
     s = sum(ov.values()) or 1
     pc = lambda x: '' if x is None else f'{x * 100:.1f}'                          # noqa: E731
@@ -53,7 +53,7 @@ def table(rid: str) -> str:
         ai = h.get('AI') or (None, None)
         rows.append([b, h['馬名'], h.get('騎手', ''), h.get('斤量', ''), h.get('オッズ', ''), pc(ov[b] / s if b in ov else None), pc(ai[0]), pc(ai[1])]
                     + [pc(p.get(b, {}).get('w')) for p in v.values()]
-                    + [d.get('rt', ''), d.get('jr', ''), d.get('tf', ''), d.get('pp', ''), zone.get(b, ''), d.get('jf', ''), d.get('sf', '')])
+                    + [h.get('レーティング') or '', d.get('rt', ''), d.get('jr', ''), d.get('tf', ''), d.get('pp', ''), zone.get(b, ''), d.get('jf', ''), d.get('sf', '')])
     f = lambda r: '| ' + ' | '.join('' if x is None else str(x) for x in r) + ' |'  # noqa: E731
     return '\n'.join([f'### {info["place"]}{info["R"]}R {info.get("name", "")} {info.get("course", "")} {info.get("time", "")}', '',
                       f(head), f(['---'] * len(head))] + [f(r) for r in rows] + [''])

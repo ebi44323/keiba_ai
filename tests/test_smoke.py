@@ -1807,6 +1807,24 @@ def test_nankan_last3():
     assert N.race_ids('', []) == []
 
 
+def test_nar_rating():
+    """プレレーティング: 年で違う列・せん馬・牝馬・無い馬。直しても合計は変わらない。海外帰りのタグ。"""
+    from src import nar_rating as nr
+    from src.nankan import score, ABROAD
+    c = lambda *x: '<tr>' + ''.join(f'<td>{y}</td>' for y in x) + '\n'                   # noqa: E731  行の終わりが閉じていないページ
+    t = nr.parse(c('馬名', '性齢', '所属', '調教師', '2025年JPN<br>ランキング', '2026年', '該当') + c('ア', '牡5', '栗東', '矢 作', '119', '123', 'サウジC1着') + c('イ', 'ｾﾝ8', '大井', '荒山', '118T', '', '(東京大賞典1着)')
+                 + c('ウ', '牝4', '船橋', '佐藤', '', '110', 'x') + c('エ', '牡4', '船橋', '佐藤', '', '', ''))
+    assert t == {'ア': 123, 'イ': 118, 'ウ': 110, 'エ': None}, t
+    hs = [{'馬番': i + 1, '馬名': n, '性齢': s} for i, (n, s) in enumerate(zip('アイウエオ', ('牡5', 'セ8', '牝4', '牡4', '牡4')))]
+    pr = {i: (.2, .6) for i in range(1, 6)}
+    q = nr.adjust(pr, hs, {'ア': 123, 'イ': 118, 'ウ': 110, 'オ': 118})
+    assert abs(sum(a for a, _ in q.values()) - 1) < 1e-9 and abs(sum(b for _, b in q.values()) - 3) < 1e-6 and q[1][0] > q[2][0] > q[3][0] and q[4][0] > q[3][0], q
+    assert nr.adjust(pr, hs, {'ア': 123, 'イ': 118}) == pr                              # 物差しになる馬が少なければ触らない
+    h = [dict(x, 所属='栗東', 年齢=5, オッズ=3. + i, 前走場='デルマー' if i == 0 else '大井', AI=q[i + 1]) for i, x in enumerate(hs)]
+    r = score(h, jpn=True, ai=True)
+    assert [ABROAD in x['tags'] for x in r].count(True) == 1 and ABROAD in r[0]['tags']
+
+
 def test_kouryu_ai():
     """交流重賞 AI: 格の付け方・馬IDの読み取り・Harville の3着内・モデルの係数がそろっていること。"""
     import numpy as np
