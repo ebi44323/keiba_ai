@@ -904,10 +904,11 @@ def notes(x: pd.DataFrame) -> list:
     return ['|'.join(k for k, v in q.items() if bool(v.iloc[i])) for i in range(len(x))]
 
 
-def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None, rated=None) -> pd.DataFrame:
+def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: dict = None, rated=None, pos=None) -> pd.DataFrame:
     """1レース分。entries と同じ行順で 勝率 win・3着内率 place・レーティング・根拠を返す。オッズは受け取らない。
     bias（src/track_bias.py: bias_of）を渡すと、平地は馬場の偏りを勝率に反映する。win0 は反映する前の勝率。
-    rated: 海外馬がいる G1 だけ渡す国際レーティング（行順・無い馬は NaN・src/overseas.py）。海外馬の勝率だけに使う。"""
+    rated: 海外馬がいる G1 だけ渡す国際レーティング（行順・無い馬は NaN・src/overseas.py）。海外馬の勝率だけに使う。
+    pos: 1角の位置の予想の表（src/jra_pos.py: load）。隊列（pp）と 🏃（fwd）の表示だけに使い、勝率には使わない。"""
     x = features_from_state(entries, state, date)
     s = np.array([0]); n = np.array([len(x)])
     pace = ure = None
@@ -970,6 +971,19 @@ def predict_race(entries: pd.DataFrame, state: dict, model: dict, date, bias: di
     out['兄姉'] = [f'兄姉{int(n)}頭のデビュー戦は3着内{int(t)}頭' if n else '' for n, t in zip(sb['n'], sb['t3'])] if sb is not None else ''
     out['ure'] = np.nan if ure is None else ure
     out['notes'] = notes(x) if int(x['sf'].iloc[0]) < 2 else ''
+    out['fwd'] = False
+    out.attrs['pos2'] = False
+    if pos and int(x['sf'].iloc[0]) < 2 and pd.Timestamp(date) > pd.Timestamp(pos['state']['data_max']):     # 表に結果が入っている日の作り直しでは使わない
+        try:
+            from src import jra_pos
+            out['pp'] = jra_pos.predict(x, pos, date)
+            out['fwd'] = jra_pos.to_front(x['crm'], out['pp'])
+            out.attrs['pos2'] = True
+            if pace:
+                pace['front'] = int((out['pp'] < .3).sum())
+        except Exception as e:
+            import logging
+            logging.getLogger('keiba_ebye').warning(f'1角の位置の予想をスキップ（いつもの位置モデルで出す）: {e}', exc_info=True)
     out.attrs['pace'] = pace
     out.attrs['debut'] = bool(int(x['sf'].iloc[0]) < 2 and x['cn'].fillna(0).max() == 0)
     return out

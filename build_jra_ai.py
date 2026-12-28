@@ -2,6 +2,7 @@
 
   python build_jra_ai.py                 表（馬のレーティング・過去走・騎手などの上乗せ）だけ作り直す（毎週 weekly_update.yml）
   python build_jra_ai.py --train         モデルも学習し直す（手動: .github/workflows/jra_ai.yml）
+  どちらでも 1角の位置の予想（src/jra_pos.py・表示専用）の表とモデルを作り直す
   --out DIR でファイルにも書く / --no-upload でアップロードしない
 """
 import argparse, gzip, io, os, pickle, sys, time, zipfile
@@ -12,6 +13,7 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 from src import jra_ai as J  # noqa: E402
+from src import jra_pos as P  # noqa: E402
 
 CUTS = ['2024-07-01', '2025-01-01', '2025-07-01', '2026-01-01', '2026-07-01']
 
@@ -74,6 +76,10 @@ def main():
     d, st = J.build(J.attach_events(J.prep_history(df), os.path.join(ROOT, 'jra_events.csv')), oik)
     print(f"表: {len(st['runs']):,}走・{st['data_max']} まで・{time.time() - t:.0f}秒")
     out = {J.STATE_FILE: gzip.compress(pickle.dumps(st, protocol=4), 6)}
+    try:        # 1角の位置の予想（表示専用・隊列予想図と🏃）。表もモデルも毎週作る。失敗しても予想の表は置く
+        out[P.FILE] = gzip.compress(pickle.dumps(P.make(d), protocol=4), 6)
+    except Exception as e:
+        print('⚠️ 1角の位置の表を作れなかった（前のまま）:', repr(e))
     if a.train:
         out[J.MODEL_FILE] = gzip.compress(pickle.dumps(train(d), protocol=4), 6)
     for k, v in out.items():

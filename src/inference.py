@@ -848,7 +848,8 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 from src import overseas as _ov
                 _fgn = [_ov.is_foreign(i) for i in df_test['馬ID']]
                 _rtg = _ov.ratings(f'({_grade_icon}) {_race_name_text}', race_date_obj, df_test['馬名'], df_test['馬ID']) if any(_fgn) else {}
-                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj, bias=_bias,
+                from src import jra_pos
+                _r = jra_ai.predict_race(_e, _st, _mo, race_date_obj, bias=_bias, pos=jra_pos.load(),
                                          rated=[_rtg.get(str(n).strip(), {}).get('v', np.nan) for n in df_test['馬名']] if _rtg else None)
                 df_test['勝率(偏り前)'] = _r['win0'].values
                 df_test['馬場の偏り'] = [_bias] * len(df_test)
@@ -858,6 +859,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 df_test['AI根拠'] = _r['why'].tolist()
                 df_test['兄姉'] = _r['兄姉'].tolist()
                 df_test['穴材料'] = _r['notes'].tolist()          # 振り返りの「穴馬の激走理由」だけ（v2026-12-27a）
+                df_test['前へ'] = _r['fwd'].tolist()               # 🏃今回は前に行けそう（表示専用・src/jra_pos.py）
                 df_test['売れすぎ材料'] = _r['ure'].values       # 表示専用（src/urare.py）。勝率・◎には使わない
                 if _r.attrs.get('debut'):        # 新馬戦は前走が無いので、カードに血統と兄姉のデビュー戦を出す（表示だけ）
                     from src.pedigree import memo as _pm
@@ -875,7 +877,7 @@ def run_real_prediction(race_id, race_date_str, bundle, skip_live_scrape=False, 
                 # 想定隊列とペースも、1角の位置を当てるモデルの予想に置き換える（v2026-12-22e）。前走の位置が無い馬が多いレースは出さない
                 if _r['pp'].notna().all() and _r['known'].sum() >= 5:
                     from src.pace_model import formation_from_positions
-                    _sd = .263 if int(_e['sf'].iloc[0]) == 0 else .251
+                    _sd = jra_pos.SD[int(_e['sf'].iloc[0])] if _r.attrs.get('pos2') else .263 if int(_e['sf'].iloc[0]) == 0 else .251
                     for _c, _v in formation_from_positions(_r['pp'].values, _r['known'].values, _sd).items():
                         df_test[_c] = _v
                     _pc = _r.attrs.get('pace')

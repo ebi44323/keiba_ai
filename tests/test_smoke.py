@@ -843,6 +843,40 @@ def test_jra_ai_v2_no_leak():
     assert o['ppk'].tolist() == [1, 3, 2, 4] and abs(o['ppgap'].iloc[0] - .1) < 1e-9 and abs(o['ppgap'].iloc[3] + .8) < 1e-9
 
 
+def test_jra_pos():
+    """1角の位置の予想（表示専用）: 本番の作り方が学習と同じ値・その日の結果を覗かない・オッズなし・🏃のタグ・読めないときは今までどおり。"""
+    import numpy as np
+    import pandas as pd
+    from src import jra_ai as J, jra_pos as P, race_flags as rf
+    rng, rows = np.random.default_rng(0), []
+    for i, day in enumerate(pd.date_range('2025-01-04', periods=16, freq='7D')):
+        for r in range(2):
+            n = 7 + r
+            c = rng.permutation(n) / (n - 1)
+            for k in range(n):
+                rows.append(dict(rid=f'{i:02d}{r}', 日付=day, 馬ID=f'h{r}{k}', 馬番=float(k + 1), 頭数=n, 場='中山', sf=i % 2, dB=1, 距離=1600., c1=c[k],
+                                 騎手=f'j{rng.integers(6)}', 調教師=f't{k % 4}', 父=f's{k % 3}', pz=rng.normal(), pin=(k + 1) / n, Jnew=float(rng.integers(2))))
+    d = pd.DataFrame(rows)
+    d.loc[5, 'c1'] = np.nan                                                             # 競走中止
+    for c in set(J.PF + P.MORE) - set(d.columns) - {'ven', 'nf', 'nf1', 'z_c1mean', 'k_c1mean', 'z_c1min', 'k_c1min'}:
+        d[c] = rng.normal(size=len(d))
+    t, _ = P.history(d)
+    last = d['日付'].max()
+    st = P.history(d[d['日付'] < last])[1]
+    for _, x in t[t['日付'] == last].groupby('rid'):
+        e = d[d['rid'] == x['rid'].iloc[0]].sample(frac=1, random_state=1).assign(c1=np.nan, pz=np.nan)     # 行順がばらばら・結果は無い
+        a, b = P._design(P.online(e, st, last)), P._design(x).set_index(x['馬番'])
+        assert np.allclose(a.values, b.loc[e['馬番']].values, atol=1e-4, equal_nan=True), [c for c in P.FEATS if not np.allclose(a[c], b.loc[e['馬番'], c], atol=1e-4, equal_nan=True)]
+    new = d[d['日付'] == last].head(7).assign(馬ID='新', 騎手='新', 調教師='新', 父='新')      # 表に無い馬・人でも落ちない
+    assert P.online(new, st, last)['EN'].eq(0).all()
+    assert not [f for f in P.FEATS if 'オッズ' in f or '人気' in f] and not set(P.FEATS) & {'c1', 'c4', '着順', 'pz', 'er', 'es', 'le'}
+    assert P.to_front([.6, .6, .3, float('nan'), .45], [.3, .4, .2, .1, .39]) == [True, False, False, False, True]
+    q = pd.DataFrame({'芝/ダート': ['芝'] * 3, 'AIの版': ['新'] * 3, '前へ': [False, True, None]})
+    f = lambda z: ['前へ' in x.split('|') for x in rf.attach_today_flags(z)['前走フラグ']]                    # noqa: E731
+    assert f(q) == [False, True, False] and not any(f(q.assign(AIの版='旧'))) and not any(f(q.drop(columns='前へ')))
+    assert rf.tags_of('前へ') == [('🏃今回は前に行けそう', 'g')]
+
+
 def test_jra_ai_recent_tables():
     """v3 の「最近ほど重く見る表」: 前日までしか使わない・同じ日の結果は入らない・本番の引き方が学習と同じ・騎手の調子の数え方。"""
     import numpy as np
