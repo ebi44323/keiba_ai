@@ -99,6 +99,34 @@ def _post_kochi(rid, d, date_hf, no_post):
         local_log.save([info])
 
 
+def full_page(place: str, date8=None):
+    """1つの場の全レース（発走前のもの）のページだけを作る（手動・Discord には投稿しない・投稿済みの記録も付けない）。"""
+    now = datetime.datetime.now(JST)
+    date8 = date8 or now.strftime('%Y%m%d')
+    today, out, gone = date8 == now.strftime('%Y%m%d'), [], []
+    for x in race_list(date8):
+        if x['rid'][4:6] != place:
+            continue
+        st = _start(now, x['time']) if today else None
+        if st is not None and st - now < datetime.timedelta(minutes=3):
+            gone.append(f"{int(x['rid'][-2:])}R")
+            continue
+        r = build_race(x['rid'], x['grade'])
+        if r is not None and r['ranked']:
+            out.append(r)
+    if not out:
+        logger.info('ページにするレースなし。終了。')
+        return
+    out.sort(key=lambda r: r['time'])
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(os.path.join(OUT_DIR, 'latest.html'), 'w', encoding='utf-8') as f:
+        f.write(build_html(out, date8, gone, made_at=now))
+    with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
+        f.write(build_meta(out, date8, made_at=now))
+    for r in out:
+        print(format_race(r) + '\n' + '-' * 40)
+
+
 def run(date8=None, force=False, no_post=False):
     now = datetime.datetime.now(JST)
     date8 = date8 or now.strftime('%Y%m%d')
@@ -206,5 +234,9 @@ if __name__ == '__main__':
     ap.add_argument('--date')
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--no-post', action='store_true')
+    ap.add_argument('--full', help='場コード（大井=44）。その場の全レースのページだけを作る（投稿しない）')
     a = ap.parse_args()
+    if a.full:
+        full_page(a.full, a.date)
+        sys.exit(0)
     run(a.date, a.force, a.no_post)

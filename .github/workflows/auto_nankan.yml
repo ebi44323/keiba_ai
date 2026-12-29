@@ -30,6 +30,9 @@ on:
       detail:
         description: 'レースIDを空白区切りで入れると、投稿せずにそのレースを詳しく出すだけ（力・時計・AIごとの勝率）'
         default: ''
+      full:
+        description: '場コード（大井=44）を入れると、その場の全レースのページだけを作る（Discord には投稿しない）'
+        default: ''
 
 permissions:
   contents: write   # nankan-report ブランチへの push に必要
@@ -55,12 +58,14 @@ jobs:
           HF_REPO_ID:          ${{ secrets.HF_REPO_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DETAIL:              ${{ github.event.inputs.detail }}
+          FULL:                ${{ github.event.inputs.full }}
         run: |
           if [ -n "$DETAIL" ]; then python nankan_detail.py $DETAIL | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           ARGS=""
           if [ -n "${{ github.event.inputs.date }}" ]; then ARGS="$ARGS --date ${{ github.event.inputs.date }}"; fi
           if [ "${{ github.event.inputs.no_post }}" = "true" ]; then ARGS="$ARGS --no-post"; fi
           if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ -n "$FULL" ]; then ARGS="$ARGS --full $FULL"; fi
           python auto_nankan.py $ARGS
 
       - name: 南関東のページを nankan-report ブランチへ置く（アーティファクト更新の取得元）
