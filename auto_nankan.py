@@ -27,7 +27,7 @@ import logging
 
 import requests
 
-from src.nankan import collect, format_race, FOOTER, FOOTER_AI, FOOTER_OTHER, FOOTER_JPN, FOOTER_KOCHI, race_list, grade_ids, build_race, kochi_final
+from src.nankan import collect, format_race, FOOTER, FOOTER_AI, FOOTER_OTHER, FOOTER_JPN, FOOTER_KOCHI, race_list, grade_ids, build_race, kochi_final, NANKAN, OTHER
 from src.nankan_html import build_html, build_meta
 from src import banei
 from src.discord_utils import posted_races_get, posted_races_mark
@@ -100,16 +100,18 @@ def _post_kochi(rid, d, date_hf, no_post):
 
 
 def full_page(place: str, date8=None):
-    """1つの場の全レース（発走前のもの）のページだけを作る（手動・Discord には投稿しない・投稿済みの記録も付けない）。"""
+    """1つの場の全レース＋全国の重賞（発走前のもの）のページだけを作る（手動・Discord には投稿しない・投稿済みの記録も付けない）。"""
     now = datetime.datetime.now(JST)
     date8 = date8 or now.strftime('%Y%m%d')
     today, out, gone = date8 == now.strftime('%Y%m%d'), [], []
     for x in race_list(date8):
-        if x['rid'][4:6] != place:
+        pl = x['rid'][4:6]
+        if pl != place and not (x['grade'] and (pl in NANKAN or pl in OTHER)):
             continue
         st = _start(now, x['time']) if today else None
         if st is not None and st - now < datetime.timedelta(minutes=3):
-            gone.append(f"{int(x['rid'][-2:])}R")
+            if pl == place:
+                gone.append(f"{int(x['rid'][-2:])}R")
             continue
         r = build_race(x['rid'], x['grade'])
         if r is not None and r['ranked']:
@@ -169,6 +171,9 @@ def run(date8=None, force=False, no_post=False):
     races, gone = [], []
     if late and MARK not in posted:
         races, gone = collect(date8, now=now if today else None, lst=lst)
+        # 早い時間の重賞（nankan.EARLY_GRADE）は重賞の方で出すので、ここでは重ねない
+        done = {r['race_id'] for r in graded} | {k[2:] for k in posted if str(k).startswith('g:')}
+        races = [r for r in races if r['race_id'] not in done]
     braces = []
     if late and BANEI not in posted:
         try:
@@ -234,7 +239,7 @@ if __name__ == '__main__':
     ap.add_argument('--date')
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--no-post', action='store_true')
-    ap.add_argument('--full', help='場コード（大井=44）。その場の全レースのページだけを作る（投稿しない）')
+    ap.add_argument('--full', help='場コード（大井=44）。その場の全レースと全国の重賞のページだけを作る（投稿しない）')
     a = ap.parse_args()
     if a.full:
         full_page(a.full, a.date)

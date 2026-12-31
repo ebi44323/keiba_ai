@@ -285,7 +285,7 @@ def build_html(races, date8, gone=(), made_at=None):
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{_e(title)}</title>
-<meta name="claude:search" content="地方競馬の夕方のレース（南関東とばんえいの最終3レース）と全場の重賞の予想新聞。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。一面・レース・買い目・読み物の4ページで、レースは1つずつ見る。スポーツ紙の表示（番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
+<meta name="claude:search" content="地方競馬の予想新聞。全場の重賞と、南関東・ばんえいの夕方のレース（日によっては1つの場の全レース）。各レースのカードに印・AI勝率の棒・単勝オッズ・期待値・タグ、1角の隊列予想図、馬単の上位の組。一面・レース・買い目・読み物の4ページで、レースは1つずつ見る。スポーツ紙の表示（番付・縦書きの馬柱）と、いつものカードの表示を切り替えられる。">
 <style>{_CSS}</style>{FORMATION_CSS}{PAGES_CSS}{SPORTS_CSS}{NANKAN_SPORTS_CSS}</head><body data-view="sports">
 <div class="wrap">
 <header class="top">

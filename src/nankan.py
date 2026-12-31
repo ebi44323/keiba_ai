@@ -89,15 +89,19 @@ def race_ids(date8: str, lst=None) -> list:
     return sorted(out)
 
 
+EARLY_GRADE = '16:45'   # 南関東の重賞でもこれより前の発走なら、他場の重賞と同じ「発走40分前以内」の投稿にする
+
+
 def grade_ids(date8: str, lst=None) -> list:
-    """南関東の夕方投稿（最後の3レース）以外の重賞（地方全場・ばんえいは除く）→ [(rid, 発走時刻, グレード)]。"""
+    """南関東の夕方投稿（最後の3レース）以外の重賞（地方全場・ばんえいは除く）→ [(rid, 発走時刻, グレード)]。
+    最後の3レースでも EARLY_GRADE より前に発走する重賞は入れる（夕方の回では発走済みになる・v2026-12-31a）。"""
     lst = race_list(date8) if lst is None else lst
     out, late = [], set(race_ids(date8, lst))
     for x in lst:
         pl = x['rid'][4:6]
         if not x['grade'] or pl not in NANKAN and pl not in OTHER:
             continue
-        if x['rid'] in late:
+        if x['rid'] in late and not (x['time'] and x['time'] < EARLY_GRADE):
             continue  # 南関東の夕方投稿に入る
         out.append((x['rid'], x['time'], x['grade']))
     return out

@@ -1245,6 +1245,15 @@ def test_nankan():
     assert abs(p[2] / p[3] - 1.3 / 0.8) < 1e-9
 
 
+def test_nankan_early_grade():
+    """南関東の重賞は 16:45 より前の発走なら重賞の投稿に、後なら夕方の投稿に入る。"""
+    from src.nankan import grade_ids
+    L = [dict(rid=f'2026441231{r:02d}', time=t, grade=g, name='') for r, t, g in
+         ((9, '15:45', ''), (10, '16:30', '重賞'), (11, '17:10', '重賞'), (12, '17:50', ''))]
+    L.append(dict(rid='202636123112', time='17:00', grade='重賞', name=''))
+    assert [x[0] for x in grade_ids('20261231', L)] == ['202644123110', '202636123112']
+
+
 def test_nankan_past_surface():
     """馬柱の前走に芝/ダを持たせる（交流重賞の 🌿前走芝 用）。"""
     from src.nankan import parse_past
