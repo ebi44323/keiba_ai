@@ -1618,6 +1618,34 @@ def test_kochi_final():
     assert tg[3] == ['🚚転入初戦（前走佐賀）'] and tg[9] == []
 
 
+def test_kochi_comment():
+    """2027-01-02: 高知ファイナルの前走コメントの型。表示だけで、印と勝率は変わらない。"""
+    from src.kochi_comment import classify, parse_comments, attach, LATE, USE
+    from src.nankan import score
+    assert classify('出負けしました。') == [LATE] and classify('スタートが決まらなかったです。') == [LATE]
+    assert classify('スタートは良かったけど、勝負所からついて行けなかったです。') == []
+    assert classify('久々だったので、一回叩いて次です。') == [USE]
+    assert classify('脚を使ってよく伸びてくれました。') == [] and classify('') == []
+    page = ('<body><p>レース成績表</p><p>1番　<a>アアア</a>　郷間騎手<br>出遅れが痛かったです。</p>'
+            '<p>2番　<a>イイイ</a>　多田羅騎手<br><br>休み明けでした。<br><br>4番　<a>ウウウ</a>　井上騎手<br>頑張りました。</p>'
+            '<p>この記事は、騎手のコメントを書き起こしています。休み明け</p>')
+    assert {k: v[0] for k, v in parse_comments(page).items()} == {1: 'アアア', 2: 'イイイ', 4: 'ウウウ'}
+    row = ('<tr class="HorseList"><td class="Waku">{n}</td><td class="Past"><span class="Num">取</span><a href="/race/202654120601"></a></td>'
+           '<td class="Past"><span class="Num">5</span><a href="/race/{r}"></a></td></tr>')
+    ph = row.format(n=1, r='202654112206') + row.format(n=2, r='202654112206') + row.format(n=3, r='202655112201')
+    urls = []
+
+    class R:
+        status_code, content = 200, page.encode()
+    hs = [{'馬番': i + 1, '馬名': m, 'オッズ': 2.0 + i, '年齢': 4, '所属': '高知', '前走場': '高知'} for i, m in enumerate(['アアア', 'イイイ', 'エエエ'])]
+    before = [(h['馬番'], h['目安勝率'], h['印']) for h in score([dict(h) for h in hs], nankan=False, kochi=True)]
+    assert attach(hs, ph, '202654122011', get=lambda u: urls.append(u) or R()) == 2
+    assert urls == ['https://www.keiba.or.jp/?postracecomment=2026112206']      # 同じレースは1回だけ・他場は読まない
+    r = score(hs, nankan=False, kochi=True)
+    assert [(h['馬番'], h['目安勝率'], h['印']) for h in r] == before
+    assert {h['馬番']: h['tags'] for h in r} == {1: [LATE], 2: [USE], 3: []}
+
+
 def test_nankan_ai():
     """2026-12-21: 南関東の AI。モデルが読めて、印・勝率・期待値が AI の順になる。"""
     from src.nankan_ai import load, CAT_COLS, cls_code

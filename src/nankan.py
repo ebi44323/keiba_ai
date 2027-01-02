@@ -506,7 +506,8 @@ def kochi_tags(h: dict, rank: int = None) -> list:
     📉体重−10kg以下: 129頭 複回65（見込み82）・5年すべてマイナス。
     🪫前走好走で4〜8番人気: 高知で前走1〜3着・今回4〜8番人気。292頭 複回60（見込み78・見込み超0.8%）・3着内 −4.8pt・5年すべてマイナス。
     🛌休み明け: 前走から36日以上。186頭 複回53（見込み83・見込み超0%）・5年すべてマイナス（高知の全レースでも 69 vs 74）。
-    🚚転入初戦: 前走が高知以外。高知の全レース 458頭で 複回73（見込み81・見込み超4%）・3着内 −4.9pt（ファイナルだけだと44頭 68 vs 89）。"""
+    🚚転入初戦: 前走が高知以外。高知の全レース 458頭で 複回73（見込み81・見込み超4%）・3着内 −4.9pt（ファイナルだけだと44頭 68 vs 89）。
+    🐢前走出遅れ / 🔁叩いて良くなる型: 前走の「レース後コメント」（高知けいば公式）の型。src/kochi_comment.py・docs/column_2027-01-02.md。"""
     tags = []
     w = h.get('馬体重増減')
     if w is not None and 6 <= w <= 11:
@@ -519,7 +520,7 @@ def kochi_tags(h: dict, rank: int = None) -> list:
         tags.append('🛌休み明け')
     if h.get('前走場') and h['前走場'] != '高知':
         tags.append(f'🚚転入初戦（前走{h["前走場"]}）')
-    return tags
+    return tags + list(h.get('前走コメント型') or [])
 
 
 def sanrentan(hs: list, k=6):
@@ -701,6 +702,12 @@ def build_race(race_id: str, grade: str = '') -> dict:
         for h in info['horses']:
             h['AI'] = pr.get(h['馬番'])
         info['ai'] = bool(pr)
+    if info['kochi']:
+        try:
+            from src import kochi_comment
+            info['コメント頭数'] = kochi_comment.attach(info['horses'], phtml, race_id)
+        except Exception:
+            info['コメント頭数'] = 0
     info['ranked'] = score(info['horses'], nankan=info['nankan'], jpn=info.get('jpn', False), kochi=info['kochi'],
                            ai=info['ai'])
     if info['nankan'] and info.get('v2') and not info.get('jpn'):
@@ -800,6 +807,7 @@ FOOTER_KOCHI = ('🤖高知ファイナルは AI の勝率（AI%）・3着内率
                 '学習外のファイナル 75R で ◎の勝率 20%（1番人気は 29%）・3着内 53%（57%）。ファイナルは市場の方がまだ正確。'
                 '⚖️体重+6〜11kg と 📉体重−10kg以下 は3着内が同じオッズより −3〜−4pt（表示だけ）。'
                 '🪫前走好走で4〜8番人気・🛌休み明け36日以上・🚚転入初戦 は5年でほぼ毎年、人気ほど走らない（表示だけ）。'
+                '🐢前走出遅れ（人気より走る）・🔁叩いて良くなる型（売れすぎ）は、前走後の騎手コメントから（表示だけ）。'
                 '100%は超えない。')
 
 

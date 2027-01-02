@@ -85,6 +85,7 @@ def _post_kochi(rid, d, date_hf, no_post):
     if info is None or not info['ranked']:
         logger.info('高知ファイナル: 出馬表かオッズが取れないので載せない。')
         return
+    logger.info(f"高知ファイナル: 前走のレース後コメントを {info.get('コメント頭数', 0)}頭分読めた")
     wd = '月火水木金土日'[d.weekday()]
     msg = f"🌃 **高知ファイナルレース {d.month}/{d.day}({wd})**\n\n{format_race(info)}\n\n-# {FOOTER_KOCHI}"
     print(msg)
