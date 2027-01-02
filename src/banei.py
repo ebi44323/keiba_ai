@@ -28,10 +28,10 @@ JOCKEY_MINUS = ('長澤幸太', '鈴木恵介', '島津新', '渡来心路')
 
 
 def race_ids(date8: str, lst=None) -> list:
-    """その日のばんえいの最終3レース。"""
+    """その日のばんえいの最終3レースと重賞（重賞は8Rなどに組まれる日がある・v2027-01-02a）。"""
     lst = race_list(date8) if lst is None else lst
     ids = sorted(x['rid'] for x in lst if x['rid'][4:6] == PLACE)
-    return ids[-N_LAST:]
+    return sorted(set(ids[-N_LAST:]) | {x['rid'] for x in lst if x['rid'][4:6] == PLACE and x.get('grade')})
 
 
 def parse_shutuba(html: str) -> dict:

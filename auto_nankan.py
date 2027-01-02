@@ -116,6 +116,10 @@ def full_page(place: str, date8=None):
         r = build_race(x['rid'], x['grade'])
         if r is not None and r['ranked']:
             out.append(r)
+    try:      # ばんえいの最終3レースと重賞も一緒に載せる（v2027-01-02a）
+        out += [r for r in banei.collect(date8, now=now if today else None)[0] if r['ranked']]
+    except Exception as e:
+        logger.warning(f'ばんえいの取得に失敗: {e}')
     if not out:
         logger.info('ページにするレースなし。終了。')
         return
@@ -126,7 +130,7 @@ def full_page(place: str, date8=None):
     with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
         f.write(build_meta(out, date8, made_at=now))
     for r in out:
-        print(format_race(r) + '\n' + '-' * 40)
+        print((banei.format_race if r.get('banei') else format_race)(r) + '\n' + '-' * 40)
 
 
 def run(date8=None, force=False, no_post=False):
@@ -205,7 +209,7 @@ def run(date8=None, force=False, no_post=False):
             head += f"　※発走済み: {'・'.join(gone)}"
         blocks += [head] + [format_race(r) for r in races]
     if braces:
-        blocks += [f"🐴 **ばんえい {d.month}/{d.day}({wd}) 最終3レース**"] + [banei.format_race(r) for r in braces]
+        blocks += [f"🐴 **ばんえい {d.month}/{d.day}({wd}) {'最終3レースと重賞' if len(braces) > banei.N_LAST else '最終3レース'}**"] + [banei.format_race(r) for r in braces]
     if graded:
         blocks += [f"🏆 **地方の重賞 {d.month}/{d.day}({wd})**"] + [format_race(r) for r in graded]
     ai_any = any(r.get('ai') for r in races + graded)
